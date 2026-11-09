@@ -9,6 +9,10 @@
   Rust + Win32 原生介面・可攜免安裝・正體中文／简体中文／English／日本語
 </p>
 
+<p align="center">
+  <img src="docs/screenshots/main.png" width="90%" alt="琥珀影音主畫面">
+</p>
+
 ---
 
 ## 簡介
