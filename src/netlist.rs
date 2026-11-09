@@ -154,13 +154,43 @@ fn apply(url: &str, list: Vec<(String, String)>, cur: usize) {
         return;
     }
     let p = m.get_i64("playlist-pos").unwrap_or(0).max(0);
-    for (i, (u, t)) in list.iter().enumerate() {
-        if i != cur {
+    // 一次載入整份清單（逐筆 loadfile 幾千次會讓播放清單連續變動幾千次，介面卡住）
+    let after = &list[(cur + 1).min(list.len())..];
+    let before = &list[..cur.min(list.len())];
+    let ok_after = after.is_empty() || load_list(after, &["append"]);
+    if !ok_after {
+        for (u, t) in after {
             let _ = m.command(&["loadfile", u, "append", "-1", &opts(t)]);
         }
     }
-    for j in 0..cur as i64 {
-        let _ = m.command(&["playlist-move", &(p + 1 + j).to_string(), &(p + j).to_string()]);
+    if !before.is_empty() && !load_list(before, &["insert-at", &p.to_string()]) {
+        for (u, t) in before {
+            let _ = m.command(&["loadfile", u, "append", "-1", &opts(t)]);
+        }
+        let n = m.get_i64("playlist-count").unwrap_or(0);
+        for j in 0..before.len() as i64 {
+            let _ = m.command(&["playlist-move", &(n - before.len() as i64 + j).to_string(), &(p + j).to_string()]);
+        }
     }
     m.cmd(&["show-text", &trf("nl.added", &[&list.len().to_string()]), "3000"]);
+}
+
+/// 寫成暫存 m3u 後用 loadlist 一次載入（標題寫在 #EXTINF）
+fn load_list(items: &[(String, String)], flags: &[&str]) -> bool {
+    let mut text = String::from("#EXTM3U\n");
+    for (u, t) in items {
+        text.push_str(&format!("#EXTINF:-1,{}\n{}\n", t.replace(['\r', '\n'], " "), u));
+    }
+    let dir = std::env::temp_dir().join(format!("amber-pl-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join(format!("netlist-{}.m3u8", items.len()));
+    if std::fs::write(&path, text).is_err() {
+        return false;
+    }
+    let p = path.to_string_lossy().to_string();
+    let mut args = vec!["loadlist", p.as_str()];
+    args.extend_from_slice(flags);
+    let ok = crate::app::mpv().command(&args).is_ok();
+    let _ = std::fs::remove_file(&path);
+    ok
 }

@@ -1040,6 +1040,36 @@ fn build() -> M {
     root
 }
 
+/// 顯示彈出選單（所有 TrackPopupMenu 都走這裡）。
+/// 選單開著的期間每 50ms 確認一次選單視窗在最上層：主視窗置頂、控制列重排等改變 Z 順序時，
+/// 選單有時會被主視窗蓋住，只露出視窗外的部分
+pub unsafe fn track(menu: HMENU, flags: u32, x: i32, y: i32, owner: windows_sys::Win32::Foundation::HWND) -> i32 {
+    unsafe extern "system" fn raise(_: windows_sys::Win32::Foundation::HWND, _: u32, _: usize, _: u32) {
+        unsafe extern "system" fn each(w: windows_sys::Win32::Foundation::HWND, _: windows_sys::Win32::Foundation::LPARAM) -> windows_sys::core::BOOL {
+            let mut buf = [0u16; 16];
+            let n = GetClassNameW(w, buf.as_mut_ptr(), buf.len() as i32);
+            if n > 0 && String::from_utf16_lossy(&buf[..n as usize]) == "#32768" && IsWindowVisible(w) != 0 {
+                SetWindowPos(w, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+            }
+            1
+        }
+        EnumThreadWindows(windows_sys::Win32::System::Threading::GetCurrentThreadId(), Some(each), 0);
+    }
+    MENU_OPEN.store(true, std::sync::atomic::Ordering::Relaxed);
+    let t = SetTimer(std::ptr::null_mut(), 0, 50, Some(raise));
+    let c = TrackPopupMenu(menu, flags, x, y, 0, owner, std::ptr::null());
+    KillTimer(std::ptr::null_mut(), t);
+    MENU_OPEN.store(false, std::sync::atomic::Ordering::Relaxed);
+    c
+}
+
+static MENU_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// 右鍵選單開著（控制列這時不要調整 Z 順序）
+pub fn menu_open() -> bool {
+    MENU_OPEN.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// 在游標位置顯示右鍵選單
 fn popup(m: M) {
     // mpv 的視窗會依系統設定改成深色選單，顯示前改回主題的亮／暗
@@ -1048,7 +1078,7 @@ fn popup(m: M) {
         let mut pt: POINT = std::mem::zeroed();
         GetCursorPos(&mut pt);
         SetForegroundWindow(hmain());
-        let c = TrackPopupMenu(m.0, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY | TPM_BOTTOMALIGN, pt.x, pt.y, 0, hmain(), null());
+        let c = track(m.0, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY | TPM_BOTTOMALIGN, pt.x, pt.y, hmain());
         DestroyMenu(m.0);
         c
     };
@@ -1197,7 +1227,7 @@ pub fn show_context() {
         let mut pt: POINT = std::mem::zeroed();
         GetCursorPos(&mut pt);
         SetForegroundWindow(hmain());
-        let c = TrackPopupMenu(m.0, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, pt.x, pt.y, 0, hmain(), null());
+        let c = track(m.0, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, pt.x, pt.y, hmain());
         DestroyMenu(m.0);
         crate::macframe::ensure_native(hmain());
         c

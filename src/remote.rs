@@ -378,7 +378,7 @@ pub fn on_renderers() {
         let mut pt = std::mem::zeroed();
         GetCursorPos(&mut pt);
         SetForegroundWindow(hmain());
-        let c = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, pt.x, pt.y, 0, hmain(), std::ptr::null());
+        let c = crate::menu::track(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, pt.x, pt.y, hmain());
         DestroyMenu(menu);
         if c as u32 >= CAST_BASE {
             if let Some(r) = list.get((c as u32 - CAST_BASE) as usize) {

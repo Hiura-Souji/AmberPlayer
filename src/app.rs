@@ -39,6 +39,7 @@ const VIDEO_CLASS: &str = "AmberPlayerVideo";
 const TIMER_FSBAR: usize = 1;
 const TIMER_CLOSE: usize = 2;
 const TIMER_CURSOR: usize = 3;
+const TIMER_PLAYLIST: usize = 4;
 const TIMER_MPV_RETRY: usize = 0x4D50;
 
 pub static MAIN: AtomicIsize = AtomicIsize::new(0);
@@ -374,7 +375,11 @@ pub fn run() {
             .iter()
             .enumerate()
         {
-            m.observe(i as u64 + 1, p);
+            if *p == "playlist" {
+                m.observe_change(i as u64 + 1, p);
+            } else {
+                m.observe(i as u64 + 1, p);
+            }
         }
         m.set_wakeup(wakeup_cb);
         // 記住使用者在選單切換的邊框（mpv.conf 的 border=no 不會每次都蓋回去）
@@ -727,6 +732,10 @@ fn fs_bar_tick() {
         // 以實際可見狀態為準（旗標和視窗不同步、或被主視窗蓋住時也會修正）
         let shown = IsWindowVisible(hbar()) != 0;
         let buried = want && shown && FS.load(Ordering::Relaxed) && bar_below_main();
+        // 右鍵選單開著時不動 Z 順序（避免把選單壓到下面）
+        if crate::menu::menu_open() {
+            return;
+        }
         if want != FS_BAR.load(Ordering::Relaxed) || want != shown || buried {
             FS_BAR.store(want, Ordering::Relaxed);
             if want {
@@ -1222,7 +1231,10 @@ fn on_prop(name: &str, v: Node) {
         }
         "fullscreen" => apply_fullscreen(v.as_bool().unwrap_or(false)),
         "ontop" => apply_ontop(v.as_bool().unwrap_or(false)),
-        "playlist" => playlist::set_items(&v),
+        // 播放清單一次加入幾千項時會連續變動幾千次：合併成 80ms 後讀一次
+        "playlist" => unsafe {
+            SetTimer(hmain(), TIMER_PLAYLIST, 80, None);
+        },
         "border" => apply_border(!v.as_bool().unwrap_or(true)),
         "window-scale" => {
             // 第一次是初始值，之後才是 input.conf 的 set window-scale 等
@@ -2324,6 +2336,12 @@ unsafe extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
         WM_TIMER => {
             match wp {
                 TIMER_FSBAR => fs_bar_tick(),
+                TIMER_PLAYLIST => {
+                    KillTimer(h, TIMER_PLAYLIST);
+                    if let Some(n) = mpv().get_node("playlist") {
+                        playlist::set_items(&n);
+                    }
+                }
                 crate::skin::TIMER_REVEAL => crate::skin::reveal_now(h),
                 TIMER_MPV_RETRY => {
                     KillTimer(h, TIMER_MPV_RETRY);

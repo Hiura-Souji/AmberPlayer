@@ -628,6 +628,16 @@ impl Mpv {
         }
     }
 
+    /// 只要變動通知、不要內容（播放清單很長時，每次變動都複製整份會很慢）
+    pub fn observe_change(&self, id: u64, name: &str) {
+        let h = self.h();
+        if let (false, Ok(n)) = (h.is_null(), Self::c(name)) {
+            unsafe {
+                (self.api.observe_property)(h, id, n.as_ptr(), 0);
+            }
+        }
+    }
+
     pub fn set_wakeup(&self, cb: WakeCb) {
         let h = self.h();
         if !h.is_null() {

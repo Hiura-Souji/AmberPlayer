@@ -565,7 +565,7 @@ fn context_menu(h: HWND, row: Option<usize>) {
         add(PM_HIDE, &format!("{}\tF6", tr("pl.hide")), true);
         let mut pt: POINT = std::mem::zeroed();
         GetCursorPos(&mut pt);
-        let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, pt.x, pt.y, 0, h, null()) as u32;
+        let cmd = crate::menu::track(m, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, pt.x, pt.y, h) as u32;
         DestroyMenu(m);
         match cmd {
             PM_PLAY => row.into_iter().for_each(play),
