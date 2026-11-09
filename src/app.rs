@@ -723,7 +723,16 @@ fn fs_bar_tick() {
         let inside = pt_in(&rc, pt.x, pt.y);
         let over_bar = (IsWindowVisible(hbar()) != 0 && pt_in(&br, pt.x, pt.y)) || crate::side::mouse_over(pt);
         let dragging = STATE.with(|s| s.try_borrow().map(|s| s.bar.drag_seek.is_some() || s.bar.drag_vol).unwrap_or(true));
-        let near_bottom = inside && pt.y >= rc.bottom - bh * 2;
+        // 只算影片區（播放清單面板下方不算）
+        let mut vr: RECT = std::mem::zeroed();
+        GetWindowRect(hvideo(), &mut vr);
+        let in_video = if vr.right > vr.left { pt.x >= vr.left && pt.x < vr.right } else { true };
+        let over_pl = {
+            let pl = crate::playlist::hwnd();
+            let mut pr: RECT = std::mem::zeroed();
+            !pl.is_null() && IsWindowVisible(pl) != 0 && GetWindowRect(pl, &mut pr) != 0 && pt_in(&pr, pt.x, pt.y)
+        };
+        let near_bottom = inside && in_video && !over_pl && pt.y >= rc.bottom - bh * 2;
         // Modern X 左側工具列：靠近左邊也顯示
         let near_left = inside && crate::side::enabled() && pt.x <= rc.left + crate::side::dock_width(dpi_of(h)) * 2;
         // 只在靠近底部／停在控制列上／拖曳中才顯示（一般移動滑鼠不再叫出）
