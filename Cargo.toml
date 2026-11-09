@@ -1,6 +1,6 @@
 [package]
 name = "amber-player"
-version = "0.1.3"
+version = "0.1.4"
 edition = "2021"
 description = "琥珀影音 Amber Player：Rust + libmpv 影音播放器"
 build = "build.rs"
