@@ -54,29 +54,10 @@ pub fn normalize_key(k: &str) -> String {
         .join("+")
 }
 
-const DEFAULT_MPV_CONF: &str = "\
-# 琥珀影音的 mpv 設定檔（偏好設定視窗會自動修改此檔，也可以手動編輯）
-# 完整選項說明：https://mpv.io/manual/stable/
-# ~~/ 代表本設定資料夾
-
-# 使用琥珀影音自己的控制列
-osc=no
-# 播完停在最後一格，不自動關閉
-keep-open=yes
-# 記住播放位置（類似 PotPlayer 的「從上次位置播放」）
-save-position-on-quit=yes
-# 渲染與硬體解碼
-vo=gpu-next
-hwdec=auto-safe
-# 音量上限 200%
-volume-max=200
-# 字幕：自動載入同名字幕，優先繁體中文
-sub-auto=fuzzy
-slang=zh-TW,zh-Hant,cht,tc,zh,chi,zho
-# 截圖
-screenshot-directory=~~/screenshots
-screenshot-format=png
-";
+/// 預設的 mpv 設定（與發行包 portable_config 裡的相同）
+const DEFAULT_MPV_CONF: &str = include_str!("../dist/portable_config/mpv.conf");
+/// mpv.conf 引用的條件設定組
+const DEFAULT_PROFILES_CONF: &str = include_str!("../dist/portable_config/profiles.conf");
 
 const DEFAULT_INPUT_CONF: &str = "\
 # 琥珀影音快捷鍵（PotPlayer 風格），語法與 mpv 的 input.conf 相同
@@ -126,7 +107,12 @@ pub fn ensure_defaults() {
     let dir = appcfg::mpv_config_dir();
     let _ = std::fs::create_dir_all(&dir);
     if !mpv_conf_path().exists() {
-        let _ = std::fs::write(mpv_conf_path(), DEFAULT_MPV_CONF.replace('\n', "\r\n"));
+        let _ = std::fs::write(mpv_conf_path(), DEFAULT_MPV_CONF.replace("\r\n", "\n").replace('\n', "\r\n"));
+    }
+    // mpv.conf 用 include 引用；檔案不在的話 mpv 會報錯
+    let profiles = dir.join("profiles.conf");
+    if !profiles.exists() && std::fs::read_to_string(mpv_conf_path()).is_ok_and(|t| t.contains("~~/profiles.conf")) {
+        let _ = std::fs::write(&profiles, DEFAULT_PROFILES_CONF);
     }
     if !input_conf_path().exists() {
         let _ = std::fs::write(input_conf_path(), DEFAULT_INPUT_CONF.replace('\n', "\r\n"));

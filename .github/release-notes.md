@@ -5,7 +5,8 @@
 下載下方的 `AmberPlayer-vX.Y.Z-win64.zip`，解壓到任何資料夾，執行 `AmberPlayer.exe` 即可。
 
 - 系統需求：Windows 10／11 64 位元
-- 壓縮檔內含：`AmberPlayer.exe`、`libmpv-2.dll`（mpv 核心）、`WebView2Loader.dll`、副檔名圖示
+- 壓縮檔內含：`AmberPlayer.exe`、`libmpv-2.dll`（mpv 核心）、`WebView2Loader.dll`、副檔名圖示，以及**調整好的預設設定**（`portable_config\`：mpv.conf、霞鶩文楷／jf open 粉圓／Noto 字型、常用畫質著色器），解壓就能直接用
+- **更新舊版**：用程式內「檢查更新」，或只換 `AmberPlayer.exe`。不要整包解壓覆蓋，會蓋掉你的設定
 - 以下元件不包含在壓縮檔內，需要時在程式內一鍵下載：
   - **yt-dlp**（網路影片）、**著色器**（畫質增強）、**VapourSynth**（補幀）：右鍵選單「檢查更新」
   - **AI 消人聲、AI 字幕**的執行程式與模型：第一次使用該功能時自動下載
@@ -32,7 +33,7 @@
 - AI 消人聲需要 [Visual C++ 可轉散發套件](https://aka.ms/vs/17/release/vc_redist.x64.exe)；影音網站登入、動畫瘋需要 WebView2 執行階段（Windows 11 內建）。
 - 動畫瘋遵守服務條款：不略過廣告、不提供下載、最高 2 倍速。
 
-完整說明請見 [README](https://github.com/Hiura-Souji/AmberPlayer#readme)。
+完整說明請見 [README](https://github.com/Hiura-Souji/AmberPlayer#readme)，第三方元件授權見 [THIRD_PARTY_NOTICES](https://github.com/Hiura-Souji/AmberPlayer/blob/main/THIRD_PARTY_NOTICES.md)。
 
 ---
 

@@ -190,9 +190,11 @@ mpv 的畫質和格式支援是頂級的，但它幾乎沒有介面，所有設�
 ## 下載與安裝
 
 1. 到 [Releases](../../releases) 下載最新版壓縮檔，解壓到任何資料夾（例如 `D:\AmberPlayer`）。
-2. 執行 `AmberPlayer.exe`。第一次執行會在旁邊建立 `portable_config\`。
+2. 執行 `AmberPlayer.exe` 就能直接使用。壓縮檔已附上調整好的預設設定（`portable_config\`）：畫面提示與字幕使用霞鶩文楷、淡黃色字幕、繁中＋日文雙語字幕優先、常用的畫質著色器等，一般使用者不需要再設定。
 3. 需要時在右鍵選單「檢查更新」下載 yt-dlp（網路影片）、著色器（畫質增強）、VapourSynth（補幀）。
    AI 消人聲、AI 字幕的執行程式與模型，第一次使用該功能時自動下載。
+
+**更新**：使用右鍵選單「檢查更新」，或只把新的 `AmberPlayer.exe` 換上去。**不要把新版整包解壓覆蓋**，會蓋掉 `portable_config\` 裡你自己的設定。
 
 **系統需求**：Windows 10／11 64 位元。
 
@@ -252,10 +254,13 @@ AmberPlayer\
 ├─ WebView2Loader.dll     ← 影音網站登入用
 ├─ icons\                 ← 副檔名圖示
 ├─ lang\                  ← 選用：覆蓋或新增語言檔
-└─ portable_config\       ← 第一次執行時自動建立
+├─ licenses\             ← 第三方元件授權全文
+└─ portable_config\       ← 設定資料夾（發行包已附預設設定）
    ├─ mpv.conf            ← mpv 設定（偏好設定視窗會寫入這裡）
    ├─ input.conf          ← 快捷鍵
    ├─ AmberPlayer.ini     ← 介面設定（主題、播放清單、情境模式…）
+   ├─ profiles.conf       ← 依影片自動套用的條件設定（低碼率去色帶、HDR 等）
+   ├─ fonts\              ← 字幕與畫面提示用的字型（霞鶩文楷、jf open 粉圓、Noto），不用安裝
    ├─ shaders\            ← GLSL 著色器
    ├─ themes\             ← 自訂佈景主題
    ├─ playlists\          ← 我的清單
@@ -280,6 +285,9 @@ AmberPlayer\
 **想用原本 mpv 的設定？**
 直接把 `mpv.conf`、`input.conf`、`scripts\` 放進 `portable_config\`，或在「設定檔」選單指定外部資料夾。
 
+**不喜歡預設的字幕樣式？**
+按 F5「偏好設定」調整，或編輯 `portable_config\mpv.conf` 裡 `sub-font`、`sub-color` 等設定；刪掉 `mpv.conf` 會恢復成預設值。
+
 ---
 
 ## 致謝
@@ -294,7 +302,8 @@ AmberPlayer\
 - [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)、阿里 [SenseVoice](https://github.com/FunAudioLLM/SenseVoice) 模型
 - [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui) 的 MDX-Net 模型
 - [VapourSynth](https://www.vapoursynth.com/)、[MVTools](https://github.com/dubhater/vapoursynth-mvtools)
-- 著色器：[mpv_PlayKit](https://github.com/hooke007/mpv_PlayKit) 收錄的 ArtCNN、Anime4K、FSRCNNX、NNEDI3、Adaptive Sharpen 等
+- 著色器：[mpv_PlayKit](https://github.com/hooke007/mpv_PlayKit) 收錄的 ArtCNN、Anime4K、FSRCNNX、NNEDI3、Adaptive Sharpen 等；預設設定參考 mpv-lazy 懶人包
+- 字型：[霞鶩文楷 TC](https://github.com/lxgw/LxgwWenkaiTC)、[jf open 粉圓](https://github.com/justfont/open-huninn-font)、[Noto](https://github.com/notofonts)
 - 介面靈感：PotPlayer、IINA、ModernX、Windows 媒體播放器
 
 ## 授權
@@ -302,7 +311,7 @@ AmberPlayer\
 琥珀影音以 [GNU General Public License v3.0](LICENSE)（GPL-3.0）或更新版本授權。
 你可以自由使用、修改與散佈，但散佈修改版時必須同樣以 GPL-3.0 公開原始碼。
 
-隨附的第三方元件（libmpv、FFmpeg、yt-dlp、ONNX Runtime、著色器、AI 模型等）依各自的授權條款散佈。
+隨附的第三方元件（libmpv、FFmpeg、字型、著色器等）與使用時才下載的元件（yt-dlp、ONNX Runtime、AI 模型等）依各自的授權條款散佈，詳見 [第三方元件與授權](THIRD_PARTY_NOTICES.md)。其中 Ani4Kv2／AniSD 著色器的模型權重為 CC BY-NC 4.0，禁止商業使用。
 
 ## 作者
 
