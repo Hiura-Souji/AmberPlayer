@@ -1,0 +1,95 @@
+# 自動編譯與發佈
+# - 推送 v 開頭的標籤（例如 git tag v0.1.0 && git push origin v0.1.0）→ 編譯、打包、發佈到 Releases
+# - 也可以在 Actions 頁面手動執行（只編譯打包，不發佈），下載 Artifacts 試用
+# 打包內容：AmberPlayer.exe、libmpv-2.dll（shinchiro 最新版）、WebView2Loader.dll、icons、LICENSE、README
+# 除錯資訊另外打包成 AmberPlayer-<版本>-debug.zip，當機回報時用來對照位址
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  TARGET: x86_64-pc-windows-gnu
+  WEBVIEW2_VER: "1.0.4314.35"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安裝工具（MinGW、7-Zip）
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 p7zip-full zip
+
+      - name: 安裝 Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ env.TARGET }}
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: 版本
+        id: ver
+        run: |
+          CARGO_VER=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+            if [[ "${TAG#v}" != "$CARGO_VER" ]]; then
+              echo "::error::標籤 $TAG 和 Cargo.toml 的版本 $CARGO_VER 不一致（自我更新靠這個比對新舊）"
+              exit 1
+            fi
+          else
+            TAG="v$CARGO_VER-dev"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: 編譯
+        run: cargo build --release --target $TARGET
+
+      - name: 拆出除錯資訊（exe 約 21MB → 5MB）
+        run: tools/split_debug.sh target/$TARGET/release/AmberPlayer.exe
+
+      - name: 下載 libmpv 與 WebView2Loader
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p dl
+          # shinchiro 的 mpv-dev（一般 x86-64 版，舊 CPU 也能跑；程式內可一鍵換成 AVX2 版）
+          URL=$(gh api repos/shinchiro/mpv-winbuild-cmake/releases/latest \
+                --jq '.assets[].browser_download_url | select(test("mpv-dev-x86_64-[0-9].*\\.7z$"))' | head -n1)
+          echo "libmpv: $URL"
+          curl -fsSL -o dl/mpv-dev.7z "$URL"
+          7z e -y -odl dl/mpv-dev.7z libmpv-2.dll
+          curl -fsSL -o dl/webview2.zip "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$WEBVIEW2_VER/microsoft.web.webview2.$WEBVIEW2_VER.nupkg"
+          unzip -j -o dl/webview2.zip "build/native/x64/WebView2Loader.dll" -d dl
+
+      - name: 打包
+        run: |
+          V=${{ steps.ver.outputs.tag }}
+          PKG=AmberPlayer-$V-win64
+          mkdir -p "$PKG"
+          cp target/$TARGET/release/AmberPlayer.exe dl/libmpv-2.dll dl/WebView2Loader.dll LICENSE README.md "$PKG/"
+          cp -r icons "$PKG/"
+          zip -r -9 "$PKG.zip" "$PKG"
+          ( cd target/$TARGET/release && zip -9 "$GITHUB_WORKSPACE/AmberPlayer-$V-debug.zip" AmberPlayer.debug )
+          ls -la *.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AmberPlayer-${{ steps.ver.outputs.tag }}
+          path: "*.zip"
+
+      - name: 發佈到 Releases
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: 琥珀影音 Amber Player ${{ steps.ver.outputs.tag }}
+          files: "*.zip"
+          body_path: .github/release-notes.md

@@ -1,0 +1,378 @@
+//! mpv.conf / input.conf 讀寫。
+//! 只改動最上層（第一個 [profile] 之前）的設定，保留使用者的註解和 profile。
+
+use crate::appcfg;
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+pub fn mpv_conf_path() -> PathBuf {
+    appcfg::mpv_config_dir().join("mpv.conf")
+}
+
+/// 展開 mpv 路徑前綴 ~~/（設定資料夾）
+pub fn expand_path(p: &str) -> PathBuf {
+    let p = p.trim().trim_matches('"');
+    for pre in ["~~/", "~~\\"] {
+        if let Some(rest) = p.strip_prefix(pre) {
+            return appcfg::mpv_config_dir().join(rest);
+        }
+    }
+    PathBuf::from(p)
+}
+
+/// 實際的快捷鍵設定檔：mpv.conf 有 input-conf 就用它，否則為設定資料夾的 input.conf
+pub fn input_conf_path() -> PathBuf {
+    let m = ConfFile::load(mpv_conf_path()).map();
+    match m.get("input-conf") {
+        Some(v) if !v.trim().is_empty() => expand_path(v),
+        _ => appcfg::mpv_config_dir().join("input.conf"),
+    }
+}
+
+/// input.conf 已定義的按鍵（修飾鍵不分大小寫）
+pub fn bound_keys() -> Vec<String> {
+    let text = std::fs::read_to_string(input_conf_path()).unwrap_or_default();
+    text.lines()
+        .filter_map(|l| {
+            let t = l.trim().trim_start_matches('\u{feff}');
+            if t.is_empty() || t.starts_with('#') {
+                return None;
+            }
+            t.split_whitespace().next().map(normalize_key)
+        })
+        .collect()
+}
+
+pub fn normalize_key(k: &str) -> String {
+    let parts: Vec<&str> = k.split('+').collect();
+    let n = parts.len();
+    parts
+        .iter()
+        .enumerate()
+        .map(|(i, p)| if i + 1 < n || p.len() > 1 { p.to_lowercase() } else { p.to_string() })
+        .collect::<Vec<_>>()
+        .join("+")
+}
+
+const DEFAULT_MPV_CONF: &str = "\
+# 琥珀影音的 mpv 設定檔（偏好設定視窗會自動修改此檔，也可以手動編輯）
+# 完整選項說明：https://mpv.io/manual/stable/
+# ~~/ 代表本設定資料夾
+
+# 使用琥珀影音自己的控制列
+osc=no
+# 播完停在最後一格，不自動關閉
+keep-open=yes
+# 記住播放位置（類似 PotPlayer 的「從上次位置播放」）
+save-position-on-quit=yes
+# 渲染與硬體解碼
+vo=gpu-next
+hwdec=auto-safe
+# 音量上限 200%
+volume-max=200
+# 字幕：自動載入同名字幕，優先繁體中文
+sub-auto=fuzzy
+slang=zh-TW,zh-Hant,cht,tc,zh,chi,zho
+# 截圖
+screenshot-directory=~~/screenshots
+screenshot-format=png
+";
+
+const DEFAULT_INPUT_CONF: &str = "\
+# 琥珀影音快捷鍵（PotPlayer 風格），語法與 mpv 的 input.conf 相同
+# 這裡沒有定義的按鍵仍然使用 mpv 預設值
+# script-message rs-xxx 是琥珀影音自己的功能
+
+MBTN_RIGHT      script-message rs-menu
+MBTN_LEFT_DBL   cycle fullscreen
+MBTN_MID        no-osd cycle mute
+WHEEL_UP        no-osd add volume 5
+WHEEL_DOWN      no-osd add volume -5
+
+SPACE           cycle pause
+ENTER           cycle fullscreen
+KP_ENTER        cycle fullscreen
+ESC             set fullscreen no
+
+LEFT            osd-msg-bar seek -5
+RIGHT           osd-msg-bar seek 5
+Ctrl+LEFT       osd-msg-bar seek -30
+Ctrl+RIGHT      osd-msg-bar seek 30
+UP              no-osd add volume 5
+DOWN            no-osd add volume -5
+PGUP            playlist-prev
+PGDWN           playlist-next
+m               no-osd cycle mute
+
+c               osd-msg add speed 0.1
+x               osd-msg add speed -0.1
+z               osd-msg set speed 1
+
+Ctrl+e          screenshot
+Ctrl+t          cycle ontop
+
+Ctrl+o          script-message rs-open
+F3              script-message rs-open
+F5              script-message rs-settings
+F6              script-message rs-playlist
+";
+
+/// 第一次執行時建立預設設定檔
+pub fn ensure_defaults() {
+    // 使用外部 mpv 設定時不建立任何檔案，以免影響使用者原本的設定
+    if appcfg::is_external() {
+        return;
+    }
+    let dir = appcfg::mpv_config_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    if !mpv_conf_path().exists() {
+        let _ = std::fs::write(mpv_conf_path(), DEFAULT_MPV_CONF.replace('\n', "\r\n"));
+    }
+    if !input_conf_path().exists() {
+        let _ = std::fs::write(input_conf_path(), DEFAULT_INPUT_CONF.replace('\n', "\r\n"));
+    } else if dir == crate::util::config_dir() {
+        // 舊版預設的音量鍵會讓 mpv 在左上角跳文字；現在右上角有自己的音量提示，改成不顯示文字（只動自己的設定資料夾）
+        if let Ok(t) = std::fs::read_to_string(input_conf_path()) {
+            let fixed: Vec<String> = t
+                .lines()
+                .map(|l| {
+                    let l = l.replace("osd-msg add volume", "no-osd add volume");
+                    // 「按鍵  cycle mute」→「按鍵  no-osd cycle mute」
+                    let body = l.trim_end();
+                    if body.ends_with(" cycle mute") && !body.contains("no-osd") && !body.trim_start().starts_with('#') {
+                        format!("{}no-osd cycle mute", &body[..body.len() - "cycle mute".len()])
+                    } else {
+                        l
+                    }
+                })
+                .collect();
+            let nl = if t.contains("\r\n") { "\r\n" } else { "\n" };
+            let mut out = fixed.join(nl);
+            if t.ends_with('\n') {
+                out.push_str(nl);
+            }
+            if out != t {
+                let _ = std::fs::write(input_conf_path(), out);
+            }
+        }
+    }
+}
+
+pub struct ConfFile {
+    pub path: PathBuf,
+    lines: Vec<String>,
+}
+
+/// 解析一行 mpv.conf，回傳（選項名稱, 值）
+pub fn parse_line(line: &str) -> Option<(String, String)> {
+    let t = line.trim();
+    if t.is_empty() || t.starts_with('#') || t.starts_with('[') {
+        return None;
+    }
+    let t = t.strip_prefix("--").unwrap_or(t);
+    match t.find('=') {
+        Some(i) => {
+            let key = t[..i].trim().to_string();
+            if key.is_empty() {
+                return None;
+            }
+            Some((key, parse_value(&t[i + 1..])))
+        }
+        None => {
+            let key = t.split('#').next().unwrap_or("").trim();
+            if key.is_empty() {
+                return None;
+            }
+            match key.strip_prefix("no-") {
+                Some(k) => Some((k.to_string(), "no".into())),
+                None => Some((key.to_string(), "yes".into())),
+            }
+        }
+    }
+}
+
+fn parse_value(raw: &str) -> String {
+    let v = raw.trim_start();
+    if let Some(rest) = v.strip_prefix('"') {
+        return rest.split('"').next().unwrap_or("").to_string();
+    }
+    if let Some(rest) = v.strip_prefix('\'') {
+        return rest.split('\'').next().unwrap_or("").to_string();
+    }
+    // %長度%內容（長度以位元組計）
+    if let Some(rest) = v.strip_prefix('%') {
+        if let Some(p) = rest.find('%') {
+            if let Ok(n) = rest[..p].parse::<usize>() {
+                let body = &rest[p + 1..];
+                if let Some(s) = body.get(..n.min(body.len())) {
+                    return s.to_string();
+                }
+            }
+        }
+    }
+    v.split('#').next().unwrap_or("").trim_end().to_string()
+}
+
+/// 取代既有的設定行：保留原本的縮排、「 = 」排版與行尾註解
+fn restyle(old: &str, key: &str, value: &str) -> String {
+    let indent: String = old.chars().take_while(|c| c.is_whitespace()).collect();
+    let body = old.trim_start();
+    let eq = body.find('=');
+    let sep = match eq {
+        Some(i) => {
+            let before = &body[..i];
+            let after = &body[i + 1..];
+            let l = before.len() - before.trim_end().len();
+            let r = after.len() - after.trim_start().len();
+            format!("{}={}", " ".repeat(l.min(40)), " ".repeat(r.min(1)))
+        }
+        None => "=".into(),
+    };
+    // 找值後面、不在引號內的 # 註解（%n% 格式不處理）
+    let mut comment = String::new();
+    if let Some(i) = eq {
+        let val = &body[i + 1..];
+        if !val.trim_start().starts_with('%') {
+            let mut in_q: Option<char> = None;
+            for (j, ch) in val.char_indices() {
+                match (in_q, ch) {
+                    (None, '"') | (None, '\'') => in_q = Some(ch),
+                    (Some(q), c) if c == q => in_q = None,
+                    (None, '#') => {
+                        let pre = &val[..j];
+                        let pad = pre.len() - pre.trim_end().len();
+                        comment = format!("{}{}", " ".repeat(pad.max(1)), &val[j..]);
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    let v = fmt_value(value);
+    // 原本有引號就保留引號
+    let quoted = eq.is_some_and(|i| body[i + 1..].trim_start().starts_with('"')) && !v.starts_with('%') && !value.contains('"');
+    let v = if quoted { format!("\"{value}\"") } else { v };
+    format!("{indent}{key}{sep}{v}{comment}")
+}
+
+fn fmt_value(v: &str) -> String {
+    let need = v.contains('#')
+        || v.contains('"')
+        || v.contains('\'')
+        || v.starts_with('%')
+        || v.starts_with(' ')
+        || v.ends_with(' ');
+    if need {
+        format!("%{}%{}", v.len(), v)
+    } else {
+        v.to_string()
+    }
+}
+
+impl ConfFile {
+    pub fn load(path: PathBuf) -> ConfFile {
+        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+        let lines = text.lines().map(|l| l.to_string()).collect();
+        ConfFile { path, lines }
+    }
+
+    /// 最上層區段的結束位置（第一個 [profile]）
+    fn top_end(&self) -> usize {
+        self.lines
+            .iter()
+            .position(|l| l.trim_start().starts_with('['))
+            .unwrap_or(self.lines.len())
+    }
+
+    pub fn map(&self) -> HashMap<String, String> {
+        let mut m = HashMap::new();
+        for l in &self.lines[..self.top_end()] {
+            if let Some((k, v)) = parse_line(l) {
+                m.insert(k, v);
+            }
+        }
+        m
+    }
+
+    pub fn set(&mut self, key: &str, value: &str) {
+        let line = format!("{key}={}", fmt_value(value));
+        let end = self.top_end();
+        let found = (0..end)
+            .rev()
+            .find(|&i| parse_line(&self.lines[i]).is_some_and(|(k, _)| k == key));
+        match found {
+            Some(i) => self.lines[i] = restyle(&self.lines[i], key, value),
+            None if end == self.lines.len() => self.lines.push(line),
+            None => {
+                let mut pos = end;
+                while pos > 0 && self.lines[pos - 1].trim().is_empty() {
+                    pos -= 1;
+                }
+                self.lines.insert(pos, line);
+            }
+        }
+    }
+
+    pub fn remove(&mut self, key: &str) {
+        let end = self.top_end();
+        let mut i = 0;
+        let mut limit = end;
+        while i < limit {
+            if parse_line(&self.lines[i]).is_some_and(|(k, _)| k == key) {
+                self.lines.remove(i);
+                limit -= 1;
+            } else {
+                i += 1;
+            }
+        }
+    }
+
+    pub fn save(&self) -> std::io::Result<()> {
+        let mut s = self.lines.join("\r\n");
+        s.push_str("\r\n");
+        std::fs::write(&self.path, s)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse() {
+        assert_eq!(parse_line("vo=gpu-next # x"), Some(("vo".into(), "gpu-next".into())));
+        assert_eq!(parse_line("--fs"), Some(("fs".into(), "yes".into())));
+        assert_eq!(parse_line("no-border"), Some(("border".into(), "no".into())));
+        assert_eq!(parse_line("title=\"a # b\""), Some(("title".into(), "a # b".into())));
+        assert_eq!(parse_line("title=%5%a # b"), Some(("title".into(), "a # b".into())));
+        assert_eq!(parse_line("# c"), None);
+    }
+
+    #[test]
+    fn restyle_keeps_layout() {
+        assert_eq!(restyle(" osd-duration             = 2000        # 毫秒", "osd-duration", "3000"), " osd-duration             = 3000        # 毫秒");
+        assert_eq!(restyle(" osd-font = \"A B\"  # x", "osd-font", "C D"), " osd-font = \"C D\"  # x");
+        assert_eq!(restyle("vo=gpu", "vo", "gpu-next"), "vo=gpu-next");
+        assert_eq!(normalize_key("CTRL+o"), "ctrl+o");
+        assert_eq!(normalize_key("Ctrl+O"), "ctrl+O");
+        assert_eq!(normalize_key("ENTER"), "enter");
+    }
+
+    #[test]
+    fn set_remove() {
+        let mut c = ConfFile {
+            path: PathBuf::new(),
+            lines: vec!["a=1".into(), "".into(), "[p]".into(), "a=9".into()],
+        };
+        c.set("a", "2");
+        c.set("b", "x#y");
+        assert_eq!(c.lines[0], "a=2");
+        assert_eq!(c.lines[1], "b=%3%x#y");
+        assert_eq!(c.map().get("b").unwrap(), "x#y");
+        c.remove("a");
+        assert_eq!(c.map().get("a"), None);
+        assert_eq!(c.lines.last().unwrap(), "a=9");
+    }
+}

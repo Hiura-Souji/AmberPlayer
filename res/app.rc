@@ -1,0 +1,25 @@
+#pragma code_page(65001)
+1 24 "app.manifest"
+1 ICON "app.ico"
+
+1 VERSIONINFO
+FILEVERSION 0,1,0,0
+PRODUCTVERSION 0,1,0,0
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040404B0"
+    BEGIN
+      VALUE "FileDescription", "琥珀影音 Amber Player"
+      VALUE "FileVersion", "0.1.0"
+      VALUE "ProductName", "琥珀影音 Amber Player"
+      VALUE "OriginalFilename", "AmberPlayer.exe"
+      VALUE "CompanyName", "格雷資訊"
+      VALUE "ProductVersion", "0.1.0"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0404, 1200
+  END
+END
