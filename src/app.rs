@@ -1384,6 +1384,7 @@ fn on_client_message(args: &[String]) {
         Some("rs-jump") => crate::extras::open_jump(),
         Some("rs-bookmark") => crate::extras::bookmark_add(),
         Some("rs-info") => crate::feats::show_media_info(),
+        Some("rs-stats") => crate::feats::toggle_stats(),
         Some("rs-paste") => paste_url(),
         Some("rs-palette") => crate::palette::open(),
         Some("rs-help") => crate::help::open(args.get(1).map(|s| s.as_str())),

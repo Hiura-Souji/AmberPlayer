@@ -264,7 +264,7 @@ AmberPlayer\
    ├─ shaders\            ← GLSL 著色器
    ├─ themes\             ← 自訂佈景主題
    ├─ playlists\          ← 我的清單
-   ├─ scripts\            ← 選用：mpv 的 lua／js 腳本
+   ├─ scripts\            ← mpv 的 lua／js 腳本（附 stats_plus：按 i 顯示更詳細的統計資訊）
    └─ _cache\             ← 著色器快取、續播位置
 ```
 

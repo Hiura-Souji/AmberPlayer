@@ -40,6 +40,12 @@
 
 LGPL-3.0 全文見 `licenses\LGPL-3.0.txt`，Apache-2.0 全文見 `licenses\Apache-2.0.txt`。
 
+### 腳本（`portable_config\scripts\`）
+
+| 腳本 | 說明 | 授權 | 來源 |
+|---|---|---|---|
+| `stats_plus.lua` | 統計資訊（按 i 顯示），以 mpv 內建 stats.lua 為基礎，經 mpv_PlayKit 與格雷資訊修改、中文化並加入更多資訊 | MIT | [Argon-/mpv-stats](https://github.com/Argon-/mpv-stats)、[mpv](https://github.com/mpv-player/mpv)、[hooke007/mpv_PlayKit](https://github.com/hooke007/mpv_PlayKit) |
+
 ### 設定
 
 `portable_config\profiles.conf` 與 `mpv.conf` 的部分設定參考自 [hooke007/mpv_PlayKit](https://github.com/hooke007/mpv_PlayKit)（mpv-lazy 懶人包）。

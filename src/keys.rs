@@ -60,7 +60,7 @@ const ACTIONS: &[(&str, &str)] = &[
     ("key.jump", "script-message rs-jump"),
     ("key.bookmark", "script-message rs-bookmark"),
     ("key.menu", "script-message rs-menu"),
-    ("key.info", "script-binding stats/display-stats-toggle"),
+    ("key.info", "script-message rs-stats"),
     ("key.mediainfo", "script-message rs-info"),
     ("key.shot_clip", "script-message rs-shot-clip"),
     ("key.skip_secs", "script-message rs-skip"),

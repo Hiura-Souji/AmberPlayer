@@ -1104,7 +1104,6 @@ const REDUNDANT: &[(&str, &str)] = &[
     ("fonts/uosc_textures.ttf", "cl.r_uosc"),
     ("fonts/MaterialIconsRound-Regular.otf", "cl.r_uosc"),
     ("scripts/input_plus.lua", "cl.r_uosc"),
-    ("scripts/stats_plus.lua", "cl.r_stats"),
 ];
 
 pub fn conf_value(text: &str, key: &str) -> Option<String> {

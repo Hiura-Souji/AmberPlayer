@@ -89,6 +89,7 @@ c               osd-msg add speed 0.1
 x               osd-msg add speed -0.1
 z               osd-msg set speed 1
 
+i               script-message rs-stats
 Ctrl+e          screenshot
 Ctrl+t          cycle ontop
 
