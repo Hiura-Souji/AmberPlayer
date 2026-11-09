@@ -3,19 +3,19 @@
 1 ICON "app.ico"
 
 1 VERSIONINFO
-FILEVERSION 0,1,0,0
-PRODUCTVERSION 0,1,0,0
+FILEVERSION @VER_NUM@
+PRODUCTVERSION @VER_NUM@
 BEGIN
   BLOCK "StringFileInfo"
   BEGIN
     BLOCK "040404B0"
     BEGIN
       VALUE "FileDescription", "琥珀影音 Amber Player"
-      VALUE "FileVersion", "0.1.0"
+      VALUE "FileVersion", "@VER_STR@"
       VALUE "ProductName", "琥珀影音 Amber Player"
       VALUE "OriginalFilename", "AmberPlayer.exe"
       VALUE "CompanyName", "格雷資訊"
-      VALUE "ProductVersion", "0.1.0"
+      VALUE "ProductVersion", "@VER_STR@"
     END
   END
   BLOCK "VarFileInfo"
