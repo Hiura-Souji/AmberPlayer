@@ -80,6 +80,7 @@ pub const ID_BAHAMUT: u32 = 128;
 pub const ID_SH_OFF: u32 = 129;
 pub const ID_SH_SAVE: u32 = 136;
 pub const ID_SH_DIR: u32 = 137;
+pub const ID_SH_USER: u32 = 161;
 pub const ID_UPDATE: u32 = 138;
 pub const ID_MEMC: u32 = 139;
 pub const ID_AFX_VOICE: u32 = 147;
@@ -512,8 +513,12 @@ fn build() -> M {
     // 畫質增強（GLSL 著色器，不需要 Python）
     let sh = M::new();
     let act = crate::shaders::active();
-    for (i, (key, _)) in crate::shaders::PRESETS.iter().enumerate() {
-        sh.item(SHP_BASE + i as u32, &tr(key), crate::shaders::preset_active(i), crate::shaders::preset_available(i));
+    let builtin = crate::shaders::PRESETS.len();
+    for (i, (name, files)) in crate::shaders::all_presets().iter().enumerate().take((SHI_BASE - SHP_BASE) as usize) {
+        if i == builtin {
+            sh.sep();
+        }
+        sh.item(SHP_BASE + i as u32, &name.replace('&', "&&"), crate::shaders::files_active(files), crate::shaders::files_available(files));
     }
     sh.item(ID_SH_OFF, &tr("sh.off"), act.is_empty(), true);
     sh.sep();
@@ -530,6 +535,7 @@ fn build() -> M {
     }
     sh.sub(&tr("sh.each"), each);
     sh.item(ID_SH_SAVE, &tr("sh.save"), false, true);
+    sh.add(ID_SH_USER, &tr("sh.user_edit"));
     sh.add(ID_SH_DIR, &tr("sh.dir"));
     sh.sep();
     sh.add(ID_UPDATE, &tr("menu.update"));
@@ -1436,7 +1442,8 @@ pub fn run(cmd: u32) {
             crate::extras::set_timer(crate::extras::TIMER_MINUTES[(c - TIMER_BASE) as usize], if after >= 2 { after } else { 1 });
         }
         ID_AFX_NORM => crate::audiofx::toggle_norm(),
-        c if (SHP_BASE..SHP_BASE + crate::shaders::PRESETS.len() as u32).contains(&c) => crate::shaders::apply_preset((c - SHP_BASE) as usize),
+        c if (SHP_BASE..SHI_BASE).contains(&c) => crate::shaders::apply_any((c - SHP_BASE) as usize),
+        ID_SH_USER => crate::shaders::edit_user_presets(),
         c if (SHI_BASE..SHI_BASE + SHI_MAX as u32).contains(&c) => {
             if let Some(rel) = crate::shaders::all().get((c - SHI_BASE) as usize) {
                 crate::shaders::toggle(rel);

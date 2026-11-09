@@ -342,7 +342,7 @@ fn has_chapters() -> bool {
 }
 
 /// 版面太窄時依序拿掉的按鈕（越前面越先拿掉）
-const DROP_ORDER: &[Btn] = &[Btn::Info, Btn::Chapters, Btn::Shuffle, Btn::Shot, Btn::Mini, Btn::Loop, Btn::Audio, Btn::Speed, Btn::Sub, Btn::Rew, Btn::Ff, Btn::Menu, Btn::Stop, Btn::Open, Btn::Settings, Btn::List];
+const DROP_ORDER: &[Btn] = &[Btn::Chapters, Btn::Shuffle, Btn::Shot, Btn::Mini, Btn::Loop, Btn::Info, Btn::Audio, Btn::Speed, Btn::Sub, Btn::Rew, Btn::Ff, Btn::Menu, Btn::Stop, Btn::Open, Btn::Settings, Btn::List];
 
 /// 從 slots 中拿掉按鈕直到總寬度 ≤ avail
 fn fit(mut left: Vec<Slot>, mut right: Vec<Slot>, avail: i32, dpi: u32) -> (Vec<Slot>, Vec<Slot>) {

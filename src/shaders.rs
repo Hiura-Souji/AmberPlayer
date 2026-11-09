@@ -89,14 +89,67 @@ pub fn active() -> Vec<String> {
         .collect()
 }
 
+/// 自訂組合檔：shaders\presets.ini，一行一組「名稱 = 檔案1 ; 檔案2」，改完不用重新編譯
+pub fn user_presets_path() -> PathBuf {
+    dir().join("presets.ini")
+}
+
+/// 讀取自訂組合（名稱, 檔案清單）
+pub fn user_presets() -> Vec<(String, Vec<String>)> {
+    let Ok(t) = std::fs::read_to_string(user_presets_path()) else { return Vec::new() };
+    t.trim_start_matches('\u{feff}')
+        .lines()
+        .filter_map(|l| {
+            let l = l.trim();
+            if l.is_empty() || l.starts_with('#') || l.starts_with(';') {
+                return None;
+            }
+            let (name, files) = l.split_once('=')?;
+            let files: Vec<String> = files.split([';', ',']).map(|f| f.trim().replace('\\', "/")).filter(|f| !f.is_empty()).collect();
+            (!name.trim().is_empty() && !files.is_empty()).then(|| (name.trim().to_string(), files))
+        })
+        .collect()
+}
+
+/// 選單用：內建組合加上自訂組合（名稱, 檔案清單）
+pub fn all_presets() -> Vec<(String, Vec<String>)> {
+    let mut v: Vec<(String, Vec<String>)> = PRESETS.iter().map(|(k, f)| (tr(k), f.iter().map(|s| s.to_string()).collect())).collect();
+    v.extend(user_presets());
+    v
+}
+
+/// 組合裡的檔案都在才能用
+pub fn files_available(files: &[String]) -> bool {
+    !files.is_empty() && files.iter().all(|f| dir().join(f).exists())
+}
+
+/// 目前套用的正好是這個組合
+pub fn files_active(files: &[String]) -> bool {
+    let a = active();
+    a.len() == files.len() && files.iter().all(|f| a.iter().any(|x| x == f))
+}
+
+/// 套用組合（選單第 i 個，含自訂）
+pub fn apply_any(i: usize) {
+    let Some((name, files)) = all_presets().into_iter().nth(i) else { return };
+    set(&files);
+    mpv().cmd(&["show-text", &trf("sh.applied", &[&name])]);
+}
+
+/// 開啟自訂組合檔（沒有就先建立說明範本）
+pub fn edit_user_presets() {
+    let p = user_presets_path();
+    if !p.exists() {
+        let _ = std::fs::create_dir_all(dir());
+        let _ = std::fs::write(&p, tr("sh.user_tpl").replace('\n', "\r\n"));
+    }
+    crate::util::shell_open(&p.to_string_lossy(), None);
+}
+
 pub fn preset_available(i: usize) -> bool {
     PRESETS.get(i).is_some_and(|(_, files)| files.iter().all(|f| dir().join(f).exists()))
 }
 
-pub fn preset_active(i: usize) -> bool {
-    let a = active();
-    PRESETS.get(i).is_some_and(|(_, files)| a.len() == files.len() && files.iter().all(|f| a.iter().any(|x| x == f)))
-}
 
 /// 情境模式用：設定著色器清單（非同步：著色器編譯中也不會卡住介面）
 pub fn set_list(list: &[String]) {
@@ -110,11 +163,6 @@ fn set(list: &[String]) {
     let _ = mpv().set_prop("glsl-shaders", &v.join(";"));
 }
 
-pub fn apply_preset(i: usize) {
-    let Some((key, files)) = PRESETS.get(i) else { return };
-    set(&files.iter().map(|s| s.to_string()).collect::<Vec<_>>());
-    mpv().cmd(&["show-text", &trf("sh.applied", &[&tr(key)])]);
-}
 
 pub fn clear() {
     set(&[]);
