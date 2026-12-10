@@ -442,6 +442,7 @@ pub fn run() {
         // 第一次執行：歡迎設定（語言、外觀、自動調整、檔案關聯）
         crate::welcome::maybe_show();
         crate::update::startup_check();
+        crate::update::ensure_icons();
 
         if !args.is_empty() {
             load_files_mode(&args, enqueue);

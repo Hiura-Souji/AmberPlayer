@@ -45,10 +45,19 @@ pub fn apply_pending() {
     }
 }
 
-/// 啟動時：刪掉上次自我更新留下的舊 exe
+/// 啟動時：刪掉上次自我更新留下的舊檔（AmberPlayer.exe.old、被鎖住而改名的 *.dll.old 等）
 pub fn cleanup_old_exe() {
     if let Ok(exe) = std::env::current_exe() {
         let _ = std::fs::remove_file(exe.with_extension("exe.old"));
+    }
+    for e in std::fs::read_dir(exe_dir()).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().to_ascii_lowercase();
+        // 只刪「原檔還在」的 .old（確定是更新留下的）
+        if let Some(base) = name.strip_suffix(".old") {
+            if exe_dir().join(base).exists() && e.path().is_file() {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
     }
 }
 
@@ -128,6 +137,13 @@ fn update_app() -> Result<String, String> {
         let _ = std::fs::remove_dir_all(&tmp);
         return Err(trf("upd.extract_fail", &[String::from_utf8_lossy(&o.stderr).trim()]));
     };
+    // exe 以外的檔案也一起更新：圖示、授權、說明、元件；設定檔只補新的、不覆蓋使用者改過的
+    if let Some(pkg) = new_exe.parent() {
+        let (upd, add) = sync_package(pkg);
+        if upd + add > 0 {
+            log(trf("upd.files_synced", &[&upd.to_string(), &add.to_string()]));
+        }
+    }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let old = exe.with_extension("exe.old");
     let _ = std::fs::remove_file(&old);
@@ -140,6 +156,159 @@ fn update_app() -> Result<String, String> {
     let _ = std::fs::remove_dir_all(&tmp);
     APP_UPDATED.store(true, Ordering::Release);
     Ok(trf("upd.app_ready", &[&rel.tag]))
+}
+
+/// 把新版發行包（pkg＝解壓後 AmberPlayer.exe 所在的資料夾）的內容同步到程式資料夾，回傳（更新, 新增）數量。
+/// 規則：
+/// - AmberPlayer.exe：由呼叫端最後處理
+/// - libmpv-2.dll：不動（由「更新 mpv」管理，發行包的不一定比較新）
+/// - portable_config\…：只補沒有的檔案（新字型、新著色器、新腳本），已經有的設定檔一律不覆蓋
+/// - 其他（icons、授權、說明、WebView2Loader.dll…）：內容不同就換新；檔案被鎖住時先改名成 .old 再放新的
+fn sync_package(pkg: &std::path::Path) -> (usize, usize) {
+    fn walk(dir: &std::path::Path, out: &mut Vec<PathBuf>) {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                walk(&p, out);
+            } else {
+                out.push(p);
+            }
+        }
+    }
+    let mut files = Vec::new();
+    walk(pkg, &mut files);
+    let root = exe_dir();
+    let (mut upd, mut add) = (0, 0);
+    for f in files {
+        let Ok(rel) = f.strip_prefix(pkg) else { continue };
+        let rel_s = rel.to_string_lossy().replace('\\', "/").to_ascii_lowercase();
+        if rel_s == "amberplayer.exe" || rel_s == "libmpv-2.dll" {
+            continue;
+        }
+        let target = root.join(rel);
+        if let Some(d) = target.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        if !target.exists() {
+            if std::fs::copy(&f, &target).is_ok() {
+                add += 1;
+            }
+            continue;
+        }
+        if rel_s.starts_with("portable_config/") {
+            continue;
+        }
+        let same = std::fs::read(&target).ok().zip(std::fs::read(&f).ok()).is_some_and(|(a, b)| a == b);
+        if same {
+            continue;
+        }
+        if std::fs::copy(&f, &target).is_ok() {
+            upd += 1;
+            continue;
+        }
+        // 執行中載入的 DLL 不能覆蓋，但可以改名
+        let old = PathBuf::from(format!("{}.old", target.display()));
+        let _ = std::fs::remove_file(&old);
+        if std::fs::rename(&target, &old).is_ok() {
+            if std::fs::copy(&f, &target).is_ok() {
+                upd += 1;
+            } else {
+                let _ = std::fs::rename(&old, &target);
+            }
+        }
+    }
+    (upd, add)
+}
+
+/// 把解壓出來的 icons\<風格>\*.ico（與 info.ini）複製到程式旁的 icons；回傳複製的檔案數。
+/// 只碰發行版本身附的風格資料夾，使用者自己加的風格不受影響。
+fn copy_icons(extracted: &std::path::Path) -> usize {
+    let Some(src) = find_dir(extracted, "icons", 2) else { return 0 };
+    let dst = crate::assoc::icons_root();
+    let mut n = 0;
+    for style in std::fs::read_dir(&src).into_iter().flatten().flatten() {
+        if !style.path().is_dir() {
+            continue;
+        }
+        let d = dst.join(style.file_name());
+        if std::fs::create_dir_all(&d).is_err() {
+            continue;
+        }
+        for f in std::fs::read_dir(style.path()).into_iter().flatten().flatten() {
+            let name = f.file_name().to_string_lossy().to_ascii_lowercase();
+            if !(name.ends_with(".ico") || name == "info.ini") {
+                continue;
+            }
+            let target = d.join(f.file_name());
+            let same = std::fs::read(&target).ok().zip(std::fs::read(f.path()).ok()).is_some_and(|(a, b)| a == b);
+            if !same && std::fs::copy(f.path(), &target).is_ok() {
+                n += 1;
+            }
+        }
+    }
+    n
+}
+
+fn find_dir(dir: &std::path::Path, name: &str, depth: u32) -> Option<PathBuf> {
+    let mut subs = Vec::new();
+    for e in std::fs::read_dir(dir).ok()?.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            if p.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(name)) {
+                return Some(p);
+            }
+            subs.push(p);
+        }
+    }
+    if depth == 0 {
+        return None;
+    }
+    subs.iter().find_map(|d| find_dir(d, name, depth - 1))
+}
+
+/// 從舊版用「一鍵更新」升上來時，舊版只換了 exe：檢查目前支援的格式有沒有缺圖示，
+/// 缺的話下載這個版本的發行包，只補 icons（每個版本只試一次）
+pub fn ensure_icons() {
+    let ver = app_version();
+    if crate::appcfg::ext("icons_checked", "") == ver {
+        return;
+    }
+    let root = crate::assoc::icons_root();
+    if !root.exists() {
+        return;
+    }
+    let all: Vec<&str> = crate::assoc::VIDEO.iter().chain(crate::assoc::AUDIO).chain(crate::assoc::PLAYLIST).chain(crate::assoc::SUBTITLE).copied().collect();
+    let missing = ["flat", "document", "dark", "gradient"].iter().any(|st| root.join(st).exists() && all.iter().any(|e| !root.join(st).join(format!("{e}.ico")).exists()));
+    if !missing {
+        crate::appcfg::set_ext("icons_checked", ver);
+        return;
+    }
+    let _ = std::thread::Builder::new().name("icons-fix".into()).spawn(move || {
+        let url = format!("https://github.com/{APP_REPO}/releases/download/v{ver}/AmberPlayer-v{ver}-win64.zip");
+        let Ok(data) = crate::http::download(&url) else { return };
+        let tmp = std::env::temp_dir().join(format!("amber-icons-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        if std::fs::create_dir_all(&tmp).is_err() {
+            return;
+        }
+        let zip = tmp.join("app.zip");
+        if std::fs::write(&zip, &data).is_ok() {
+            let _ = std::process::Command::new("tar")
+                .args(["-xf", &zip.to_string_lossy(), "-C", &tmp.to_string_lossy(), "*/icons/*"])
+                .creation_flags_hidden()
+                .output();
+            let mut n = copy_icons(&tmp);
+            if n == 0 {
+                // 有的 tar 不支援路徑萬用字元：整包解開再找
+                let _ = std::process::Command::new("tar").args(["-xf", &zip.to_string_lossy(), "-C", &tmp.to_string_lossy()]).creation_flags_hidden().output();
+                n = copy_icons(&tmp);
+            }
+            if n > 0 {
+                crate::appcfg::set_ext("icons_checked", ver);
+            }
+        }
+        let _ = std::fs::remove_dir_all(&tmp);
+    });
 }
 
 fn find_file(dir: &std::path::Path, name: &str, depth: u32) -> Option<PathBuf> {
