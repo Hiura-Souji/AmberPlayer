@@ -22,6 +22,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: 安裝工具（MinGW、7-Zip）
         run: |
@@ -90,10 +92,24 @@ jobs:
           name: AmberPlayer-${{ steps.ver.outputs.tag }}
           path: "*.zip"
 
+      # 發佈說明＝這一版的更新項目（CHANGELOG.md 的「## v版本」段落；沒寫就列出上一版以來的 commit）＋軟體介紹
+      - name: 組合發佈說明
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          V=${{ steps.ver.outputs.tag }}
+          awk -v v="## $V" '$0==v{f=1;next} f&&/^## v/{exit} f' CHANGELOG.md > changes.md || true
+          if [ ! -s changes.md ]; then
+            PREV=$(git describe --tags --abbrev=0 "$V^" 2>/dev/null || true)
+            RANGE=${PREV:+$PREV..}$V
+            git log --no-merges --format='- %s' $RANGE > changes.md
+          fi
+          { echo "## 這一版的更新"; echo; cat changes.md; echo; echo "---"; echo; cat .github/release-notes.md; } > notes.md
+          cat notes.md
+
       - name: 發佈到 Releases
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           name: 琥珀影音 Amber Player ${{ steps.ver.outputs.tag }}
           files: "*.zip"
-          body_path: .github/release-notes.md
+          body_path: notes.md
