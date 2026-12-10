@@ -258,7 +258,9 @@ unsafe fn text(dc: HDC, s: &str, r: &RECT, c: COLORREF, fmt: DRAW_TEXT_FORMAT) {
     let t: Vec<u16> = s.encode_utf16().collect();
     let mut rc = *r;
     SetTextColor(dc, c);
-    DrawTextW(dc, t.as_ptr(), t.len() as i32, &mut rc, fmt | DT_NOPREFIX);
+    if !t.is_empty() {
+        DrawTextW(dc, t.as_ptr(), t.len() as i32, &mut rc, fmt | DT_NOPREFIX);
+    }
 }
 
 fn label(it: Item, recent: &[(String, String)]) -> (String, String) {
@@ -569,6 +571,24 @@ thread_local! {
     static BANNER_RC: Cell<RECT> = const { Cell::new(RECT { left: 0, top: 0, right: 0, bottom: 0 }) };
 }
 
+/// 網址解析中（yt-dlp 還沒回來、還沒有畫面）：黑底中央顯示「正在解析網址…」與已等候秒數
+pub unsafe fn paint_loading(dc: HDC, rc: &RECT, dpi: u32, secs: u64) {
+    let th = theme::cur();
+    let [_, f_text, f_small, _] = fonts(dpi, &th);
+    SetBkMode(dc, TRANSPARENT as _);
+    let old = SelectObject(dc, f_text as _);
+    let cy = (rc.top + rc.bottom) / 2;
+    let dots = ["◐", "◓", "◑", "◒"];
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    let spin = dots[((t / 150) % dots.len() as u128) as usize];
+    let r1 = RECT { left: rc.left, top: cy - sc(24, dpi), right: rc.right, bottom: cy + sc(4, dpi) };
+    text(dc, &format!("{spin}  {}", tr("app.url_loading")), &r1, 0x00E0E0E0, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+    SelectObject(dc, f_small as _);
+    let r2 = RECT { left: rc.left, top: cy + sc(8, dpi), right: rc.right, bottom: cy + sc(32, dpi) };
+    text(dc, &crate::lang::trf("app.url_wait", &[&secs.to_string()]), &r2, 0x00909090, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+    SelectObject(dc, old);
+}
+
 /// 待機畫面上方的「無法播放」提示
 pub unsafe fn paint_error_banner(dc: HDC, rc: &RECT, dpi: u32) {
     let Some((reason, hint)) = crate::playerr::banner() else {
@@ -594,7 +614,7 @@ pub unsafe fn paint_error_banner(dc: HDC, rc: &RECT, dpi: u32) {
     SetBkMode(dc, TRANSPARENT as _);
     let old = SelectObject(dc, f_text as _);
     let t1 = RECT { left: r.left + s(16), top: r.top + s(12), right: r.right - s(36), bottom: r.top + s(36) };
-    text(dc, &format!("⚠  {reason}"), &t1, th.idle_text, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+    text(dc, &reason, &t1, th.idle_text, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
     SelectObject(dc, f_small as _);
     let t2 = RECT { left: r.left + s(38), top: t1.bottom, right: r.right - s(16), bottom: r.bottom - s(8) };
     text(dc, &hint, &t2, mix(th.idle_text, th.idle_dim, 0.4), DT_LEFT | DT_WORDBREAK);
@@ -896,7 +916,9 @@ unsafe fn paint_style(dc: HDC, rc: &RECT, dpi: u32, l: &Lay, recent: &[(String, 
                         let mut t1 = rect(r.left + s(2), thumb.bottom + s(8), r.right - s(4), thumb.bottom + s(46));
                         let tt: Vec<u16> = name.encode_utf16().collect();
                         SetTextColor(dc, th.idle_text);
-                        DrawTextW(dc, tt.as_ptr(), tt.len() as i32, &mut t1, DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS | DT_NOPREFIX | DT_EDITCONTROL);
+                        if !tt.is_empty() {
+                            DrawTextW(dc, tt.as_ptr(), tt.len() as i32, &mut t1, DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS | DT_NOPREFIX | DT_EDITCONTROL);
+                        }
                         SelectObject(dc, f_small as _);
                         let t2 = rect(r.left + s(2), thumb.bottom + s(46), r.right, r.bottom);
                         text(dc, &folder_of(&path), &t2, th.idle_dim, DT_LEFT | DT_SINGLELINE | DT_TOP | DT_PATH_ELLIPSIS);

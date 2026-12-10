@@ -257,7 +257,9 @@ unsafe fn text(dc: HDC, s: &str, r: &RECT, c: COLORREF, fmt: DRAW_TEXT_FORMAT) {
     let t: Vec<u16> = s.encode_utf16().collect();
     let mut rc = *r;
     SetTextColor(dc, c);
-    DrawTextW(dc, t.as_ptr(), t.len() as i32, &mut rc, fmt | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    if !t.is_empty() {
+        DrawTextW(dc, t.as_ptr(), t.len() as i32, &mut rc, fmt | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    }
 }
 
 unsafe fn paint(h: HWND) {

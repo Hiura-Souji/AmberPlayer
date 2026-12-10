@@ -1,8 +1,10 @@
 #![windows_subsystem = "windows"]
+#![allow(unknown_lints, clippy::chunks_exact_to_as_chunks)]
 //! 琥珀影音：Rust + Win32 外殼，底層動態載入 libmpv。
 //! 更新 mpv＝直接覆蓋 libmpv-2.dll，不需要重新編譯。
 
 mod adjust;
+mod rtx;
 mod live;
 mod droptarget;
 mod shortcut;

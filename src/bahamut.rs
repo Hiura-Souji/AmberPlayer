@@ -37,6 +37,8 @@ struct Account {
 }
 
 static ACCOUNT: Mutex<Option<Account>> = Mutex::new(None);
+/// 本機有憑證，但動畫瘋已不承認（需要重新登入）
+static EXPIRED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn store_path() -> PathBuf {
     config_dir().join("bahamut.dat")
@@ -153,8 +155,39 @@ fn api_headers(sn: &str) -> Vec<String> {
     ]
 }
 
+/// 送出請求，並把伺服器這次換掉的 Cookie 立刻寫回帳號。
+/// 動畫瘋大約每天會在「當天第一個請求」換發新的登入憑證（BAHARUNE），舊的隨即失效；
+/// 以前只有解析成功才存檔，第一個請求（集數頁、裝置代碼）拿到的新憑證被丟掉，隔天就變成「登入已過期」。
+fn req(method: &str, url: &str, headers: &[String], body: Option<&[u8]>, jar: &mut Jar) -> Result<http::Resp, String> {
+    let before = jar.map.clone();
+    let r = http::request(method, url, headers, body, jar);
+    if jar.map != before {
+        let mut acc = account();
+        let mut stored = Jar::parse_header(&acc.cookie);
+        for (k, v) in &jar.map {
+            if before.get(k) != Some(v) {
+                stored.map.insert(k.clone(), v.clone());
+            }
+        }
+        for k in before.keys() {
+            if !jar.map.contains_key(k) {
+                stored.map.remove(k);
+            }
+        }
+        let h = stored.header();
+        if h != acc.cookie {
+            let changed = jar.map.keys().filter(|k| before.get(*k) != jar.map.get(*k)).cloned().collect::<Vec<_>>().join(",");
+            let removed = before.keys().filter(|k| !jar.map.contains_key(*k)).cloned().collect::<Vec<_>>().join(",");
+            trace(&format!("伺服器更新了 Cookie：{changed}；刪除：{removed}（{}）", url.split('?').next().unwrap_or("")));
+            acc.cookie = h;
+            save_account(&acc);
+        }
+    }
+    r
+}
+
 fn get(url: &str, sn: &str, jar: &mut Jar) -> Result<String, String> {
-    let r = http::request("GET", url, &api_headers(sn), None, jar)?;
+    let r = req("GET", url, &api_headers(sn), None, jar)?;
     if r.status >= 400 {
         return Err(format!("HTTP {}", r.status));
     }
@@ -174,7 +207,7 @@ pub fn danmu(sn: &str) -> Result<String, String> {
     let mut h = api_headers(sn);
     h.push("Content-Type: application/x-www-form-urlencoded; charset=UTF-8".into());
     let body = format!("sn={sn}&geo=TW%2CHK");
-    let r = http::request("POST", &format!("{ANI}/ajax/danmuGet.php"), &h, Some(body.as_bytes()), &mut jar)?;
+    let r = req("POST", &format!("{ANI}/ajax/danmuGet.php"), &h, Some(body.as_bytes()), &mut jar)?;
     if r.status >= 400 {
         return Err(format!("HTTP {}", r.status));
     }
@@ -190,7 +223,7 @@ fn episodes(sn: &str, jar: &mut Jar) -> Result<(String, Vec<(String, String)>), 
         "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8".into(),
         "Accept-Language: zh-TW,zh;q=0.9".into(),
     ];
-    let r = http::request("GET", &page_url(sn), &headers, None, jar)?;
+    let r = req("GET", &page_url(sn), &headers, None, jar)?;
     if r.status >= 400 {
         let t = r.body.find("<title>").map(|i| r.body[i + 7..].chars().take_while(|c| *c != '<').collect::<String>()).unwrap_or_default();
         return Err(format!("HTTP {} {}", r.status, t.trim()));
@@ -267,11 +300,39 @@ fn resolve(sn: &str) -> Result<(String, Jar), ResolveError> {
         trace(&format!("sn={sn} 裝置驗證異常，重新取得裝置代碼再試一次"));
         r = resolve_inner(sn);
     }
+    // 伺服器說沒登入，但本機還有憑證：先開一次首頁讓伺服器換發新憑證（和瀏覽器重新整理一樣），再試一次
+    if matches!(&r, Err(ResolveError::NotLoggedIn)) && logged_in() {
+        trace(&format!("sn={sn} 伺服器回報未登入，先重新整理首頁換發憑證再試一次"));
+        let mut jar = Jar::parse_header(&account().cookie);
+        let h = vec!["Accept: text/html,application/xhtml+xml,*/*;q=0.8".to_string(), "Accept-Language: zh-TW,zh;q=0.9".to_string()];
+        let _ = req("GET", &format!("{ANI}/"), &h, None, &mut jar);
+        let _ = req("GET", "https://www.gamer.com.tw/", &h, None, &mut jar);
+        r = resolve_inner(sn);
+        if matches!(&r, Err(ResolveError::Other(s)) if s.contains("(1007)")) {
+            r = resolve_inner(sn);
+        }
+    }
+    EXPIRED.store(matches!(&r, Err(ResolveError::NotLoggedIn)) && logged_in(), std::sync::atomic::Ordering::Relaxed);
     match &r {
         Ok((src, _)) => trace(&format!("sn={sn} OK {}", src.split('?').next().unwrap_or(""))),
         Err(e) => trace(&format!("sn={sn} 失敗 {e:?}")),
     }
     r
+}
+
+/// 只改裝置代碼（Cookie 用目前存檔的，可能剛被 req() 更新過）
+fn set_device(dev: &str) {
+    let mut a = account();
+    a.device = dev.to_string();
+    save_account(&a);
+}
+
+/// 存下這次解析用的 Cookie 和裝置代碼
+fn store(jar: &Jar, dev: &str) {
+    let mut a = account();
+    a.cookie = jar.header();
+    a.device = dev.to_string();
+    save_account(&a);
 }
 
 fn resolve_inner(sn: &str) -> Result<(String, Jar), ResolveError> {
@@ -301,14 +362,12 @@ fn resolve_inner(sn: &str) -> Result<(String, Jar), ResolveError> {
             return Err(ResolveError::NotLoggedIn);
         }
         if code == "1007" {
-            acc.device.clear();
-            save_account(&acc);
+            set_device("");
         }
         return Err(ResolveError::Other(format!("{msg} ({code})")));
     }
     // 動畫瘋會不定期更換登入憑證：每次都把伺服器回的新 Cookie 存起來，避免下次帶著過期的憑證
-    acc.cookie = jar.header();
-    save_account(&acc);
+    store(&jar, &dev);
     // 登入已過期（Cookie 還在但伺服器不認）：請使用者重新登入，不要當成非付費會員
     if matches!(json_raw(&tok, "login").as_deref(), Some("false") | Some("0")) {
         trace("登入已過期，需要重新登入");
@@ -339,8 +398,7 @@ fn resolve_inner(sn: &str) -> Result<(String, Jar), ResolveError> {
             "1015" => ResolveError::NotVip,
             // 裝置驗證異常：下次重新取得裝置代碼
             "1007" => {
-                acc.device.clear();
-                save_account(&acc);
+                set_device("");
                 ResolveError::Other(format!("{msg} ({code})"))
             }
             _ => ResolveError::Other(format!("{msg} ({code})")),
@@ -357,8 +415,7 @@ fn resolve_inner(sn: &str) -> Result<(String, Jar), ResolveError> {
         src = format!("https:{src}");
     }
     // 保存可能更新過的 Cookie 與裝置代碼
-    acc.cookie = jar.header();
-    save_account(&acc);
+    store(&jar, &dev);
     Ok((src, jar))
 }
 
@@ -765,9 +822,11 @@ pub fn register(hinst: HINSTANCE) {
 }
 
 fn status_text() -> String {
-    if logged_in() {
+    if logged_in() && EXPIRED.load(std::sync::atomic::Ordering::Relaxed) {
+        tr("baha.status_expired")
+    } else if logged_in() {
         let user = Jar::parse_header(&account().cookie).map.get("BAHAID").cloned().unwrap_or_default();
-        trf("baha.status_in", &[if user.is_empty() { "✔" } else { &user }])
+        if user.is_empty() { tr("baha.status_in_noname") } else { trf("baha.status_in", &[&user]) }
     } else {
         tr("baha.status_out")
     }
@@ -812,7 +871,7 @@ pub fn account_dialog(need_login: bool) {
             MoveWindow(h, s(x), s(y), s(cx), s(cy), 0);
             h
         };
-        let intro = if need_login { tr("baha.need_login") } else { tr("baha.intro") };
+        let intro = if need_login && logged_in() && EXPIRED.load(std::sync::atomic::Ordering::Relaxed) { tr("baha.expired") } else if need_login { tr("baha.need_login") } else { tr("baha.intro") };
         put(create_ctrl(win, "STATIC", &intro, 0x80, 0, 0, font), 20, 14, 500, 64);
         put(create_ctrl(win, "BUTTON", &tr("baha.web_login"), WS_TABSTOP | BS_DEFPUSHBUTTON as u32, 0, IDC_WEBLOGIN, font), 20, 86, 250, 36);
         put(create_ctrl(win, "BUTTON", &tr("baha.logout"), WS_TABSTOP | BS_PUSHBUTTON as u32, 0, IDC_LOGOUT, font), 280, 86, 120, 36);
@@ -834,6 +893,7 @@ fn save_cookie(cookie: String) {
     let mut a = account();
     a.cookie = cookie;
     save_account(&a);
+    EXPIRED.store(false, std::sync::atomic::Ordering::Relaxed);
     let text = status_text();
     set_status(&text);
     mpv().cmd(&["show-text", &text]);

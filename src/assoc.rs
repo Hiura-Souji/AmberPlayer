@@ -27,14 +27,15 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 pub const VIDEO: &[&str] = &[
     "mkv", "mk3d", "mp4", "m4v", "avi", "mov", "qt", "wmv", "asf", "flv", "f4v", "webm", "ts", "m2ts", "mts", "m2t",
     "tp", "trp", "mpg", "mpeg", "mpe", "m1v", "m2v", "vob", "rmvb", "rm", "3gp", "3g2", "ogv", "ogm", "mxf", "dv",
-    "nut", "y4m", "wtv", "dvr-ms", "h264", "h265", "hevc", "ivf", "iso",
+    "nut", "y4m", "wtv", "dvr-ms", "h264", "h265", "hevc", "ivf", "iso", "divx", "evo", "m2p", "dav",
 ];
 pub const AUDIO: &[&str] = &[
     "mp3", "mp2", "mp1", "flac", "wav", "w64", "aiff", "aif", "m4a", "m4b", "aac", "ogg", "oga", "opus", "spx", "wma",
     "ape", "wv", "tta", "tak", "mpc", "ac3", "eac3", "dts", "thd", "mlp", "mka", "amr", "au", "caf", "dsf", "dff",
+    "m4r", "weba", "mpa", "ra", "aifc",
 ];
 pub const PLAYLIST: &[&str] = &["m3u", "m3u8", "pls", "cue"];
-pub const SUBTITLE: &[&str] = &["srt", "ass", "ssa", "sub", "idx", "vtt", "sup", "smi", "lrc"];
+pub const SUBTITLE: &[&str] = &["srt", "ass", "ssa", "sub", "idx", "vtt", "sup", "smi", "lrc", "ytt", "srv3"];
 /// 網址通訊協定（網路攝影機、直播）：點 rtsp:// 連結或捷徑時用琥珀影音開啟
 pub const PROTOCOLS: &[&str] = &["rtsp", "rtsps", "rtmp", "rtmps", "srt", "mms"];
 /// 清單／設定裡的代號（加上「://」，才不會跟 .srt 字幕檔撞名）

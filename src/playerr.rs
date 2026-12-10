@@ -49,6 +49,16 @@ pub fn banner() -> Option<(String, String)> {
     BANNER.lock().ok().and_then(|g| g.clone())
 }
 
+/// 在待機畫面顯示提示（例如背景下載中）；reason 自己帶圖示
+pub fn set_banner(reason: String, hint: String) {
+    if let Ok(mut g) = BANNER.lock() {
+        *g = Some((reason, hint));
+    }
+    unsafe {
+        windows_sys::Win32::Graphics::Gdi::InvalidateRect(crate::app::hvideo(), std::ptr::null(), 0);
+    }
+}
+
 pub fn dismiss() {
     if let Ok(mut g) = BANNER.lock() {
         *g = None;
@@ -106,6 +116,9 @@ fn diagnose(path: &str, err: i32, log: &str) -> &'static str {
         if has(&["drm", "widevine", "playready"]) {
             return "drm";
         }
+        if has(&["cookie database", "cookies database", "failed to decrypt", "dpapi", "app-bound"]) && has(&["cookie"]) {
+            return "cookie_browser";
+        }
         if has(&["sign in", "login", "log in", "cookies", "members only", "member", "private video", "premium", "需要登入", "登录", "subscriber"]) {
             return "login";
         }
@@ -151,7 +164,13 @@ pub fn on_end_file() {
         let l = log.to_lowercase();
         l.contains("ytdl_hook") || l.contains("youtube-dl failed") || l.contains("unable to extract") || l.contains("nsig") || l.contains("please report this issue")
     };
-    if path.contains("://") && (code == "ytdlp" || (ytdl_err && !matches!(code, "drm" | "login" | "geo" | "network"))) && crate::update::ytdlp_fix_and_retry(&path) {
+    if path.contains("://") && (code == "ytdlp" || (ytdl_err && !matches!(code, "drm" | "login" | "cookie_browser" | "geo" | "network"))) && crate::update::ytdlp_fix_and_retry(&path) {
+        return;
+    }
+    // 讀不到瀏覽器的 Cookie（Chrome／Edge 新版加密）：yt-dlp 整個失敗，連內建登入、匯入的 Cookie 也用不到。
+    // 自動停用「讀取瀏覽器 Cookie」，改用其他登入方式重播一次
+    if code == "cookie_browser" && path.contains("://") && crate::sites::browser_failed() {
+        mpv().cmd(&["loadfile", &path, "replace"]);
         return;
     }
     let name = if path.contains("://") {
@@ -169,7 +188,7 @@ pub fn on_end_file() {
         }
     }
     if let Ok(mut g) = BANNER.lock() {
-        *g = Some((reason_text.clone(), hint.clone()));
+        *g = Some((format!("⚠  {reason_text}"), hint.clone()));
     }
     mpv().cmd(&["show-text", &format!("⚠ {reason_text}\n{hint}"), "8000"]);
     unsafe {

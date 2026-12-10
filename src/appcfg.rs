@@ -221,8 +221,19 @@ pub fn save() {
     for (k, v) in &c.ext {
         s.push_str(&format!("{k}={v}\r\n"));
     }
-    let _ = std::fs::write(path(), s);
+    if let Err(e) = crate::util::write_atomic(&path(), s.as_bytes()) {
+        crate::util::diag_note(&format!("設定寫入失敗：{e}"));
+        // 寫不進去（資料夾唯讀、磁碟滿等）：提示一次，避免使用者以為設定已保存；
+        // 播放核心還沒準備好時不算提示過，下次再提示
+        if let Some(m) = crate::app::try_mpv() {
+            if !SAVE_WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                m.cmd(&["show-text", &crate::lang::tr("app.save_fail"), "5000"]);
+            }
+        }
+    }
 }
+
+static SAVE_WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// 讀其他功能的設定
 pub fn ext(key: &str, default: &str) -> String {

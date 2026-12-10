@@ -17,7 +17,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 /// （語言鍵, mpv 指令）
 const ACTIONS: &[(&str, &str)] = &[
-    ("key.pause", "cycle pause"),
+    ("key.pause", "script-message rs-playpause"),
     ("key.stop", "stop"),
     ("key.fullscreen", "cycle fullscreen"),
     ("key.exit_fs", "set fullscreen no"),

@@ -312,7 +312,9 @@ unsafe fn paint(h: HWND) {
             let t: Vec<u16> = glyph(it).encode_utf16().collect();
             let mut rr = r;
             SetTextColor(dc, if on { th.accent } else { th.bar_icon });
-            DrawTextW(dc, t.as_ptr(), t.len() as i32, &mut rr, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            if !t.is_empty() {
+                DrawTextW(dc, t.as_ptr(), t.len() as i32, &mut rr, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            }
         }
     }
     SelectObject(dc, of);

@@ -148,7 +148,9 @@ unsafe fn glyph_icon(glyph: &str, size: i32) -> HICON {
     SetTextColor(dc, 0xFFFFFF);
     let t: Vec<u16> = glyph.encode_utf16().collect();
     let mut rc = r;
-    DrawTextW(dc, t.as_ptr(), t.len() as i32, &mut rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    if !t.is_empty() {
+        DrawTextW(dc, t.as_ptr(), t.len() as i32, &mut rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    }
     SelectObject(dc, of);
     DeleteObject(font as _);
     GdiFlush();

@@ -21,6 +21,8 @@ const MPV_API: &str = "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake
 /// 琥珀影音本體的發佈位置（GitHub Releases）
 pub const APP_REPO: &str = "Hiura-Souji/AmberPlayer";
 const YTDLP_DIR_URL: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_win.zip";
+/// yt-dlp 解 YouTube 的 JavaScript 驗證要用的 Deno（2025.11 起必要；登入狀態下沒有它常常只剩「沒有可用格式」）
+const DENO_URL: &str = "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip";
 const YTDLP_URL: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe";
 
 /// 啟動時（載入 libmpv 之前）呼叫：把下載好的新版 DLL 換上
@@ -301,6 +303,11 @@ pub fn ytdlp_on_url() {
 
 /// 網址播放失敗時（playerr 呼叫）：yt-dlp 缺少或不是最新版就自動更新，成功後重播一次。
 /// 有處理回傳 true（畫面上的提示改由這裡顯示）
+fn is_youtube(url: &str) -> bool {
+    let u = url.to_ascii_lowercase();
+    u.contains("youtube.com/") || u.contains("youtu.be/")
+}
+
 pub fn ytdlp_fix_and_retry(url: &str) -> bool {
     if !ytdlp_auto_on() || BUSY.load(Ordering::Acquire) || YTDLP_FIXING.load(Ordering::Acquire) {
         return false;
@@ -309,8 +316,9 @@ pub fn ytdlp_fix_and_retry(url: &str) -> bool {
         return false;
     }
     let local = ytdlp_version();
+    let need_deno = deno_path().is_none() && is_youtube(url);
     if let Some(v) = &local {
-        if !ytdlp_outdated(v) {
+        if !ytdlp_outdated(v) && !need_deno {
             return false;
         }
     }
@@ -318,18 +326,33 @@ pub fn ytdlp_fix_and_retry(url: &str) -> bool {
         g.push(url.to_string());
     }
     YTDLP_FIXING.store(true, Ordering::Release);
-    let osd = |s: String, ms: &str| mpv().cmd(&["show-text", &s, ms]);
+    // 播放失敗後會回到待機畫面，OSD 看不到；同時用待機畫面上方的提示列，避免以為當掉
+    let osd = |s: String, ms: &str| {
+        mpv().cmd(&["show-text", &s, ms]);
+        let busy = ms.parse::<u32>().unwrap_or(0) >= 60000;
+        let icon = if busy { "⏳" } else if s.starts_with('✘') || ms == "8000" || ms == "6000" { "⚠" } else { "✔" };
+        let hint = if busy { tr("ytdl.wait_hint") } else { String::new() };
+        crate::playerr::set_banner(format!("{icon}  {s}"), hint);
+    };
     match &local {
+        Some(_) if need_deno && !ytdlp_outdated(local.as_deref().unwrap_or("")) => osd(tr("ytdl.deno_installing"), "90000"),
         Some(v) => osd(trf("ytdl.fixing", &[v]), "60000"),
         None => osd(tr("ytdl.installing"), "60000"),
     }
     let url = url.to_string();
     std::thread::spawn(move || {
         BUSY.store(true, Ordering::Release);
-        let r = update_ytdlp();
+        let had_deno = deno_path().is_some();
+        let r = if need_deno && local.as_deref().is_some_and(|v| !ytdlp_outdated(v)) { install_deno() } else { update_ytdlp() };
         BUSY.store(false, Ordering::Release);
         clear_ytdlp_cache();
         let now = ytdlp_version();
+        if !had_deno && deno_path().is_some() && r.is_ok() {
+            osd(tr("ytdl.deno_done"), "4000");
+            mpv().cmd(&["loadfile", &url, "replace"]);
+            YTDLP_FIXING.store(false, Ordering::Release);
+            return;
+        }
         match r {
             Ok(_) if now.is_some() && now != local => {
                 osd(trf("ytdl.fixed", &[&now.unwrap_or_default()]), "4000");
@@ -537,7 +560,60 @@ fn update_ytdlp_dir() -> Result<String, String> {
     Ok(tr("upd.ytdlp_installed"))
 }
 
+/// Deno 的位置（程式資料夾的 deno\deno.exe；yt-dlp 資料夾更新時會整個換掉，所以分開放）
+pub fn deno_path() -> Option<PathBuf> {
+    let p = exe_dir().join("deno").join("deno.exe");
+    p.exists().then_some(p)
+}
+
+/// 告訴 yt-dlp 用哪個 JavaScript 執行環境（啟動時與安裝 Deno 後呼叫）
+pub fn apply_js_runtime(m: &crate::mpv::Mpv, running: bool) {
+    let Some(p) = deno_path() else { return };
+    let v = format!("js-runtimes=deno:{}", p.display());
+    if running {
+        m.cmd(&["change-list", "ytdl-raw-options", "add", &v]);
+    } else {
+        let _ = m.set_option("ytdl-raw-options-append", &v);
+    }
+}
+
+/// 下載 Deno 到 deno\（約 45 MB，只在沒有時下載）
+fn install_deno() -> Result<String, String> {
+    log(trf("upd.downloading", &["Deno（YouTube 驗證用）"]));
+    let data = crate::http::download(DENO_URL)?;
+    if data.len() < 5_000_000 {
+        return Err(tr("upd.bad_download"));
+    }
+    let zip = std::env::temp_dir().join(format!("amber-deno-{}.zip", std::process::id()));
+    std::fs::write(&zip, &data).map_err(|e| e.to_string())?;
+    let dest = exe_dir().join("deno");
+    std::fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
+    let out = std::process::Command::new("tar")
+        .args(["-xf", &zip.to_string_lossy(), "-C", &dest.to_string_lossy()])
+        .creation_flags_hidden()
+        .output()
+        .map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_file(&zip);
+    if deno_path().is_none() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    apply_js_runtime(mpv(), true);
+    Ok(tr("upd.deno_installed"))
+}
+
 fn update_ytdlp() -> Result<String, String> {
+    let r = update_ytdlp_inner();
+    // 沒有 Deno 就順便裝上（YouTube 需要）
+    if deno_path().is_none() {
+        match install_deno() {
+            Ok(s) => log(format!("✔ {s}")),
+            Err(e) => log(format!("✘ {}", trf("upd.failed", &[&e]))),
+        }
+    }
+    r
+}
+
+fn update_ytdlp_inner() -> Result<String, String> {
     // 有資料夾版就更新資料夾版；第一次也改裝資料夾版（單檔版留著當備用）
     if let Ok(r) = update_ytdlp_dir() {
         return Ok(r);
@@ -693,6 +769,63 @@ fn install_vs() -> Result<String, String> {
     Ok(trf("vs.installed", &[v::VS_VER, v::PY_VER, v::MVTOOLS_VER]))
 }
 
+/// 下載並檢查 SHA-256
+fn fetch_checked(url: &str, sha: &str) -> Result<Vec<u8>, String> {
+    log(trf("upd.downloading", &[url.rsplit('/').next().unwrap_or(url)]));
+    let data = crate::http::download(url)?;
+    if crate::util::sha256_hex(&data) != sha {
+        return Err(tr("upd.bad_hash"));
+    }
+    Ok(data)
+}
+
+/// RIFE AI 補幀：VapourSynth 外掛＋OpenMP 執行階段＋兩個模型（約 30 MB）；沒有 VapourSynth 會先裝
+fn install_rife() -> Result<String, String> {
+    use crate::vsynth as v;
+    if !v::installed() {
+        log(format!("✔ {}", install_vs()?));
+    }
+    let plugins = v::dir().join("vs-plugins");
+    std::fs::create_dir_all(&plugins).map_err(|e| e.to_string())?;
+    // 1. 外掛
+    let dll = fetch_checked(v::RIFE_DLL_URL, v::RIFE_DLL_SHA256)?;
+    std::fs::write(plugins.join("librife.dll"), dll).map_err(|e| e.to_string())?;
+    // 2. vcomp140.dll（wheel 就是 zip，只取這一個檔）
+    let whl = fetch_checked(v::VCOMP_URL, v::VCOMP_SHA256)?;
+    let tmp = std::env::temp_dir().join(format!("amber-rife-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+    let wf = tmp.join("rt.zip");
+    std::fs::write(&wf, whl).map_err(|e| e.to_string())?;
+    let r = exec(std::path::Path::new("tar"), &["-xf", &wf.to_string_lossy(), "-C", &tmp.to_string_lossy()]);
+    let found = r.is_ok()
+        && std::fs::read_dir(&tmp).ok().into_iter().flatten().flatten().any(|e| {
+            let p = e.path().join("data").join("vcomp140.dll");
+            p.exists() && std::fs::copy(&p, plugins.join("vcomp140.dll")).is_ok()
+        });
+    let _ = std::fs::remove_dir_all(&tmp);
+    if !found {
+        return Err(tr("vs.rife_rt_fail"));
+    }
+    // 3. 模型（每個 flownet.param＋flownet.bin）
+    for m in v::RIFE_MODELS {
+        let d = v::rife_models_dir().join(m);
+        std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+        for f in ["flownet.param", "flownet.bin"] {
+            log(trf("upd.downloading", &[&format!("{m}/{f}")]));
+            let data = crate::http::download(&format!("{}{m}/{f}", v::RIFE_MODEL_BASE))?;
+            if data.len() < if f.ends_with(".bin") { 1_000_000 } else { 1_000 } {
+                return Err(tr("upd.bad_download"));
+            }
+            std::fs::write(d.join(f), data).map_err(|e| e.to_string())?;
+        }
+    }
+    if !v::rife_installed() {
+        return Err(tr("vs.verify_fail_files"));
+    }
+    Ok(trf("vs.rife_installed", &[v::RIFE_VER]))
+}
+
 fn run(job: u32) {
     if BUSY.swap(true, Ordering::AcqRel) {
         return;
@@ -704,6 +837,7 @@ fn run(job: u32) {
                 JOB_MPV => update_mpv(),
                 JOB_YTDLP => update_ytdlp(),
                 JOB_VS => install_vs(),
+                JOB_RIFE => install_rife(),
                 JOB_APP => update_app(),
                 _ => update_shaders(),
             };
@@ -714,6 +848,12 @@ fn run(job: u32) {
         }
         log(tr("upd.done"));
         BUSY.store(false, Ordering::Release);
+        let h = hwnd();
+        if !h.is_null() {
+            unsafe {
+                PostMessageW(h, WM_REFRESH_BTNS, 0, 0);
+            }
+        }
         if APP_UPDATED.load(Ordering::Acquire) {
             let h = hwnd();
             if !h.is_null() {
@@ -736,9 +876,12 @@ const JOB_ALL: u32 = 904;
 const IDC_RESTORE: u32 = 905;
 const IDC_LOG: u32 = 906;
 const JOB_VS: u32 = 907;
+const JOB_RIFE: u32 = 911;
 const JOB_APP: u32 = 908;
 const IDC_AUTO_CHECK: u32 = 909;
 const WM_ASK_RESTART: u32 = WM_APP + 51;
+/// 安裝完成後更新按鈕文字（安裝 → 重新安裝）
+const WM_REFRESH_BTNS: u32 = WM_APP + 52;
 const IDC_YTDLP_AUTO: u32 = 910;
 
 static HWND_UPD: AtomicIsize = AtomicIsize::new(0);
@@ -826,8 +969,9 @@ pub fn open() {
         put(create_ctrl(win, "BUTTON", &tr("upd.shaders"), WS_TABSTOP | BS_PUSHBUTTON as u32, 0, JOB_SHADERS, font), 464, 136, 136, 34);
         let vs_state = if crate::vsynth::installed() { tr("vs.state_ok") } else { tr("vs.state_none") };
         let vs_info = trf("vs.info", &[crate::vsynth::VS_VER, crate::vsynth::PY_VER, crate::vsynth::MVTOOLS_VER, &vs_state]);
-        put(create_ctrl(win, "STATIC", &vs_info, 0x80, 0, 0, font), 20, 180, 410, 46);
-        put(create_ctrl(win, "BUTTON", &tr(if crate::vsynth::installed() { "vs.reinstall" } else { "vs.install" }), WS_TABSTOP | BS_PUSHBUTTON as u32, 0, JOB_VS, font), 440, 184, 160, 34);
+        put(create_ctrl(win, "STATIC", &vs_info, 0x80, 0, 0, font), 20, 180, 270, 46);
+        put(create_ctrl(win, "BUTTON", &tr(if crate::vsynth::installed() { "vs.reinstall" } else { "vs.install" }), WS_TABSTOP | BS_PUSHBUTTON as u32, 0, JOB_VS, font), 296, 184, 150, 34);
+        put(create_ctrl(win, "BUTTON", &tr(if crate::vsynth::rife_installed() { "vs.rife_reinstall" } else { "vs.rife_install" }), WS_TABSTOP | BS_PUSHBUTTON as u32, 0, JOB_RIFE, font), 452, 184, 148, 34);
         let logw = put(create_ctrl(win, "EDIT", "", WS_VSCROLL | 0x4 | 0x800 | 0x40, WS_EX_CLIENTEDGE, IDC_LOG, font), 20, 236, 580, 284);
         put(create_ctrl(win, "BUTTON", &tr("upd.restore"), WS_TABSTOP | BS_PUSHBUTTON as u32, 0, IDC_RESTORE, font), 20, 532, 240, 32);
         let yc = put(create_ctrl(win, "BUTTON", &tr("ytdl.auto"), WS_TABSTOP | BS_AUTOCHECKBOX as u32, 0, IDC_YTDLP_AUTO, font), 272, 532, 220, 32);
@@ -861,11 +1005,27 @@ unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             match loword(wp) {
                 IDC_AUTO_CHECK => toggle_startup_check(),
                 IDC_YTDLP_AUTO => toggle_ytdlp_auto(),
-                j @ (JOB_MPV | JOB_YTDLP | JOB_SHADERS | JOB_ALL | JOB_VS | JOB_APP) => {
+                j @ (JOB_MPV | JOB_YTDLP | JOB_SHADERS | JOB_ALL | JOB_VS | JOB_RIFE | JOB_APP) => {
                     if BUSY.load(Ordering::Acquire) {
                         append_log(&tr("upd.busy"));
                     } else {
-                        run(j);
+                        // 已經裝好的元件：再按一次要先確認，避免不小心重新下載
+                        let done = match j {
+                            JOB_VS => crate::vsynth::installed().then(|| trf("vs.ask_reinstall", &["VapourSynth"])),
+                            JOB_RIFE => crate::vsynth::rife_installed().then(|| trf("vs.ask_reinstall", &["RIFE"])),
+                            _ => None,
+                        };
+                        let go = match done {
+                            Some(q) => {
+                                let t = w(&q);
+                                let c = w(&crate::util::app_name());
+                                MessageBoxW(h, t.as_ptr(), c.as_ptr(), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES
+                            }
+                            None => true,
+                        };
+                        if go {
+                            run(j);
+                        }
                     }
                 }
                 IDC_RESTORE => append_log(&tr(if restore_backup() { "upd.restored" } else { "upd.no_backup" })),
@@ -873,6 +1033,16 @@ unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                     DestroyWindow(h);
                 }
                 _ => {}
+            }
+            0
+        }
+        WM_REFRESH_BTNS => {
+            for (id, key) in [
+                (JOB_VS, if crate::vsynth::installed() { "vs.reinstall" } else { "vs.install" }),
+                (JOB_RIFE, if crate::vsynth::rife_installed() { "vs.rife_reinstall" } else { "vs.rife_install" }),
+            ] {
+                let t = w(&tr(key));
+                SetWindowTextW(GetDlgItem(h, id as i32), t.as_ptr());
             }
             0
         }

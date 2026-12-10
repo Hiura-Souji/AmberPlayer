@@ -330,7 +330,7 @@ fn range(url: &str, a: usize, b: usize, progress: &dyn Fn(u64, u64)) -> Result<V
 pub(crate) fn zip_fetch(url: &str, entry: &str, progress: &dyn Fn(u64, u64)) -> Result<Vec<u8>, String> {
     // 先抓最後 64 KB 找 EOCD（中央目錄的位置）
     let tail = crate::http::download_progress(url, &["Range: bytes=-65536".to_string()], &|_, _| {})?;
-    let eocd = (0..tail.len().saturating_sub(21)).rev().find(|&i| tail[i..i + 4] == [0x50, 0x4b, 0x05, 0x06]).ok_or("zip: no EOCD")?;
+    let eocd = (0..tail.len().saturating_sub(21)).rev().find(|&i| tail[i..i + 4] == [0x50, std::hint::black_box(0x4bu8), 0x05, 0x06]).ok_or("zip: no EOCD")?;
     let cd_size = le32(&tail, eocd + 12);
     let cd_off = le32(&tail, eocd + 16);
     // 檔案總長＝中央目錄結尾＋EOCD（含註解）；中央目錄可能已在抓到的尾巴裡
@@ -342,7 +342,7 @@ pub(crate) fn zip_fetch(url: &str, entry: &str, progress: &dyn Fn(u64, u64)) -> 
         range(url, cd_off, cd_off + cd_size - 1, &|_, _| {})?
     };
     let mut i = 0;
-    while i + 46 <= cd.len() && cd[i..i + 4] == [0x50, 0x4b, 0x01, 0x02] {
+    while i + 46 <= cd.len() && cd[i..i + 4] == [0x50, std::hint::black_box(0x4bu8), 0x01, 0x02] {
         let method = le16(&cd, i + 10);
         let csize = le32(&cd, i + 20);
         let usize_ = le32(&cd, i + 24);
@@ -353,7 +353,7 @@ pub(crate) fn zip_fetch(url: &str, entry: &str, progress: &dyn Fn(u64, u64)) -> 
         let name = String::from_utf8_lossy(&cd[i + 46..i + 46 + nlen]);
         if name.eq_ignore_ascii_case(entry) {
             let head = range(url, loff, loff + 29, &|_, _| {})?;
-            if head.len() < 30 || head[0..4] != [0x50, 0x4b, 0x03, 0x04] {
+            if head.len() < 30 || head[0..4] != [0x50, std::hint::black_box(0x4bu8), 0x03, 0x04] {
                 return Err("zip: bad local header".into());
             }
             let start = loff + 30 + le16(&head, 26) + le16(&head, 28);
@@ -378,12 +378,12 @@ pub(crate) fn zip_fetch(url: &str, entry: &str, progress: &dyn Fn(u64, u64)) -> 
 
 /// 從已下載到記憶體的 zip 取出一個檔案
 pub(crate) fn zip_extract(zip: &[u8], entry: &str) -> Result<Vec<u8>, String> {
-    let eocd = (0..zip.len().saturating_sub(21)).rev().take(70_000).find(|&i| zip[i..i + 4] == [0x50, 0x4b, 0x05, 0x06]).ok_or("zip: no EOCD")?;
+    let eocd = (0..zip.len().saturating_sub(21)).rev().take(70_000).find(|&i| zip[i..i + 4] == [0x50, std::hint::black_box(0x4bu8), 0x05, 0x06]).ok_or("zip: no EOCD")?;
     let cd_size = le32(zip, eocd + 12);
     let cd_off = le32(zip, eocd + 16);
     let cd = zip.get(cd_off..cd_off + cd_size).ok_or("zip: bad central directory")?;
     let mut i = 0;
-    while i + 46 <= cd.len() && cd[i..i + 4] == [0x50, 0x4b, 0x01, 0x02] {
+    while i + 46 <= cd.len() && cd[i..i + 4] == [0x50, std::hint::black_box(0x4bu8), 0x01, 0x02] {
         let method = le16(cd, i + 10);
         let csize = le32(cd, i + 20);
         let usize_ = le32(cd, i + 24);
@@ -394,7 +394,7 @@ pub(crate) fn zip_extract(zip: &[u8], entry: &str) -> Result<Vec<u8>, String> {
         let name = String::from_utf8_lossy(&cd[i + 46..i + 46 + nlen]);
         if name.eq_ignore_ascii_case(entry) {
             let head = zip.get(loff..loff + 30).ok_or("zip: bad local header")?;
-            if head[0..4] != [0x50, 0x4b, 0x03, 0x04] {
+            if head[0..4] != [0x50, std::hint::black_box(0x4bu8), 0x03, 0x04] {
                 return Err("zip: bad local header".into());
             }
             let start = loff + 30 + le16(head, 26) + le16(head, 28);
@@ -423,14 +423,14 @@ pub(crate) fn zip_extract_file(zip: &std::path::Path, entry: &str) -> Result<Vec
     let mut tail = vec![0u8; tail_len as usize];
     f.seek(SeekFrom::Start(len - tail_len)).map_err(|e| e.to_string())?;
     f.read_exact(&mut tail).map_err(|e| e.to_string())?;
-    let eocd = (0..tail.len().saturating_sub(21)).rev().find(|&i| tail[i..i + 4] == [0x50, 0x4b, 0x05, 0x06]).ok_or("zip: no EOCD")?;
+    let eocd = (0..tail.len().saturating_sub(21)).rev().find(|&i| tail[i..i + 4] == [0x50, std::hint::black_box(0x4bu8), 0x05, 0x06]).ok_or("zip: no EOCD")?;
     let cd_size = le32(&tail, eocd + 12);
     let cd_off = le32(&tail, eocd + 16);
     let mut cd = vec![0u8; cd_size];
     f.seek(SeekFrom::Start(cd_off as u64)).map_err(|e| e.to_string())?;
     f.read_exact(&mut cd).map_err(|e| e.to_string())?;
     let mut i = 0;
-    while i + 46 <= cd.len() && cd[i..i + 4] == [0x50, 0x4b, 0x01, 0x02] {
+    while i + 46 <= cd.len() && cd[i..i + 4] == [0x50, std::hint::black_box(0x4bu8), 0x01, 0x02] {
         let method = le16(&cd, i + 10);
         let csize = le32(&cd, i + 20);
         let usize_ = le32(&cd, i + 24);
@@ -443,7 +443,7 @@ pub(crate) fn zip_extract_file(zip: &std::path::Path, entry: &str) -> Result<Vec
             let mut head = [0u8; 30];
             f.seek(SeekFrom::Start(loff as u64)).map_err(|e| e.to_string())?;
             f.read_exact(&mut head).map_err(|e| e.to_string())?;
-            if head[0..4] != [0x50, 0x4b, 0x03, 0x04] {
+            if head[0..4] != [0x50, std::hint::black_box(0x4bu8), 0x03, 0x04] {
                 return Err("zip: bad local header".into());
             }
             let start = loff + 30 + le16(&head, 26) + le16(&head, 28);
@@ -1324,7 +1324,77 @@ pub fn device_label() -> String {
 
 #[cfg(test)]
 mod zip_file_tests {
+    /// 在測試裡自己組一個小 zip（一個不壓縮、一個 deflate），不依賴任何外部檔案
+    fn make_zip(files: &[(&str, &[u8], bool)]) -> Vec<u8> {
+        fn crc32(d: &[u8]) -> u32 {
+            let mut c = 0xFFFF_FFFFu32;
+            for &b in d {
+                c ^= b as u32;
+                for _ in 0..8 {
+                    c = if c & 1 != 0 { (c >> 1) ^ 0xEDB8_8320 } else { c >> 1 };
+                }
+            }
+            !c
+        }
+        let sig = |x: u8, y: u8| [0x50u8, 0x4b, x, y];
+        let mut out = Vec::new();
+        let mut cd = Vec::new();
+        for (name, data, deflate) in files {
+            let packed = if *deflate { miniz_oxide::deflate::compress_to_vec(data, 6) } else { data.to_vec() };
+            let method: u16 = if *deflate { 8 } else { 0 };
+            let off = out.len() as u32;
+            let crc = crc32(data);
+            out.extend_from_slice(&sig(3, 4));
+            out.extend_from_slice(&[20, 0, 0, 0]);
+            out.extend_from_slice(&method.to_le_bytes());
+            out.extend_from_slice(&[0; 4]);
+            out.extend_from_slice(&crc.to_le_bytes());
+            out.extend_from_slice(&(packed.len() as u32).to_le_bytes());
+            out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            out.extend_from_slice(&(name.len() as u16).to_le_bytes());
+            out.extend_from_slice(&[0, 0]);
+            out.extend_from_slice(name.as_bytes());
+            out.extend_from_slice(&packed);
+            cd.extend_from_slice(&sig(1, 2));
+            cd.extend_from_slice(&[20, 0, 20, 0, 0, 0]);
+            cd.extend_from_slice(&method.to_le_bytes());
+            cd.extend_from_slice(&[0; 4]);
+            cd.extend_from_slice(&crc.to_le_bytes());
+            cd.extend_from_slice(&(packed.len() as u32).to_le_bytes());
+            cd.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            cd.extend_from_slice(&(name.len() as u16).to_le_bytes());
+            cd.extend_from_slice(&[0; 12]);
+            cd.extend_from_slice(&off.to_le_bytes());
+            cd.extend_from_slice(name.as_bytes());
+        }
+        let cd_off = out.len() as u32;
+        out.extend_from_slice(&cd);
+        out.extend_from_slice(&sig(5, 6));
+        out.extend_from_slice(&[0; 4]);
+        out.extend_from_slice(&(files.len() as u16).to_le_bytes());
+        out.extend_from_slice(&(files.len() as u16).to_le_bytes());
+        out.extend_from_slice(&(cd.len() as u32).to_le_bytes());
+        out.extend_from_slice(&cd_off.to_le_bytes());
+        out.extend_from_slice(&[0, 0]);
+        out
+    }
+
     #[test]
+    fn extract_generated() {
+        let big: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
+        let z = make_zip(&[("a/plain.txt", b"hello amber", false), ("Release/tool.exe", &big, true)]);
+        assert_eq!(super::zip_extract(&z, "a/plain.txt").unwrap(), b"hello amber");
+        assert_eq!(super::zip_extract(&z, "Release/tool.exe").unwrap(), big);
+        let p = std::env::temp_dir().join("amber_zip_test.zip");
+        std::fs::write(&p, &z).unwrap();
+        assert_eq!(super::zip_extract_file(&p, "Release/tool.exe").unwrap(), big);
+        assert!(super::zip_extract(&z, "missing").is_err());
+        let _ = std::fs::remove_file(&p);
+    }
+
+    /// 用真實的 whisper.cpp 發行包測（要自己準備檔案）：cargo test -- --ignored
+    #[test]
+    #[ignore = "需要 Z:\\tmp\\whz\\wh.zip"]
     fn extract_from_file() {
         let p = std::path::Path::new("Z:\\tmp\\whz\\wh.zip");
         if !p.exists() {

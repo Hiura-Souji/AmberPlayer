@@ -65,6 +65,10 @@ pub const ID_LAN_EDIT: u32 = 106;
 const LAN_BASE: u32 = 5600;
 const RECENT_BASE: u32 = 5800;
 const SITE_BASE: u32 = 6100;
+/// YouTube Cookie：6180＝不讀瀏覽器、6181~＝各瀏覽器、6190＝匯入 cookies.txt、6191＝清除匯入
+const YTB_BASE: u32 = 6180;
+const ID_YT_IMPORT: u32 = 6190;
+const ID_YT_CLEAR: u32 = 6191;
 const CHAP_BASE: u32 = 5900;
 pub const ID_RECENT_CLEAR: u32 = 107;
 pub const ID_ADJUST: u32 = 108;
@@ -83,6 +87,9 @@ pub const ID_SH_DIR: u32 = 137;
 pub const ID_SH_USER: u32 = 161;
 pub const ID_UPDATE: u32 = 138;
 pub const ID_MEMC: u32 = 139;
+pub const ID_RIFE: u32 = 162;
+pub const ID_RTX_VSR: u32 = 163;
+pub const ID_RTX_HDR: u32 = 164;
 pub const ID_AFX_VOICE: u32 = 147;
 pub const ID_AFX_NORM: u32 = 148;
 pub const ID_ROT_CW: u32 = 149;
@@ -355,7 +362,25 @@ fn build() -> M {
     net.add(ID_BAHAMUT, &tr("menu.bahamut"));
     // 影音網站登入（給 yt-dlp 用）：已登入的打勾，點一下可登出
     let sites = M::new();
-    for (i, s) in crate::sites::SITES.iter().enumerate() {
+    // YouTube：內建視窗登入、直接讀瀏覽器的 Cookie、匯入 cookies.txt 三選一（可並用）
+    let yt = M::new();
+    let br = crate::sites::browser();
+    yt.item(YTB_BASE, &tr("site.yt_browser_none"), br.is_empty(), true);
+    for (i, (k, n)) in crate::sites::BROWSERS.iter().enumerate() {
+        yt.item(YTB_BASE + 1 + i as u32, &trf("site.yt_browser", &[n]), br == *k, true);
+    }
+    yt.sep();
+    let imp = crate::sites::has_import();
+    yt.item(ID_YT_IMPORT, &tr("site.yt_import_menu"), imp, true);
+    yt.item(ID_YT_CLEAR, &tr("site.yt_import_clear"), false, imp);
+    yt.sep();
+    for (i, s) in crate::sites::SITES.iter().enumerate().filter(|(_, s)| s.key == "youtube") {
+        let on = crate::sites::logged_in(s.key);
+        yt.item(SITE_BASE + i as u32, &if on { tr("site.yt_web_out") } else { tr("site.yt_web_in") }, on, true);
+    }
+    sites.sub(&tr("site.youtube"), yt);
+    sites.sep();
+    for (i, s) in crate::sites::SITES.iter().enumerate().filter(|(_, s)| s.key != "youtube") {
         let on = crate::sites::logged_in(s.key);
         let label = if on { trf("site.menu_out", &[&tr(s.name)]) } else { trf("site.menu_in", &[&tr(s.name)]) };
         sites.item(SITE_BASE + i as u32, &label, on, true);
@@ -513,6 +538,8 @@ fn build() -> M {
     // 畫質增強（GLSL 著色器，不需要 Python）
     let sh = M::new();
     let act = crate::shaders::active();
+    // 括號內是建議的顯示卡等級（以 1080p 放大到 4K 估計），一般人才知道該選哪個
+    sh.item(0, &tr("sh.perf_note"), false, false);
     let builtin = crate::shaders::PRESETS.len();
     for (i, (name, files)) in crate::shaders::all_presets().iter().enumerate().take((SHI_BASE - SHP_BASE) as usize) {
         if i == builtin {
@@ -524,6 +551,12 @@ fn build() -> M {
     sh.sep();
     let memc = crate::vsynth::installed() && crate::vsynth::memc_active();
     sh.item(ID_MEMC, &tr(if crate::vsynth::installed() { "vs.memc" } else { "vs.memc_install" }), memc, true);
+    sh.item(ID_RIFE, &tr(if crate::vsynth::rife_installed() { "vs.rife" } else { "vs.rife_menu_install" }), crate::vsynth::rife_installed() && crate::vsynth::rife_active(), true);
+    if crate::rtx::available() {
+        sh.sep();
+        sh.item(ID_RTX_VSR, &tr("rtx.vsr"), crate::rtx::vsr_on(), true);
+        sh.item(ID_RTX_HDR, &tr("rtx.hdr"), crate::rtx::hdr_on(), true);
+    }
     sh.sep();
     let each = M::new();
     let all = crate::shaders::all();
@@ -1045,15 +1078,37 @@ fn build() -> M {
 /// 選單有時會被主視窗蓋住，只露出視窗外的部分
 pub unsafe fn track(menu: HMENU, flags: u32, x: i32, y: i32, owner: windows_sys::Win32::Foundation::HWND) -> i32 {
     unsafe extern "system" fn raise(_: windows_sys::Win32::Foundation::HWND, _: u32, _: usize, _: u32) {
-        unsafe extern "system" fn each(w: windows_sys::Win32::Foundation::HWND, _: windows_sys::Win32::Foundation::LPARAM) -> windows_sys::core::BOOL {
-            let mut buf = [0u16; 16];
-            let n = GetClassNameW(w, buf.as_mut_ptr(), buf.len() as i32);
-            if n > 0 && String::from_utf16_lossy(&buf[..n as usize]) == "#32768" && IsWindowVisible(w) != 0 {
-                SetWindowPos(w, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+        // 從最上層往下走一遍 Z 順序：記下本程式的選單視窗（子選單也是一個），直到碰到主視窗為止。
+        // 只有選單掉到主視窗底下時才處理，而且照原本的上下順序一起拉回去；
+        // 每次都硬拉的話，主選單和子選單會輪流蓋來蓋去，重疊的地方就會閃爍
+        let tid = windows_sys::Win32::System::Threading::GetCurrentThreadId();
+        let main = hmain();
+        let mut menus = Vec::new();
+        let mut below = false;
+        let mut seen_main = false;
+        let mut w = GetTopWindow(std::ptr::null_mut());
+        let mut n = 0;
+        while !w.is_null() && n < 2000 {
+            n += 1;
+            if w == main {
+                seen_main = true;
+            } else if GetWindowThreadProcessId(w, std::ptr::null_mut()) == tid && IsWindowVisible(w) != 0 {
+                let mut buf = [0u16; 16];
+                let k = GetClassNameW(w, buf.as_mut_ptr(), buf.len() as i32);
+                if k > 0 && String::from_utf16_lossy(&buf[..k as usize]) == "#32768" {
+                    menus.push(w);
+                    below |= seen_main;
+                }
             }
-            1
+            w = GetWindow(w, GW_HWNDNEXT);
         }
-        EnumThreadWindows(windows_sys::Win32::System::Threading::GetCurrentThreadId(), Some(each), 0);
+        if !below {
+            return;
+        }
+        // 由下往上拉到最上層，最後的上下順序和原本一樣（子選單仍在主選單上面）
+        for &m in menus.iter().rev() {
+            SetWindowPos(m, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+        }
     }
     MENU_OPEN.store(true, std::sync::atomic::Ordering::Relaxed);
     let t = SetTimer(std::ptr::null_mut(), 0, 50, Some(raise));
@@ -1068,6 +1123,54 @@ static MENU_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool:
 /// 右鍵選單開著（控制列這時不要調整 Z 順序）
 pub fn menu_open() -> bool {
     MENU_OPEN.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// 最後一個成功載入的清單項目（mpv 給每個清單項目的固定 id，清單重新排序或刪除其他項目也不會跑掉）
+static LAST_ID: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(-1);
+
+/// 檔案成功載入時記下它的清單 id
+pub fn note_loaded_pos() {
+    let m = mpv();
+    let pos = m.get_i64("playlist-playing-pos").filter(|p| *p >= 0).or_else(|| m.get_i64("playlist-pos"));
+    if let Some(id) = pos.and_then(|p| m.get_i64(&format!("playlist/{p}/id"))) {
+        LAST_ID.store(id, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// 播放鍵（底列、空白鍵、遙控器共用）：
+/// - 正在播放或暫停中（含緩衝、載入中）：切換暫停
+/// - 停止或播放失敗回到待機：重新播放最後一個成功載入的項目（用固定 id 找位置）；
+///   找不到時：失敗項目仍在清單才請使用者選擇，否則播第一項；
+///   清單是空的就接續最近播放
+pub fn play_pause() {
+    let m = mpv();
+    if !m.get_bool("idle-active") {
+        m.cmd(&["cycle", "pause"]);
+        return;
+    }
+    let playlist = m.get_node("playlist").unwrap_or_default();
+    let entries = playlist.as_array();
+    if !entries.is_empty() {
+        let want = LAST_ID.load(std::sync::atomic::Ordering::Relaxed);
+        let entry_id = |entry: &crate::mpv::Node| entry.get("id").and_then(crate::mpv::Node::as_i64);
+        let known = entries.iter().position(|entry| entry_id(entry) == Some(want));
+        if known.is_none() && m.last_failed_playlist_entry().is_some_and(|failed| {
+            entries.iter().any(|entry| entry_id(entry) == Some(failed))
+        }) {
+            m.cmd(&["show-text", &tr("pl.pick_one"), "3000"]);
+            if !crate::playlist::visible() {
+                crate::playlist::toggle();
+            }
+            return;
+        }
+        let idx = known.unwrap_or(0);
+        let _ = m.set_prop("pause", "no");
+        m.cmd(&["playlist-play-index", &idx.to_string()]);
+        return;
+    }
+    if let Some((path, _)) = crate::recent::list().first() {
+        crate::app::load_files(std::slice::from_ref(path));
+    }
 }
 
 /// 在游標位置顯示右鍵選單
@@ -1281,6 +1384,9 @@ pub fn run(cmd: u32) {
         }
         ID_UPDATE => crate::update::open(),
         ID_MEMC => crate::vsynth::toggle_memc(),
+        ID_RIFE => crate::vsynth::toggle_rife(),
+        ID_RTX_VSR => crate::rtx::toggle_vsr(),
+        ID_RTX_HDR => crate::rtx::toggle_hdr(),
         ID_AFX_VOICE => crate::audiofx::toggle_voice(),
         ID_ROT_CW => crate::extras::rotate(90),
         ID_ROT_CCW => crate::extras::rotate(-90),
@@ -1479,6 +1585,12 @@ pub fn run(cmd: u32) {
                 crate::shaders::toggle(rel);
             }
         }
+        YTB_BASE => crate::sites::set_browser(""),
+        c if (YTB_BASE + 1..YTB_BASE + 1 + crate::sites::BROWSERS.len() as u32).contains(&c) => {
+            crate::sites::set_browser(crate::sites::BROWSERS[(c - YTB_BASE - 1) as usize].0);
+        }
+        ID_YT_IMPORT => crate::sites::import_cookies(),
+        ID_YT_CLEAR => crate::sites::clear_import(),
         c if (SITE_BASE..SITE_BASE + crate::sites::SITES.len() as u32).contains(&c) => {
             let i = (c - SITE_BASE) as usize;
             if crate::sites::logged_in(crate::sites::SITES[i].key) {
@@ -1507,7 +1619,7 @@ pub fn run(cmd: u32) {
                 crate::netui::lan_open(p);
             }
         }
-        ID_PLAYPAUSE => m.cmd(&["cycle", "pause"]),
+        ID_PLAYPAUSE => play_pause(),
         ID_STOP => m.cmd(&["stop", "keep-playlist"]),
         ID_PREV => m.cmd_str("playlist-prev"),
         ID_NEXT => m.cmd_str("playlist-next"),

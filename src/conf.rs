@@ -70,7 +70,7 @@ MBTN_MID        no-osd cycle mute
 WHEEL_UP        no-osd add volume 5
 WHEEL_DOWN      no-osd add volume -5
 
-SPACE           cycle pause
+SPACE           script-message rs-playpause
 ENTER           cycle fullscreen
 KP_ENTER        cycle fullscreen
 ESC             set fullscreen no

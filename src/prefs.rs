@@ -1032,7 +1032,9 @@ unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                 SetBkMode(dc, TRANSPARENT as _);
                 SetTextColor(dc, crate::skin::pal().text);
                 let t: Vec<u16> = color_str(c).encode_utf16().collect();
-                DrawTextW(dc, t.as_ptr(), t.len() as i32, &mut tr_, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+                if !t.is_empty() {
+                    DrawTextW(dc, t.as_ptr(), t.len() as i32, &mut tr_, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+                }
                 if di.itemState & ODS_FOCUS != 0 {
                     let mut fr = r;
                     InflateRect(&mut fr, -sc(4, d), -sc(4, d));

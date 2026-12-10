@@ -274,7 +274,9 @@ unsafe fn compose_and_save(
         SetTextColor(dc, c);
         let t: Vec<u16> = s.encode_utf16().collect();
         let mut rc = r;
-        DrawTextW(dc, t.as_ptr(), t.len() as i32, &mut rc, fmt | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+        if !t.is_empty() {
+            DrawTextW(dc, t.as_ptr(), t.len() as i32, &mut rc, fmt | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+        }
     };
     text(title, rect(12, 10, cw as i32 - 12, 44), 0xFFFFFF, big, DT_LEFT);
     let info = format!("{}    {}    {}×{}    {}    Amber Player", fmt_time(dur), if size > 0.0 { format!("{:.1} MiB", size / 1048576.0) } else { String::new() }, vw, vh, codec);
@@ -407,8 +409,44 @@ pub fn export_clip(kind: u8) {
 #[allow(clippy::too_many_arguments)]
 fn encode(path: &str, out: &str, a: f64, b: f64, kind: u8, sid: &str, sub_file: Option<&str>, aid: &str) -> Result<(), String> {
     let gif = kind == 1;
+    // 先輸出到同資料夾的暫存檔（保留副檔名），完整成功才取代目標；
+    // 失敗時原本同名的舊檔不受影響，暫存檔也會刪掉
+    struct Part(std::path::PathBuf, bool);
+    impl Drop for Part {
+        fn drop(&mut self) {
+            if !self.1 {
+                if let Err(e) = std::fs::remove_file(&self.0) {
+                    if e.kind() != std::io::ErrorKind::NotFound {
+                        crate::util::diag_note(&format!("匯出暫存檔清除失敗 {}：{e}", self.0.display()));
+                    }
+                }
+            }
+        }
+    }
+    let target = std::path::Path::new(out);
+    let ext = target.extension().map(|e| e.to_string_lossy().to_string()).unwrap_or_default();
+    let stem = target.file_stem().map(|e| e.to_string_lossy().to_string()).unwrap_or_default();
+    // 暫存檔用 create_new 獨占建立（撞名就換下一個序號），只會清掉這次自己建立的檔案
+    let mut part = {
+        let mut made = None;
+        for n in 0..1000u32 {
+            let p = target.with_file_name(format!("{stem}.part-{}-{n}.{ext}", std::process::id()));
+            match std::fs::OpenOptions::new().write(true).create_new(true).open(&p) {
+                Ok(_) => {
+                    made = Some(p);
+                    break;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(format!("{}: {e}", tr("md.clip_save_fail"))),
+            }
+        }
+        Part(made.ok_or_else(|| tr("md.clip_empty"))?, false)
+    };
+    let tmp = part.0.to_string_lossy().to_string();
+    let out_final = out;
+    let out = tmp.as_str();
+    // 播放核心在 part 之後建立：提前 return 時先關核心（釋放檔案）再刪暫存檔
     let m = Mpv::load()?;
-    let _ = std::fs::remove_file(out);
     let start = format!("{a:.3}");
     let end = format!("{b:.3}");
     let mut opts: Vec<(&str, String)> = vec![
@@ -451,9 +489,15 @@ fn encode(path: &str, out: &str, a: f64, b: f64, kind: u8, sid: &str, sub_file: 
     m.command(&["loadfile", path])?;
     let t0 = Instant::now();
     let mut last = Instant::now();
+    // 正常播到結尾（end-file 原因 0）才算成功；出錯、被中斷或超過時限都算失敗
+    let mut ok = false;
     loop {
         match m.wait_event(0.5) {
-            Event::EndFile | Event::Shutdown => break,
+            Event::EndFile => {
+                ok = m.last_end_file().0 == 0;
+                break;
+            }
+            Event::Shutdown => break,
             _ => {}
         }
         if last.elapsed() > Duration::from_millis(700) {
@@ -469,7 +513,15 @@ fn encode(path: &str, out: &str, a: f64, b: f64, kind: u8, sid: &str, sub_file: 
     let h = m.take_handle();
     m.destroy_handle(h);
     match std::fs::metadata(out) {
-        Ok(md) if md.len() > 0 => Ok(()),
-        _ => Err(tr("md.clip_empty")),
+        Ok(md) if ok && md.len() > 0 => {
+            std::fs::rename(out, out_final).map_err(|e| format!("{}: {e}", tr("md.clip_save_fail")))?;
+            part.1 = true;
+            Ok(())
+        }
+        _ => {
+            let (r, e) = m.last_end_file();
+            crate::util::diag_note(&format!("匯出失敗：end-file 原因 {r}、錯誤 {e}"));
+            Err(tr("md.clip_empty"))
+        }
     }
 }

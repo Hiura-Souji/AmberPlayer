@@ -314,16 +314,23 @@ fn list_suffix(name: &str) -> Option<(&str, &str)> {
 pub struct Mpv {
     api: Arc<Api>,
     h: AtomicPtr<c_void>,
+    /// 正在使用 handle 的呼叫數：關閉時先把 handle 換成 null，再等這個歸零才銷毀，
+    /// 避免別的執行緒拿著舊 handle 呼叫到已經銷毀的核心
+    inflight: std::sync::atomic::AtomicUsize,
+    /// create_client 建立的用戶端：釋放時只關自己，不結束整個播放核心
+    client: bool,
     pub dll_path: PathBuf,
     /// 最近一次 end-file 的（原因, 錯誤碼），原因 4＝播放失敗
     last_end: AtomicI64,
+    last_failed_entry: AtomicI64,
 }
 
-/// mpv_event_end_file 的前兩個欄位
+/// mpv_event_end_file 的前綴，playlist_entry_id 自 client API 1.108 起提供
 #[repr(C)]
 struct RawEndFile {
     reason: c_int,
     error: c_int,
+    playlist_entry_id: i64,
 }
 
 // libmpv 的 client API 本身是執行緒安全的
@@ -397,12 +404,13 @@ impl Mpv {
         if h.is_null() {
             return Err("mpv_create failed".into());
         }
-        Ok(Mpv { api: Arc::new(api), h: AtomicPtr::new(h), dll_path: path, last_end: AtomicI64::new(0) })
+        Ok(Mpv { api: Arc::new(api), h: AtomicPtr::new(h), dll_path: path, last_end: AtomicI64::new(0), last_failed_entry: AtomicI64::new(0), inflight: std::sync::atomic::AtomicUsize::new(0), client: false })
     }
 
     /// 建立另一個具名用戶端（同一個播放核心），可接收 script-message-to <名稱>
     pub fn create_client(&self, name: &str) -> Option<Mpv> {
-        let h = self.h();
+        let _g = self.h();
+        let h = _g.p;
         let n = Self::c(name).ok()?;
         if h.is_null() {
             return None;
@@ -411,23 +419,25 @@ impl Mpv {
         if c.is_null() {
             return None;
         }
-        Some(Mpv { api: self.api.clone(), h: AtomicPtr::new(c), dll_path: self.dll_path.clone(), last_end: AtomicI64::new(0) })
+        Some(Mpv { api: self.api.clone(), h: AtomicPtr::new(c), dll_path: self.dll_path.clone(), last_end: AtomicI64::new(0), last_failed_entry: AtomicI64::new(0), inflight: std::sync::atomic::AtomicUsize::new(0), client: true })
     }
 
     /// 釋放 create_client 建立的用戶端（不會結束播放核心）
     pub fn destroy_client(&self) {
         let h = self.take_handle();
-        if !h.is_null() {
-            unsafe { (self.api.destroy)(h) }
-        }
+        self.destroy_handle(h);
     }
 
-    fn h(&self) -> *mut c_void {
-        self.h.load(Ordering::Acquire)
+    /// 取得 handle；回傳的保護物件存在期間，銷毀流程會等它用完。
+    /// 先登記使用（SeqCst）再讀指標；關閉端先把指標換成 null（SeqCst）再看登記數，
+    /// 兩邊都用 SeqCst，保證「讀到舊指標的呼叫」一定會被關閉端看到
+    fn h(&self) -> HGuard<'_> {
+        self.inflight.fetch_add(1, Ordering::SeqCst);
+        HGuard { p: self.h.load(Ordering::SeqCst), n: &self.inflight }
     }
 
     pub fn alive(&self) -> bool {
-        !self.h().is_null()
+        !self.h().p.is_null()
     }
 
     fn check(&self, r: c_int) -> Result<(), String> {
@@ -443,7 +453,8 @@ impl Mpv {
     }
 
     pub fn set_option(&self, name: &str, val: &str) -> Result<(), String> {
-        let h = self.h();
+        let _g = self.h();
+        let h = _g.p;
         if h.is_null() {
             return Err("mpv terminated".into());
         }
@@ -481,14 +492,24 @@ impl Mpv {
                 list.join(",")
             };
             let (n, v) = (Self::c(base)?, Self::c(&joined)?);
-            return self.check(unsafe { (self.api.set_option_string)(self.h(), n.as_ptr(), v.as_ptr()) });
+            let g = self.h();
+            if g.p.is_null() {
+                return Err("mpv terminated".into());
+            }
+            return self.check(unsafe { (self.api.set_option_string)(g.p, n.as_ptr(), v.as_ptr()) });
         }
         DEFERRED.lock().unwrap_or_else(|e| e.into_inner()).push((base.to_string(), op.to_string(), val.to_string()));
         Ok(())
     }
 
     pub fn initialize(&self) -> Result<(), String> {
-        self.check(unsafe { (self.api.initialize)(self.h()) })?;
+        {
+            let g = self.h();
+            if g.p.is_null() {
+                return Err("mpv terminated".into());
+            }
+            self.check(unsafe { (self.api.initialize)(g.p) })?;
+        }
         INITED.store(true, std::sync::atomic::Ordering::Relaxed);
         let list: Vec<_> = std::mem::take(&mut *DEFERRED.lock().unwrap_or_else(|e| e.into_inner()));
         for (base, op, val) in list {
@@ -502,7 +523,8 @@ impl Mpv {
     }
 
     pub fn command(&self, args: &[&str]) -> Result<(), String> {
-        let h = self.h();
+        let _g = self.h();
+        let h = _g.p;
         if h.is_null() {
             return Err("mpv terminated".into());
         }
@@ -513,7 +535,8 @@ impl Mpv {
     }
 
     pub fn command_async(&self, args: &[&str]) {
-        let h = self.h();
+        let _g = self.h();
+        let h = _g.p;
         if h.is_null() {
             return;
         }
@@ -528,7 +551,8 @@ impl Mpv {
 
     /// 執行指令並取得結果（例如 expand-text）
     pub fn command_ret(&self, args: &[&str]) -> Option<Node> {
-        let h = self.h();
+        let _g = self.h();
+        let h = _g.p;
         if h.is_null() {
             return None;
         }
@@ -548,7 +572,8 @@ impl Mpv {
 
     /// 字串形式的指令，支援 osd-msg / osd-msg-bar 等前綴
     pub fn cmd_str(&self, s: &str) {
-        let h = self.h();
+        let _g = self.h();
+        let h = _g.p;
         if h.is_null() {
             return;
         }
@@ -564,7 +589,8 @@ impl Mpv {
     }
 
     pub fn set_prop(&self, name: &str, val: &str) -> Result<(), String> {
-        let h = self.h();
+        let _g = self.h();
+        let h = _g.p;
         if h.is_null() {
             return Err("mpv terminated".into());
         }
@@ -573,7 +599,8 @@ impl Mpv {
     }
 
     pub fn get_str(&self, name: &str) -> Option<String> {
-        let h = self.h();
+        let _g = self.h();
+        let h = _g.p;
         if h.is_null() {
             return None;
         }
@@ -590,7 +617,8 @@ impl Mpv {
     }
 
     pub fn get_node(&self, name: &str) -> Option<Node> {
-        let h = self.h();
+        let _g = self.h();
+        let h = _g.p;
         if h.is_null() {
             return None;
         }
@@ -620,7 +648,8 @@ impl Mpv {
     }
 
     pub fn observe(&self, id: u64, name: &str) {
-        let h = self.h();
+        let _g = self.h();
+        let h = _g.p;
         if let (false, Ok(n)) = (h.is_null(), Self::c(name)) {
             unsafe {
                 (self.api.observe_property)(h, id, n.as_ptr(), FMT_NODE);
@@ -630,7 +659,8 @@ impl Mpv {
 
     /// 只要變動通知、不要內容（播放清單很長時，每次變動都複製整份會很慢）
     pub fn observe_change(&self, id: u64, name: &str) {
-        let h = self.h();
+        let _g = self.h();
+        let h = _g.p;
         if let (false, Ok(n)) = (h.is_null(), Self::c(name)) {
             unsafe {
                 (self.api.observe_property)(h, id, n.as_ptr(), 0);
@@ -639,14 +669,16 @@ impl Mpv {
     }
 
     pub fn set_wakeup(&self, cb: WakeCb) {
-        let h = self.h();
+        let _g = self.h();
+        let h = _g.p;
         if !h.is_null() {
             unsafe { (self.api.set_wakeup_callback)(h, Some(cb), std::ptr::null_mut()) }
         }
     }
 
     pub fn wait_event(&self, timeout: f64) -> Event {
-        let h = self.h();
+        let _g = self.h();
+        let h = _g.p;
         if h.is_null() {
             return Event::None;
         }
@@ -664,6 +696,8 @@ impl Mpv {
                     if !ev.data.is_null() {
                         let e = &*(ev.data as *const RawEndFile);
                         self.last_end.store(((e.reason as i64) << 32) | (e.error as u32 as i64), Ordering::Relaxed);
+                        let failed = if e.reason == 4 { e.playlist_entry_id } else { 0 };
+                        self.last_failed_entry.store(failed, Ordering::Relaxed);
                     }
                     Event::EndFile
                 }
@@ -702,7 +736,8 @@ impl Mpv {
 
     /// 接收 mpv 的記錄訊息（例如 "error"），用來顯示播放失敗的原因
     pub fn request_log(&self, level: &str) {
-        if let (h, Some(f)) = (self.h(), self.api.request_log) {
+        let _g = self.h();
+        if let (h, Some(f)) = (_g.p, self.api.request_log) {
             if !h.is_null() {
                 let l = std::ffi::CString::new(level).unwrap_or_default();
                 unsafe {
@@ -714,7 +749,8 @@ impl Mpv {
 
     /// 註冊 hook（例如 on_preloaded）；priority 越大越晚執行
     pub fn hook_add(&self, name: &str, priority: i32) -> bool {
-        let (h, Some(f)) = (self.h(), self.api.hook_add) else { return false };
+        let _g = self.h();
+        let (h, Some(f)) = (_g.p, self.api.hook_add) else { return false };
         if h.is_null() {
             return false;
         }
@@ -723,7 +759,8 @@ impl Mpv {
     }
 
     pub fn hook_continue(&self, id: u64) {
-        if let (h, Some(f)) = (self.h(), self.api.hook_continue) {
+        let _g = self.h();
+        if let (h, Some(f)) = (_g.p, self.api.hook_continue) {
             if !h.is_null() {
                 unsafe {
                     f(h, id);
@@ -738,15 +775,59 @@ impl Mpv {
         ((v >> 32) as i32, v as u32 as i32)
     }
 
-    /// 取出 handle（之後所有呼叫都變成無作用），交給背景執行緒銷毀
-    pub fn take_handle(&self) -> *mut c_void {
-        self.h.swap(std::ptr::null_mut(), Ordering::AcqRel)
+    pub fn last_failed_playlist_entry(&self) -> Option<i64> {
+        let id = self.last_failed_entry.load(Ordering::Relaxed);
+        (id > 0).then_some(id)
     }
 
+    /// 取出 handle：之後所有新的呼叫都變成無作用。不等待、不阻塞，可以在 UI 執行緒呼叫；
+    /// 真正銷毀交給 destroy_handle（在背景執行緒），它會等進行中的呼叫結束
+    pub fn take_handle(&self) -> *mut c_void {
+        self.h.swap(std::ptr::null_mut(), Ordering::SeqCst)
+    }
+
+    /// 銷毀 take_handle 取出的 handle。先等所有進行中的呼叫結束；
+    /// 30 秒後還有呼叫沒回來就不銷毀（寧可留著也不要讓那個呼叫用到已釋放的記憶體），只記錄下來。
+    /// 會阻塞，請在背景執行緒呼叫
     pub fn destroy_handle(&self, h: *mut c_void) {
-        if !h.is_null() {
-            unsafe { (self.api.terminate_destroy)(h) }
+        if h.is_null() {
+            return;
+        }
+        let t0 = std::time::Instant::now();
+        while self.inflight.load(Ordering::SeqCst) > 0 {
+            if t0.elapsed() > std::time::Duration::from_secs(30) {
+                crate::util::diag_note("mpv：還有呼叫沒結束，略過銷毀播放核心");
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        unsafe {
+            if self.client {
+                (self.api.destroy)(h)
+            } else {
+                (self.api.terminate_destroy)(h)
+            }
         }
     }
 }
 
+/// 離開範圍時還沒釋放的核心自動釋放（匯出、縮圖表等在中途 return 時不會留下執行中的 mpv）。
+/// 已經 take_handle 過的不會重複釋放
+impl Drop for Mpv {
+    fn drop(&mut self) {
+        let h = self.take_handle();
+        self.destroy_handle(h);
+    }
+}
+
+/// 使用中的 handle；離開範圍時把使用數減回去
+struct HGuard<'a> {
+    p: *mut c_void,
+    n: &'a std::sync::atomic::AtomicUsize,
+}
+
+impl Drop for HGuard<'_> {
+    fn drop(&mut self) {
+        self.n.fetch_sub(1, Ordering::SeqCst);
+    }
+}

@@ -374,7 +374,9 @@ unsafe fn paint_group(h: HWND, dc: HDC) {
         FillRect(dc, &tr_, bg);
         let mut r2 = rect(tr_.left + sc(4, d), 0, tr_.right, tm.tmHeight);
         SetTextColor(dc, p.dim);
-        DrawTextW(dc, t.as_ptr(), t.len() as i32, &mut r2, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
+        if !t.is_empty() {
+            DrawTextW(dc, t.as_ptr(), t.len() as i32, &mut r2, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
+        }
     }
     SelectObject(dc, of);
 }
@@ -417,7 +419,9 @@ unsafe fn paint_button(h: HWND, hdc: HDC) {
             FillRect(dc, &tr_, bg);
             let mut r2 = rect(tr_.left + sc(4, d), 0, tr_.right, tm.tmHeight);
             SetTextColor(dc, p.dim);
-            DrawTextW(dc, t.as_ptr(), t.len() as i32, &mut r2, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
+            if !t.is_empty() {
+                DrawTextW(dc, t.as_ptr(), t.len() as i32, &mut r2, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
+            }
         }
     } else {
         let radio = matches!(style, 4 | 9);
@@ -445,7 +449,9 @@ unsafe fn paint_button(h: HWND, hdc: HDC) {
         }
         let mut tr_ = rect(box_sz + sc(6, d), 0, w_, ht);
         SetTextColor(dc, if enabled { p.text } else { p.dim });
-        DrawTextW(dc, t.as_ptr(), t.len() as i32, &mut tr_, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        if !t.is_empty() {
+            DrawTextW(dc, t.as_ptr(), t.len() as i32, &mut tr_, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        }
         if GetFocus() == h && SendMessageW(h, WM_QUERYUISTATE, 0, 0) as u32 & UISF_HIDEFOCUS == 0 {
             let mut sz: SIZE = std::mem::zeroed();
             GetTextExtentPoint32W(dc, t.as_ptr(), t.len() as i32, &mut sz);

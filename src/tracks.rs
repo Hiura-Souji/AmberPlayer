@@ -17,6 +17,7 @@ pub fn on_hook(name: &str, id: u64) {
     if name == "on_preloaded" {
         // 外掛 ASS 用到、但系統沒安裝的字型：從字型包連結給 libass
         crate::subfonts::prepare(&[]);
+        no_hwdec_for_pictures();
         let c = appcfg::get();
         if c.prefer_external_sub || c.prefer_external_audio {
             if let Some(list) = mpv().get_node("track-list") {
@@ -30,6 +31,25 @@ pub fn on_hook(name: &str, id: u64) {
         }
     }
     mpv().hook_continue(id);
+}
+
+/// 封面、圖片（mjpeg、png 等）一律用軟體解碼：
+/// 「硬體解碼格式」選「全部」時，顯示卡多半解不了圖片格式，會整片黑。只影響這個檔案
+fn no_hwdec_for_pictures() {
+    let m = mpv();
+    let Some(list) = m.get_node("track-list") else { return };
+    let vid = m.get_i64("vid");
+    let pic = list.as_array().iter().any(|t| {
+        t.get("type").and_then(|n| n.as_str()) == Some("video")
+            && (vid.is_none() || t.get("id").and_then(|n| n.as_i64()) == vid || t.get("selected").and_then(|n| n.as_bool()) == Some(true))
+            && (t.get("albumart").and_then(|n| n.as_bool()) == Some(true) || t.get("image").and_then(|n| n.as_bool()) == Some(true))
+    });
+    let has_movie = list.as_array().iter().any(|t| {
+        t.get("type").and_then(|n| n.as_str()) == Some("video") && t.get("albumart").and_then(|n| n.as_bool()) != Some(true) && t.get("image").and_then(|n| n.as_bool()) != Some(true)
+    });
+    if pic && !has_movie {
+        let _ = m.set_prop("file-local-options/hwdec", "no");
+    }
 }
 
 /// slang／alang 清單（小寫）

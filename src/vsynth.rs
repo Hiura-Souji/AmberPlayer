@@ -4,7 +4,7 @@
 //! libmpv 執行時才用名稱載入 VSScript.dll，所以啟動時把這個資料夾加進 PATH 即可。
 
 use crate::app::mpv;
-use crate::lang::tr;
+use crate::lang::{tr, trf};
 use crate::util::exe_dir;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -18,6 +18,132 @@ pub const MV_URL: &str = "https://github.com/dubhater/vapoursynth-mvtools/releas
 pub const WHEEL: &str = "wheel/vapoursynth-73-cp312-abi3-win_amd64.whl";
 pub const MEMC_VPY: &str = include_str!("../res/rs_memc.vpy");
 const LABEL: &str = "@rsmemc";
+
+// ── RIFE（AI 補幀，ncnn Vulkan，任何支援 Vulkan 的顯示卡都能用；另外下載，約 30 MB） ──
+pub const RIFE_VER: &str = "r9_mod_v33";
+pub const RIFE_DLL_URL: &str = "https://github.com/styler00dollar/VapourSynth-RIFE-ncnn-Vulkan/releases/download/r9_mod_v33/librife_windows_x86-64.dll";
+pub const RIFE_DLL_SHA256: &str = "36a25b471be88e6f915320c818022dc8657dd9beac22a8c3158bd7f4260cc410";
+pub const RIFE_MODEL_BASE: &str = "https://raw.githubusercontent.com/styler00dollar/VapourSynth-RIFE-ncnn-Vulkan/r9_mod_v33/models/";
+/// （資料夾名稱＝外掛用來判斷模型版本，不能改, 說明）：高階顯示卡用 4.26，其他用 4.25 lite
+pub const RIFE_MODELS: &[&str] = &["rife-v4.26_ensembleFalse", "rife-v4.25-lite_ensembleFalse"];
+/// librife.dll 需要的 OpenMP 執行階段（VapourSynth 可攜版沒有附）：取自 PyPI 的 msvc-runtime（微軟可轉散發檔案）
+pub const VCOMP_URL: &str = "https://files.pythonhosted.org/packages/98/33/be9ef68901200813fc174a06758b4ae48ca4eb58fa783280dd879d5fd048/msvc_runtime-14.51.36231-cp312-cp312-win_amd64.whl";
+pub const VCOMP_SHA256: &str = "89f70d1a37bb64164cdb09d02dd82d6b1400e1310be2995b4ed5a9f23efe2222";
+pub const RIFE_VPY: &str = include_str!("../res/rs_rife.vpy");
+const RIFE_LABEL: &str = "@rsrife";
+
+pub fn rife_models_dir() -> PathBuf {
+    dir().join("rife-models")
+}
+
+pub fn rife_installed() -> bool {
+    installed()
+        && dir().join("vs-plugins").join("librife.dll").exists()
+        && dir().join("vs-plugins").join("vcomp140.dll").exists()
+        && RIFE_MODELS.iter().all(|m| rife_models_dir().join(m).join("flownet.bin").exists())
+}
+
+pub fn rife_active() -> bool {
+    mpv().get_str("vf").is_some_and(|v| v.contains(RIFE_LABEL))
+}
+
+/// 依顯示卡等級選模型：高階用 4.26（品質最好），其他用 4.25 lite（快很多）
+fn rife_model() -> PathBuf {
+    let m = if crate::hw::tier() == crate::hw::Tier::High { RIFE_MODELS[0] } else { RIFE_MODELS[1] };
+    rife_models_dir().join(m)
+}
+
+fn rife_path() -> PathBuf {
+    dir().join("vs-scripts").join("rs_rife.vpy")
+}
+
+/// 情境模式用
+pub fn set_rife(on: bool) {
+    if !rife_installed() || rife_active() == on {
+        return;
+    }
+    toggle_rife();
+}
+
+/// 補幀（MVTools 或 RIFE）是否開著
+pub fn any_active() -> bool {
+    mpv().get_str("vf").is_some_and(|v| v.contains(LABEL) || v.contains(RIFE_LABEL))
+}
+
+/// 關掉所有補幀（RTX 超解析等需要硬體畫面的功能開啟前呼叫）
+pub fn off_all() {
+    set_memc(false);
+    set_rife(false);
+}
+
+/// 開關 RIFE 補幀
+pub fn toggle_rife() {
+    let m = mpv();
+    if !rife_installed() {
+        m.cmd(&["show-text", &tr("vs.rife_not_installed"), "5000"]);
+        crate::update::open();
+        return;
+    }
+    if rife_active() {
+        m.cmd(&["vf", "remove", RIFE_LABEL]);
+        restore_hwdec();
+        flush();
+        m.cmd(&["show-text", &tr("vs.rife_off")]);
+        return;
+    }
+    // 內顯跑 RIFE 一定跟不上；中階顯示卡實測 1080p 也跟不上（畫面停住、影音不同步），只開 720p 以下
+    let tier = crate::hw::tier();
+    let tall = m.get_i64("height").unwrap_or(0) > 720;
+    if tier == crate::hw::Tier::Low || (tier == crate::hw::Tier::Mid && tall) {
+        m.cmd(&["show-text", &tr(if tier == crate::hw::Tier::Low { "vs.rife_low_gpu" } else { "vs.rife_mid_gpu" }), "6000"]);
+        return;
+    }
+    if memc_active() {
+        m.cmd(&["vf", "remove", LABEL]);
+    }
+    crate::rtx::off();
+    let model = rife_model().to_string_lossy().replace('\\', "/");
+    if std::fs::write(rife_path(), RIFE_VPY.replace("@@MODEL@@", &model)).is_err() {
+        return;
+    }
+    copy_hwdec();
+    start_log(&format!("RIFE {}", rife_model().display()));
+    let p = rife_path().to_string_lossy().to_string();
+    let spec = format!("{RIFE_LABEL}:vapoursynth=file=%{}%{}:buffered-frames=8:concurrent-frames=2", p.len(), p);
+    m.cmd(&["vf", "add", &spec]);
+    let name = rife_model().file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    m.cmd(&["show-text", &trf("vs.rife_on", &[&name]), "3000"]);
+}
+
+/// 關掉補幀後原地重新跳轉一次：補幀跟不上時濾鏡裡還卡著一堆畫面，不清掉的話影像會一直停住（只剩聲音）
+fn flush() {
+    let m = mpv();
+    if !m.get_bool("idle-active") {
+        m.cmd(&["seek", "0", "relative+exact"]);
+    }
+}
+
+/// VapourSynth 只能處理一般記憶體中的畫面：硬體解碼改成 copy 模式（記住原本的）
+fn copy_hwdec() {
+    let m = mpv();
+    let hw = m.get_str("hwdec").unwrap_or_default();
+    if hw != "no" && !hw.contains("copy") {
+        let mut g = PREV_HWDEC.lock().unwrap_or_else(|e| e.into_inner());
+        if g.is_none() {
+            *g = Some(hw);
+        }
+        let _ = m.set_prop("hwdec", "auto-copy");
+    }
+}
+
+fn restore_hwdec() {
+    if any_active() {
+        return;
+    }
+    if let Some(h) = PREV_HWDEC.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        let _ = mpv().set_prop("hwdec", &h);
+    }
+}
 
 pub fn dir() -> PathBuf {
     exe_dir().join("vapoursynth")
@@ -80,24 +206,66 @@ pub fn toggle_memc() {
     }
     if memc_active() {
         m.cmd(&["vf", "remove", LABEL]);
-        if let Some(h) = PREV_HWDEC.lock().unwrap().take() {
-            let _ = m.set_prop("hwdec", &h);
-        }
+        restore_hwdec();
+        flush();
         m.cmd(&["show-text", &tr("vs.memc_off")]);
         return;
     }
-    if !memc_path().exists() {
-        let _ = std::fs::write(memc_path(), MEMC_VPY);
+    if rife_active() {
+        m.cmd(&["vf", "remove", RIFE_LABEL]);
     }
-    // VapourSynth 只能處理一般記憶體中的畫面：硬體解碼改成 copy 模式
-    let hw = m.get_str("hwdec").unwrap_or_default();
-    if hw != "no" && !hw.contains("copy") {
-        *PREV_HWDEC.lock().unwrap() = Some(hw);
-        let _ = m.set_prop("hwdec", "auto-copy");
-    }
+    crate::rtx::off();
+    // 每次都重寫（程式更新後腳本也跟著更新）
+    let _ = std::fs::write(memc_path(), MEMC_VPY);
+    start_log("MVTools");
+    copy_hwdec();
     let p = memc_path().to_string_lossy().to_string();
     // %長度%字串：路徑裡有空白或逗號也不會被拆開
     let spec = format!("{LABEL}:vapoursynth=file=%{}%{}", p.len(), p);
     m.cmd(&["vf", "add", &spec]);
     m.cmd(&["show-text", &tr("vs.memc_on")]);
+}
+
+// ───────────── 補幀記錄（開啟後 30 秒內 mpv 的濾鏡訊息寫到 portable_config\\vsynth.log，方便回報問題） ─────────────
+
+static LOG_UNTIL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+fn log_path() -> PathBuf {
+    crate::appcfg::mpv_config_dir().join("vsynth.log")
+}
+
+fn start_log(what: &str) {
+    let m = mpv();
+    let head = format!(
+        "補幀：{what}\r\n影片：{}\r\n{}x{} {} fps，螢幕 {} Hz，hwdec={}，顯示卡等級：{}\r\n",
+        m.get_str("path").unwrap_or_default(),
+        m.get_i64("width").unwrap_or(0),
+        m.get_i64("height").unwrap_or(0),
+        m.get_f64("container-fps").unwrap_or(0.0),
+        m.get_f64("display-fps").unwrap_or(0.0),
+        m.get_str("hwdec-current").unwrap_or_default(),
+        crate::hw::tier_label(crate::hw::tier()),
+    );
+    let _ = std::fs::write(log_path(), head);
+    LOG_UNTIL.store(now_ms() + 30_000, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// app 收到 mpv 訊息時呼叫
+pub fn on_log(prefix: &str, level: &str, text: &str) {
+    let until = LOG_UNTIL.load(std::sync::atomic::Ordering::Relaxed);
+    if until == 0 || now_ms() > until {
+        return;
+    }
+    let p = prefix.to_ascii_lowercase();
+    if !(p.contains("vapoursynth") || p == "vf" || p.starts_with("vf/") || p.starts_with("vd") || matches!(level, "warn" | "error" | "fatal")) {
+        return;
+    }
+    use std::io::Write;
+    if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(log_path()) {
+        let _ = write!(f, "[{prefix}][{level}] {}\r\n", text.trim_end());
+    }
 }

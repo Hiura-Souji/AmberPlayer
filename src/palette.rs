@@ -346,7 +346,9 @@ unsafe fn draw_item(di: &DRAWITEMSTRUCT) {
             let v: Vec<u16> = t.encode_utf16().collect();
             let mut rc = rc;
             SetTextColor(dc, col);
-            DrawTextW(dc, v.as_ptr(), v.len() as i32, &mut rc, fmt | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+            if !v.is_empty() {
+                DrawTextW(dc, v.as_ptr(), v.len() as i32, &mut rc, fmt | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+            }
         };
         if ci == HELP_ROW {
             SelectObject(dc, st.font as _);

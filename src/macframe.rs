@@ -401,7 +401,9 @@ unsafe fn paint(h: HWND) {
     SetTextColor(dc, if s.inactive { mix(fg, cap_bg, 0.45) } else { mix(fg, cap_bg, 0.08) });
     let side = sc(80, d);
     let mut tr_ = rect(side, oy, w - side, total);
-    DrawTextW(dc, title.as_ptr(), title.len() as i32, &mut tr_, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+    if !title.is_empty() {
+        DrawTextW(dc, title.as_ptr(), title.len() as i32, &mut tr_, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+    }
     SelectObject(dc, of);
     DeleteObject(font as _);
     BitBlt(wdc, 0, 0, w, total, dc, 0, 0, SRCCOPY);

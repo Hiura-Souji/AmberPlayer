@@ -17,7 +17,7 @@ use windows_sys::Win32::UI::Controls::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 const OS_UA: &str = "User-Agent: AmberPlayer v1.0";
-const SUB_EXTS: &[&str] = &["ass", "ssa", "srt", "sub", "vtt", "sup"];
+const SUB_EXTS: &[&str] = &["ass", "ssa", "srt", "sub", "vtt", "sup", "ytt", "srv3"];
 
 // ───────────── 雙語字幕 ─────────────
 

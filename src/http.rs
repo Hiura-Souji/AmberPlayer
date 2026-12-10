@@ -38,7 +38,9 @@ impl Jar {
             let first = rest.split(';').next().unwrap_or("").trim();
             if let Some((k, v)) = first.split_once('=') {
                 let (k, v) = (k.trim().to_string(), v.trim().to_string());
-                let expired = rest.to_ascii_lowercase().contains("max-age=0") || v.is_empty() || v == "deleted";
+                let low = rest.to_ascii_lowercase();
+                // 刪除 Cookie 的寫法：Max-Age=0／負值、過期日在 1970 年、值為空或 deleted
+                let expired = low.contains("max-age=0") || low.contains("max-age=-") || low.contains("1970") || v.is_empty() || v == "deleted";
                 if expired {
                     self.map.remove(&k);
                 } else {
@@ -247,4 +249,18 @@ pub fn url_encode(s: &str) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Jar;
+
+    #[test]
+    fn jar_rotates_and_deletes() {
+        let mut j = Jar::parse_header("BAHARUNE=old; BAHAENUR=e; X=1");
+        j.absorb("HTTP/1.1 200 OK\r\nSet-Cookie: BAHARUNE=new; path=/; domain=.gamer.com.tw\r\nSet-Cookie: X=gone; expires=Thu, 01 Jan 1970 00:00:00 GMT\r\n");
+        assert_eq!(j.map.get("BAHARUNE").map(String::as_str), Some("new"));
+        assert!(!j.map.contains_key("X"));
+        assert_eq!(j.map.get("BAHAENUR").map(String::as_str), Some("e"));
+    }
 }

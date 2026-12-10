@@ -52,9 +52,18 @@ struct St {
     base_shaders: Option<Vec<String>>,
     /// 情境模式開了補幀（還原時要關）
     memc: bool,
+    /// 畫面跟不上時，依序改用的輕量著色器組合（PRESETS 索引；空了就關閉放大）
+    ladder: Vec<usize>,
 }
 
-static ST: Mutex<St> = Mutex::new(St { cur: Scene::Standard, base: BTreeMap::new(), base_shaders: None, memc: false });
+/// 最近一次套用／降級的時間（毫秒）：之後幾秒內著色器在編譯、緩衝在填，丟幀不算
+static CHANGED_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+static ST: Mutex<St> = Mutex::new(St { cur: Scene::Standard, base: BTreeMap::new(), base_shaders: None, memc: false, ladder: Vec::new() });
 
 pub fn current() -> Scene {
     ST.lock().map(|s| s.cur).unwrap_or(Scene::Standard)
@@ -113,7 +122,7 @@ fn restore() {
         crate::shaders::set_list(&s);
     }
     if memc {
-        crate::vsynth::set_memc(false);
+        crate::vsynth::off_all();
     }
     crate::audiofx::set_scene(None, None);
 }
@@ -122,6 +131,19 @@ fn restore() {
 fn first_preset(idx: &[usize]) -> Option<&'static [&'static str]> {
     idx.iter().copied().find(|i| crate::shaders::preset_available(*i)).map(|i| crate::shaders::PRESETS[i].1)
 }
+
+/// 套用放大著色器，並記下畫面跟不上時的退路（QCOM 輕量放大 → 關閉）
+fn upscale_with(order: &[usize]) -> bool {
+    let Some(i) = order.iter().copied().find(|i| crate::shaders::preset_available(*i)) else { return false };
+    set_shaders(crate::shaders::PRESETS[i].1);
+    if let Ok(mut st) = ST.lock() {
+        st.ladder = if i == QCOM { Vec::new() } else { vec![QCOM] };
+    }
+    true
+}
+
+/// PRESETS 裡的 QCOM 快速放大（內顯也跑得動）
+const QCOM: usize = 7;
 
 /// 影片會被放大（螢幕比影片高）才值得開放大著色器
 fn upscaling() -> bool {
@@ -138,7 +160,8 @@ fn upscaling() -> bool {
         GetMonitorInfoW(mon, &mut mi);
         (mi.rcMonitor.bottom - mi.rcMonitor.top) as i64
     };
-    screen as f64 > vh as f64 * 1.2
+    // 2160p 以上不做著色器放大（太吃效能、效果也有限）；RTX 超解析開著時交給驅動
+    vh < 2000 && !crate::rtx::vsr_on() && screen as f64 > vh as f64 * 1.2
 }
 
 /// 流暢播放：畫面更新跟螢幕同步，減少 24fps 在 60Hz 螢幕上的頓挫（不補新畫面，動畫線條不會變形）
@@ -151,6 +174,11 @@ fn smooth() {
 /// 套用模式；回傳實際做了哪些事（顯示在畫面上）
 fn apply_inner(s: Scene) -> Vec<String> {
     restore();
+    CHANGED_AT.store(now_ms(), std::sync::atomic::Ordering::Relaxed);
+    if let Ok(mut st) = ST.lock() {
+        st.ladder.clear();
+    }
+    start_monitor();
     let mut done: Vec<String> = Vec::new();
     let m = mpv();
     let has_video = m.get_node("current-tracks/video").is_some_and(|v| v.get("albumart").and_then(|n| n.as_bool()) != Some(true) && v.get("image").and_then(|n| n.as_bool()) != Some(true));
@@ -168,8 +196,7 @@ fn apply_inner(s: Scene) -> Vec<String> {
                     (crate::hw::Tier::Mid, true) => &[1, 3],
                     _ => &[],
                 };
-                if let Some(files) = first_preset(order) {
-                    set_shaders(files);
+                if upscale_with(order) {
                     done.push(tr("sc.d_upscale"));
                 }
             }
@@ -180,9 +207,8 @@ fn apply_inner(s: Scene) -> Vec<String> {
             if upscaling() {
                 // 內顯：只換比較好的縮放演算法；獨顯：FSRCNNX（沒有就 ewa_lanczossharp）
                 let low = crate::hw::tier() == crate::hw::Tier::Low;
-                match first_preset(if low { &[] } else { &[4] }) {
-                    Some(files) => set_shaders(files),
-                    None => set_prop("scale", if low { "spline36" } else { "ewa_lanczossharp" }),
+                if !upscale_with(if low { &[] } else { &[4] }) {
+                    set_prop("scale", if low { "spline36" } else { "ewa_lanczossharp" });
                 }
                 done.push(tr("sc.d_upscale"));
             }
@@ -197,7 +223,15 @@ fn apply_inner(s: Scene) -> Vec<String> {
         Scene::Sports => {
             // 補幀很吃 CPU：要中階以上、8 執行緒以上、沒在用電池
             let memc_ok = crate::hw::tier() >= crate::hw::Tier::Mid && crate::hw::get().cpu_threads >= 8 && !crate::hw::on_battery();
-            if crate::vsynth::installed() && has_video && memc_ok {
+            // 高階顯示卡、裝了 RIFE：用 AI 補幀（品質好很多）；否則用 MVTools（CPU）
+            let rife_ok = crate::vsynth::rife_installed() && crate::hw::tier() == crate::hw::Tier::High && !crate::hw::on_battery() && !crate::rtx::vsr_on();
+            if rife_ok && has_video {
+                crate::vsynth::set_rife(true);
+                if let Ok(mut st) = ST.lock() {
+                    st.memc = true;
+                }
+                done.push(tr("sc.d_rife"));
+            } else if crate::vsynth::installed() && has_video && memc_ok && !crate::rtx::vsr_on() {
                 crate::vsynth::set_memc(true);
                 if let Ok(mut st) = ST.lock() {
                     st.memc = true;
@@ -344,4 +378,91 @@ pub fn on_file_loaded() {
             }
         }
     }
+}
+
+// ───────────── 畫面跟不上時自動降低特效 ─────────────
+
+/// 降一級；回傳降了什麼（沒有可降的回傳 None）
+fn degrade() -> Option<String> {
+    let m = mpv();
+    let (memc, ladder_next, has_shaders, base_interp, base_deband) = {
+        let mut st = ST.lock().ok()?;
+        let memc = std::mem::replace(&mut st.memc, false);
+        let next = if st.base_shaders.is_some() && !memc { Some(if st.ladder.is_empty() { None } else { Some(st.ladder.remove(0)) }) } else { None };
+        (memc, next, st.base_shaders.is_some(), st.base.contains_key("interpolation"), st.base.contains_key("deband"))
+    };
+    // 1. 補幀最吃效能，先關
+    if memc && crate::vsynth::any_active() {
+        crate::vsynth::off_all();
+        smooth();
+        return Some(tr("sc.dg_memc"));
+    }
+    // 2. 放大著色器：改用輕量的，再不行就關掉
+    if has_shaders && !crate::shaders::active().is_empty() {
+        match ladder_next.flatten() {
+            Some(i) if crate::shaders::preset_available(i) => {
+                set_shaders(crate::shaders::PRESETS[i].1);
+                return Some(tr("sc.dg_light"));
+            }
+            _ => {
+                set_shaders(&[]);
+                return Some(tr("sc.dg_upscale"));
+            }
+        }
+    }
+    // 3. 流暢播放（display-resample＋interpolation）
+    if base_interp && m.get_bool("interpolation") {
+        set_prop("interpolation", "no");
+        set_prop("video-sync", "audio");
+        return Some(tr("sc.dg_smooth"));
+    }
+    // 4. 去色帶
+    if base_deband && m.get_bool("deband") {
+        set_prop("deband", "no");
+        return Some(tr("sc.dg_deband"));
+    }
+    None
+}
+
+/// 背景監看丟幀：連續兩個 4 秒區間丟幀超過 5%，就降一級特效並提示
+fn start_monitor() {
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        let _ = std::thread::Builder::new().name("scene-drop".into()).spawn(|| {
+            use std::sync::atomic::Ordering::Relaxed;
+            let (mut base, mut secs, mut bad) = (-1i64, 0u32, 0u32);
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+                let Some(m) = crate::app::try_mpv() else { continue };
+                let busy = current() == Scene::Standard || m.get_bool("idle-active") || m.get_bool("pause") || m.get_bool("paused-for-cache") || m.get_bool("seeking");
+                if busy || now_ms().saturating_sub(CHANGED_AT.load(Relaxed)) < 8000 {
+                    (base, secs, bad) = (-1, 0, 0);
+                    continue;
+                }
+                let drops = m.get_i64("frame-drop-count").unwrap_or(0) + m.get_i64("decoder-frame-drop-count").unwrap_or(0);
+                if base < 0 {
+                    (base, secs) = (drops, 0);
+                    continue;
+                }
+                secs += 1;
+                if secs < 4 {
+                    continue;
+                }
+                let fps = m.get_f64("estimated-vf-fps").filter(|f| *f > 1.0).or_else(|| m.get_f64("container-fps")).unwrap_or(0.0);
+                let speed = m.get_f64("speed").unwrap_or(1.0);
+                let expected = fps * speed * secs as f64;
+                let ratio = if expected > 1.0 { (drops - base).max(0) as f64 / expected } else { 0.0 };
+                (base, secs) = (drops, 0);
+                bad = if ratio > 0.05 { bad + 1 } else { 0 };
+                if bad >= 2 {
+                    bad = 0;
+                    if let Some(what) = degrade() {
+                        CHANGED_AT.store(now_ms(), Relaxed);
+                        let pct = format!("{:.0}", ratio * 100.0);
+                        m.cmd(&["show-text", &trf("sc.degraded", &[&pct, &what]), "5000"]);
+                    }
+                }
+            }
+        });
+    });
 }

@@ -2373,7 +2373,46 @@ pub fn save_beside() {
 
 #[cfg(test)]
 mod tests {
+    /// 自己組一個 tar.bz2（含 bin/ 與 lib/ 同名檔），確認只取 bin/ 底下要的檔案
     #[test]
+    fn tar_bz2_generated() {
+        use std::io::Write;
+        fn entry(tar: &mut Vec<u8>, name: &str, data: &[u8]) {
+            let mut h = [0u8; 512];
+            h[..name.len()].copy_from_slice(name.as_bytes());
+            h[100..107].copy_from_slice(b"0000644");
+            let size = format!("{:011o}", data.len());
+            h[124..135].copy_from_slice(size.as_bytes());
+            h[156] = b'0';
+            h[257..262].copy_from_slice(b"ustar");
+            h[148..156].copy_from_slice(b"        ");
+            let sum: u32 = h.iter().map(|&b| b as u32).sum();
+            h[148..155].copy_from_slice(format!("{sum:06o}\0").as_bytes());
+            tar.extend_from_slice(&h);
+            tar.extend_from_slice(data);
+            tar.resize(tar.len().div_ceil(512) * 512, 0);
+        }
+        let mut tar = Vec::new();
+        entry(&mut tar, "pkg/lib/onnxruntime.dll", b"wrong one");
+        entry(&mut tar, "pkg/bin/sherpa-onnx-offline.exe", &[7u8; 3000]);
+        entry(&mut tar, "pkg/bin/onnxruntime.dll", b"right one");
+        tar.extend_from_slice(&[0u8; 1024]);
+        let mut enc = bzip2::write::BzEncoder::new(Vec::new(), bzip2::Compression::default());
+        enc.write_all(&tar).unwrap();
+        let bz = enc.finish().unwrap();
+        let d = std::env::temp_dir().join("amber_tar_test");
+        let _ = std::fs::create_dir_all(&d);
+        let p = d.join("t.tar.bz2");
+        std::fs::write(&p, bz).unwrap();
+        super::tar_bz2_extract(&p, &["sherpa-onnx-offline.exe", "onnxruntime.dll"], &d).unwrap();
+        assert_eq!(std::fs::read(d.join("onnxruntime.dll")).unwrap(), b"right one");
+        assert_eq!(std::fs::read(d.join("sherpa-onnx-offline.exe")).unwrap().len(), 3000);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// 用真實的 sherpa-onnx 發行包測（要自己準備檔案）：cargo test -- --ignored
+    #[test]
+    #[ignore = "需要 Z:\\tmp\\sh\\s.tar.bz2"]
     fn sherpa_tar() {
         let p = std::path::Path::new("Z:\\tmp\\sh\\s.tar.bz2");
         if !p.exists() {
@@ -2455,7 +2494,7 @@ mod tests {
         let mut pcm: Vec<u8> = Vec::new();
         for n in 0..(16000 * 8) {
             let t = n as f64 / 16000.0;
-            let v = if (3.0..5.0).contains(&t) { (8000.0 * (t * 440.0 * 6.283).sin()) as i16 } else { ((n % 7) as i16 - 3) * 20 };
+            let v = if (3.0..5.0).contains(&t) { (8000.0 * (t * 440.0 * std::f64::consts::TAU).sin()) as i16 } else { ((n % 7) as i16 - 3) * 20 };
             pcm.extend_from_slice(&v.to_le_bytes());
         }
         let mut wav = b"RIFF\0\0\0\0WAVEfmt ".to_vec();

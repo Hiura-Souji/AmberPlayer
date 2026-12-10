@@ -10,7 +10,7 @@ use crate::lang::{tr, trf};
 use crate::{appcfg, assoc, conf, lang, menu, playlist, settings, theme};
 use std::cell::RefCell;
 use std::ptr::{null, null_mut};
-use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, Ordering};
 use std::sync::OnceLock;
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
@@ -40,6 +40,11 @@ const TIMER_FSBAR: usize = 1;
 const TIMER_CLOSE: usize = 2;
 const TIMER_CURSOR: usize = 3;
 const TIMER_PLAYLIST: usize = 4;
+/// 關閉保險：開始關閉後 15 秒仍未完成，就結束視窗（含派送與清理，保證 20 秒內退出）
+const TIMER_FORCE_QUIT: usize = 5;
+/// 網址解析中：每 100ms 重畫「正在解析網址…」
+const TIMER_URL_LOAD: usize = 6;
+const FORCE_QUIT_MS: u32 = 15_000;
 const TIMER_MPV_RETRY: usize = 0x4D50;
 
 pub static MAIN: AtomicIsize = AtomicIsize::new(0);
@@ -60,6 +65,11 @@ static MPV: OnceLock<Mpv> = OnceLock::new();
 
 pub fn mpv() -> &'static Mpv {
     MPV.get().expect("mpv 尚未初始化")
+}
+
+/// 播放核心已初始化才回傳（啟動早期也能安全呼叫）
+pub fn try_mpv() -> Option<&'static Mpv> {
+    MPV.get()
 }
 
 pub fn hmain() -> HWND {
@@ -88,6 +98,7 @@ pub struct State {
     pub idle: bool,
     pub resized: bool,
     pub closing: bool,
+    force_quit_armed: bool,
     pub prev_style: isize,
     pub prev_place: WINDOWPLACEMENT,
     pub bar: BarUi,
@@ -107,6 +118,7 @@ thread_local! {
         idle: true,
         resized: false,
         closing: false,
+        force_quit_armed: false,
         prev_style: 0,
         prev_place: unsafe { std::mem::zeroed() },
         bar: BarUi::default(),
@@ -757,6 +769,49 @@ fn fs_bar_tick() {
             }
             let idle = STATE.with(|s| s.try_borrow().map(|s| s.idle).unwrap_or(true));
             crate::side::show_overlay(want, idle);
+            sub_lift(want, bh);
+        }
+    }
+}
+
+/// 懸浮控制列出現時把字幕往上移到控制列之上（YouTube、PotPlayer 也是這樣），收起後放回原位。
+/// 用 sub-pos（百分比，ASS 字幕也適用）；影片下方的黑邊夠高時不用移。
+/// 控制列顯示期間使用者自己改了字幕位置，就不還原、以使用者的為準。
+fn sub_lift(on: bool, bar_px: i32) {
+    // （原本的 sub-pos, 原本的 secondary-sub-pos, 我們設定的 sub-pos）
+    static SAVED: std::sync::Mutex<Option<(f64, f64, f64)>> = std::sync::Mutex::new(None);
+    let Some(m) = try_mpv() else { return };
+    let mut g = SAVED.lock().unwrap_or_else(|e| e.into_inner());
+    if on {
+        if g.is_some() || m.get_bool("idle-active") {
+            return;
+        }
+        let h = m.get_f64("osd-dimensions/h").unwrap_or(0.0);
+        let mb = m.get_f64("osd-dimensions/mb").unwrap_or(0.0);
+        let mt = m.get_f64("osd-dimensions/mt").unwrap_or(0.0);
+        let vid_h = h - mt - mb;
+        // 控制列高度再多留一點空隙，扣掉下方黑邊
+        let need = bar_px as f64 * 1.15 - mb;
+        if vid_h <= 1.0 || need <= 0.0 {
+            return;
+        }
+        let pct = (need / vid_h * 100.0).min(40.0);
+        let base = m.get_f64("sub-pos").unwrap_or(100.0);
+        let base2 = m.get_f64("secondary-sub-pos").unwrap_or(0.0);
+        let lifted = (base - pct).max(0.0);
+        let _ = m.set_prop("sub-pos", &format!("{lifted:.1}"));
+        // 雙字幕放在下方時（位置 > 50）一起上移
+        if base2 > 50.0 {
+            let _ = m.set_prop("secondary-sub-pos", &format!("{:.1}", (base2 - pct).max(0.0)));
+        }
+        *g = Some((base, base2, lifted));
+    } else if let Some((base, base2, lifted)) = g.take() {
+        let now = m.get_f64("sub-pos").unwrap_or(lifted);
+        if (now - lifted).abs() < 0.2 {
+            let _ = m.set_prop("sub-pos", &format!("{base:.1}"));
+            if base2 > 50.0 {
+                let _ = m.set_prop("secondary-sub-pos", &format!("{base2:.1}"));
+            }
         }
     }
 }
@@ -1276,6 +1331,24 @@ fn on_prop(name: &str, v: Node) {
 static NO_UOSC: AtomicBool = AtomicBool::new(false);
 static WAS_MIN: AtomicBool = AtomicBool::new(false);
 static URL_LOADING: AtomicBool = AtomicBool::new(false);
+/// 開始解析網址的時間（毫秒，給等候秒數用）
+static URL_LOAD_START: AtomicU64 = AtomicU64::new(0);
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+/// 網址解析結束（有畫面、失敗或停止）：收起「正在解析」，把 mpv 的視窗顯示回來
+fn url_loading_done() {
+    if URL_LOADING.swap(false, Ordering::Relaxed) {
+        mpv().cmd(&["show-text", "", "1"]);
+        unsafe {
+            KillTimer(hmain(), TIMER_URL_LOAD);
+        }
+        let idle = STATE.with(|s| s.try_borrow().map(|s| s.idle).unwrap_or(false));
+        sync_mpv_child_visibility(idle);
+    }
+}
 
 fn handle_mpv_events() {
     step("mpv_events");
@@ -1310,13 +1383,19 @@ fn handle_mpv_events() {
                 crate::loadlog::timed("playerr", || crate::playerr::on_start_file(&path));
                 crate::loadlog::timed("live", || crate::live::on_start_file(&path));
                 // 網址要先經過 yt-dlp 解析，這段時間畫面是黑的：顯示「正在讀取」
+                // mpv 的視窗這時是全黑的，先藏起來，由我們畫「正在解析網址…」和等候秒數
                 if path.starts_with("http://") || path.starts_with("https://") {
-                    mpv().cmd(&["show-text", &tr("app.url_loading"), "60000"]);
+                    URL_LOAD_START.store(now_ms(), Ordering::Relaxed);
                     URL_LOADING.store(true, Ordering::Relaxed);
+                    sync_mpv_child_visibility(false);
+                    unsafe {
+                        SetTimer(hmain(), TIMER_URL_LOAD, 100, None);
+                    }
                 }
             }
             Event::VideoReconfig => {
                 crate::loadlog::mark("影像設定（VideoReconfig）");
+                url_loading_done();
                 crate::input::hook_mpv_window();
                 let a = match (mpv().get_f64("dwidth"), mpv().get_f64("dheight")) {
                     (Some(w), Some(h)) if w > 0.0 && h > 0.0 => w / h,
@@ -1331,6 +1410,7 @@ fn handle_mpv_events() {
             }
             Event::Log(prefix, level, text) => {
                 crate::loadlog::on_log(&prefix, &level, &text);
+                crate::vsynth::on_log(&prefix, &level, &text);
                 if matches!(level.as_str(), "warn" | "error" | "fatal") {
                     crate::playerr::on_log(&prefix, &level, &text);
                     on_mpv_error(&prefix, &text);
@@ -1343,9 +1423,7 @@ fn handle_mpv_events() {
             Event::ClientMessage(args) => on_client_message(&args),
             Event::FileLoaded => {
                 crate::loadlog::mark("檔案載入完成（FileLoaded）");
-                if URL_LOADING.swap(false, Ordering::Relaxed) {
-                    mpv().cmd(&["show-text", "", "1"]);
-                }
+                url_loading_done();
                 crate::loadlog::timed("input::hook_mpv_window", crate::input::hook_mpv_window);
                 crate::loadlog::timed("feats::smart_sub_select", crate::feats::smart_sub_select);
                 crate::loadlog::timed("subdl::auto_secondary", crate::subdl::auto_secondary);
@@ -1354,6 +1432,7 @@ fn handle_mpv_events() {
                 crate::loadlog::timed("aisub::on_file_loaded", crate::aisub::on_file_loaded);
                 crate::loadlog::timed("danmaku::on_file_loaded", crate::danmaku::on_file_loaded);
                 crate::loadlog::timed("input::first_tip", crate::input::first_tip);
+                crate::loadlog::timed("rtx::on_file_loaded", crate::rtx::on_file_loaded);
                 crate::loadlog::timed("scene::on_file_loaded", crate::scene::on_file_loaded);
                 crate::loadlog::timed("playerr::on_file_loaded", crate::playerr::on_file_loaded);
                 crate::loadlog::timed("live::on_file_loaded", crate::live::on_file_loaded);
@@ -1367,9 +1446,7 @@ fn handle_mpv_events() {
                 if mpv().last_end_file().0 != 5 {
                     crate::loadlog::finish("結束（沒有出現畫面）");
                 }
-                if URL_LOADING.swap(false, Ordering::Relaxed) {
-                    mpv().cmd(&["show-text", "", "1"]);
-                }
+                url_loading_done();
                 if !crate::live::on_end_file() {
                     crate::playerr::on_end_file();
                 }
@@ -1406,6 +1483,8 @@ fn on_client_message(args: &[String]) {
         Some("rs-bookmark") => crate::extras::bookmark_add(),
         Some("rs-info") => crate::feats::show_media_info(),
         Some("rs-stats") => crate::feats::toggle_stats(),
+        // 播放／暫停（空白鍵、遙控器）：與底列播放鍵同一套規則，待機時會重新播放
+        Some("rs-playpause") => crate::menu::play_pause(),
         Some("rs-paste") => paste_url(),
         Some("rs-palette") => crate::palette::open(),
         Some("rs-help") => crate::help::open(args.get(1).map(|s| s.as_str())),
@@ -1430,12 +1509,28 @@ fn begin_terminate() {
         return;
     }
     let h = mpv().take_handle() as usize;
-    std::thread::spawn(move || {
+    let force_quit_armed = arm_force_quit();
+    if std::thread::Builder::new().spawn(move || {
         mpv().destroy_handle(h as *mut std::ffi::c_void);
         unsafe {
             PostMessageW(hmain(), WM_APP_TERMINATED, 0, 0);
         }
-    });
+    }).is_err() {
+        // 核心已取出，讓保險計時器結束程序並由系統回收。
+        crate::util::diag_note("無法建立播放核心的銷毀執行緒");
+        if !force_quit_armed {
+            unsafe { DestroyWindow(hmain()) };
+        }
+    }
+}
+
+fn arm_force_quit() -> bool {
+    with_state(|s| {
+        if !s.force_quit_armed {
+            s.force_quit_armed = unsafe { SetTimer(hmain(), TIMER_FORCE_QUIT, FORCE_QUIT_MS, None) } != 0;
+        }
+        s.force_quit_armed
+    })
 }
 
 static WS_SEEN: AtomicBool = AtomicBool::new(false);
@@ -1748,13 +1843,47 @@ unsafe fn keep_aspect(edge: u32, r: &mut RECT) {
 pub fn request_close() {
     let first = with_state(|s| !std::mem::replace(&mut s.closing, true));
     if first && mpv().alive() {
-        // quit 會觸發 save-position-on-quit
-        mpv().cmd(&["quit"]);
-        unsafe {
-            SetTimer(hmain(), TIMER_CLOSE, 3000, None);
+        if !arm_force_quit() {
+            begin_terminate();
+            return;
+        }
+        let grace = unsafe { SetTimer(hmain(), TIMER_CLOSE, 3000, None) };
+        // 正常 quit 仍可儲存播放位置，送出指令時讓 UI 繼續派送訊息。
+        if grace == 0 || std::thread::Builder::new().spawn(|| mpv().cmd(&["quit"])).is_err() {
+            begin_terminate();
         }
     } else {
         begin_terminate();
+    }
+}
+
+/// 啟動時取得前景：視窗是先隱藏（DWM cloak）畫好才顯示的，啟動較久時 Windows 不一定讓它變成作用中視窗，
+/// 要點一下才能用鍵盤。暫時掛上目前前景視窗的輸入佇列再切換（Windows 允許的作法）
+fn take_foreground(h: HWND) {
+    unsafe {
+        use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+        let fg = GetForegroundWindow();
+        // 前景已經是我們自己的視窗（例如第一次執行的歡迎設定）：不要搶它的焦點
+        let mut pid = 0u32;
+        if !fg.is_null() {
+            GetWindowThreadProcessId(fg, &mut pid);
+        }
+        if fg != h && pid == std::process::id() {
+            return;
+        }
+        if fg != h && !fg.is_null() {
+            let fg_tid = GetWindowThreadProcessId(fg, null_mut());
+            let me = GetCurrentThreadId();
+            let attached = fg_tid != 0 && fg_tid != me && AttachThreadInput(me, fg_tid, 1) != 0;
+            BringWindowToTop(h);
+            SetForegroundWindow(h);
+            if attached {
+                AttachThreadInput(me, fg_tid, 0);
+            }
+        } else {
+            SetForegroundWindow(h);
+        }
+        focus_video();
     }
 }
 
@@ -2345,13 +2474,32 @@ unsafe extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
         WM_TIMER => {
             match wp {
                 TIMER_FSBAR => fs_bar_tick(),
+                TIMER_URL_LOAD => {
+                    InvalidateRect(hvideo(), null(), 0);
+                }
+                TIMER_FORCE_QUIT => {
+                    // 照正常流程關掉視窗（WM_DESTROY 的清理、存視窗位置都會做），
+                    // 主程式返回時整個程序結束，卡住的銷毀執行緒也一起結束
+                    KillTimer(h, TIMER_FORCE_QUIT);
+                    // 若寬限期尚未處理，避免離開訊息迴圈後同步銷毀核心。
+                    mpv().take_handle();
+                    crate::util::diag_note("關閉逾時：播放核心 15 秒內沒有結束，直接關閉視窗結束程式");
+                    DestroyWindow(h);
+                }
                 TIMER_PLAYLIST => {
                     KillTimer(h, TIMER_PLAYLIST);
                     if let Some(n) = mpv().get_node("playlist") {
                         playlist::set_items(&n);
                     }
                 }
-                crate::skin::TIMER_REVEAL => crate::skin::reveal_now(h),
+                crate::skin::TIMER_REVEAL => {
+                    crate::skin::reveal_now(h);
+                    // 第一次顯示：搶到前景並把鍵盤焦點放在影片區（開啟後就能直接 Ctrl+V 貼網址、用鍵盤操作）
+                    static FIRST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+                    if FIRST.swap(false, Ordering::Relaxed) {
+                        take_foreground(h);
+                    }
+                }
                 TIMER_MPV_RETRY => {
                     KillTimer(h, TIMER_MPV_RETRY);
                     handle_mpv_events();
@@ -2406,10 +2554,12 @@ fn idle_screen() -> bool {
 
 /// 待機時隱藏 mpv 的視窗（force-window=yes 時仍會存在），讓待機畫面顯示出來
 fn sync_mpv_child_visibility(idle: bool) {
+    // 網址解析中也先藏著（不然是一片黑），解析完再顯示
+    let hide = idle || URL_LOADING.load(Ordering::Relaxed);
     unsafe {
         let child = GetWindow(hvideo(), GW_CHILD);
         if !child.is_null() {
-            ShowWindowAsync(child, if idle { SW_HIDE } else { SW_SHOWNA });
+            ShowWindowAsync(child, if hide { SW_HIDE } else { SW_SHOWNA });
         }
         InvalidateRect(hvideo(), null(), 0);
     }
@@ -2515,6 +2665,11 @@ unsafe extern "system" fn video_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 crate::idle::paint_error_banner(dc, &rc, dpi_of(h));
             } else {
                 FillRect(dc, &rc, GetStockObject(BLACK_BRUSH) as HBRUSH);
+                if URL_LOADING.load(Ordering::Relaxed) {
+                    let secs = now_ms().saturating_sub(URL_LOAD_START.load(Ordering::Relaxed)) / 1000;
+                    crate::idle::paint_loading(dc, &rc, dpi_of(h), secs);
+                    crate::idle::paint_error_banner(dc, &rc, dpi_of(h));
+                }
             }
             BitBlt(hdc, 0, 0, w, ht, dc, 0, 0, SRCCOPY);
             SelectObject(dc, oldb);

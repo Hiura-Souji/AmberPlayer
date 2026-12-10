@@ -59,8 +59,31 @@ pub fn lan_ip() -> String {
         .unwrap_or_else(|_| "127.0.0.1".into())
 }
 
+/// 同時處理的連線上限（投放影片時電視會開好幾條連線，留足空間）
+const MAX_CONNS: usize = 32;
+static CONNS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// 佔用一個連線名額；不論正常結束、出錯或 panic，離開範圍都會歸還
+struct ConnSlot;
+
+impl ConnSlot {
+    fn take() -> ConnSlot {
+        CONNS.fetch_add(1, Ordering::AcqRel);
+        ConnSlot
+    }
+}
+
+impl Drop for ConnSlot {
+    fn drop(&mut self) {
+        CONNS.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
 /// 啟動伺服器（已啟動就不重複）
 pub fn start() -> Result<u16, String> {
+    // 同時只有一個 start() 在跑，避免並行啟動建出兩個 listener
+    static START: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _lock = START.lock().unwrap_or_else(|e| e.into_inner());
     if RUNNING.load(Ordering::Acquire) {
         return Ok(PORT.load(Ordering::Relaxed));
     }
@@ -71,7 +94,16 @@ pub fn start() -> Result<u16, String> {
     RUNNING.store(true, Ordering::Release);
     std::thread::spawn(move || {
         for s in l.incoming().flatten() {
-            std::thread::spawn(move || {
+            // 同時處理的連線有上限（慢速或不讀回應的客戶端不會無限累積執行緒）
+            if CONNS.load(Ordering::Acquire) >= MAX_CONNS {
+                drop(s);
+                continue;
+            }
+            let _ = s.set_write_timeout(Some(std::time::Duration::from_secs(60)));
+            let slot = ConnSlot::take();
+            // 執行緒建立失敗時 slot 跟著閉包一起丟掉，名額會自動歸還
+            let _ = std::thread::Builder::new().spawn(move || {
+                let _slot = slot;
                 let _ = handle(s);
             });
         }
@@ -252,7 +284,8 @@ fn run_cmd(c: &str, v: &str) {
     let m = mpv();
     let num = v.parse::<f64>().ok();
     match c {
-        "pause" => m.cmd(&["cycle", "pause"]),
+        // 交給 UI 執行緒處理（script-message 會回到主程式的事件迴圈）
+        "pause" => m.cmd(&["script-message", "rs-playpause"]),
         "seek" => {
             if let Some(n) = num {
                 m.cmd(&["osd-msg-bar", "seek", &format!("{}", n.clamp(-600.0, 600.0))]);

@@ -127,7 +127,10 @@ pub fn toggle_karaoke() {
 
 pub const VIZ: &[(&str, &str)] = &[
     ("off", ""),
-    ("cqt", "showcqt=s=1280x720:fps=30:bar_g=2:sono_g=3:sono_v=9"),
+    // 自動：對白類（有字幕、Podcast、有聲書）用波形，音樂用音階頻譜
+    ("auto", ""),
+    // 不畫音名刻度（Windows 上找不到 mpv 的預設字型，只會畫出粗糙的紅字），長條調亮
+    ("cqt", "showcqt=s=1280x720:fps=30:axis=0:bar_g=2:bar_v=26:sono_g=3:sono_v=13"),
     ("bars", "showfreqs=s=1280x720:mode=bar:fscale=log:ascale=sqrt:win_size=2048:colors=0x00AEEC|0xFB7299"),
     ("spectrum", "showspectrum=s=1280x720:slide=scroll:mode=combined:color=intensity:scale=cbrt"),
     ("waves", "showwaves=s=1280x720:mode=cline:rate=30:colors=0x00AEEC|0xFB7299"),
@@ -137,7 +140,23 @@ pub const VIZ: &[(&str, &str)] = &[
 static VIZ_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 pub fn viz_mode() -> String {
-    appcfg::ext("viz", "cqt")
+    appcfg::ext("viz", "auto")
+}
+
+/// 「自動」實際要用哪一種：對白類用波形，其他用音階頻譜
+fn resolve_viz(mode: &str) -> &str {
+    if mode != "auto" {
+        return mode;
+    }
+    let m = mpv();
+    let has_sub = m.get_node("track-list").unwrap_or_default().as_array().iter().any(|t| t.get("type").and_then(|n| n.as_str()) == Some("sub"));
+    let path = m.get_str("path").unwrap_or_default().to_lowercase();
+    let speech = ["podcast", "audiobook", "有聲書", "有声书", "廣播", "广播", "講座", "讲座", "lecture", "drama", "廣播劇", "广播剧", "朗讀", "朗读"];
+    if has_sub || speech.iter().any(|k| path.contains(k)) {
+        "waves"
+    } else {
+        "cqt"
+    }
 }
 
 /// 目前檔案是否只有聲音（沒有影片，也沒有封面）
@@ -164,6 +183,7 @@ fn audio_only(with_cover_ok: bool) -> (bool, bool) {
 
 fn set_viz(mode: &str) -> bool {
     let m = mpv();
+    let mode = resolve_viz(mode);
     let Some((_, f)) = VIZ.iter().find(|(k, _)| *k == mode) else { return false };
     if f.is_empty() {
         if VIZ_ACTIVE.swap(false, Ordering::Relaxed) {
@@ -203,13 +223,43 @@ pub fn toggle_cover_first() {
 
 /// 開始播下一個檔案前先拿掉視覺效果，避免影片檔被蓋掉
 pub fn on_start_file() {
+    if COVER_SCALED.swap(false, Ordering::Relaxed) {
+        let _ = mpv().command(&["vf", "remove", "@amber_cover"]);
+    }
     if VIZ_ACTIVE.swap(false, Ordering::Relaxed) {
         let _ = mpv().set_prop("lavfi-complex", "");
     }
     vr_reset();
 }
 
+/// 封面／圖片超過這個邊長就先在 CPU 縮小再交給顯示卡
+const COVER_MAX: i64 = 4096;
+
+/// 音樂檔內嵌的封面（或直接開的圖片）太大時先縮小：
+/// 有些顯示卡單張貼圖上限只有 8192 或 16384 像素，超過就整片黑；縮成 4096 以內畫面上看不出差別
+fn fit_cover() {
+    let m = mpv();
+    let Some(v) = m.get_node("current-tracks/video") else { return };
+    let pic = v.get("albumart").and_then(|n| n.as_bool()).unwrap_or(false) || v.get("image").and_then(|n| n.as_bool()).unwrap_or(false);
+    if !pic {
+        return;
+    }
+    let w = v.get("demux-w").and_then(|n| n.as_i64()).unwrap_or(0);
+    let h = v.get("demux-h").and_then(|n| n.as_i64()).unwrap_or(0);
+    if w > COVER_MAX || h > COVER_MAX {
+        crate::loadlog::mark(&format!("封面 {w}x{h} 太大，縮小到 {COVER_MAX} 以內"));
+        match m.command(&["vf", "add", &format!("@amber_cover:scale=w={COVER_MAX}:h={COVER_MAX}:force_original_aspect_ratio=decrease")]) {
+            Ok(()) => COVER_SCALED.store(true, Ordering::Relaxed),
+            Err(e) => crate::loadlog::mark(&format!("封面縮小失敗：{e}")),
+        }
+    }
+}
+
+static COVER_SCALED: AtomicBool = AtomicBool::new(false);
+
 pub fn on_file_loaded() {
+    crate::menu::note_loaded_pos();
+    fit_cover();
     vol_quiet();
     let mode = viz_mode();
     let (only, _) = audio_only(!cover_first());
@@ -455,8 +505,8 @@ fn show_translation(text: &str) {
     mpv().cmd(&["osd-overlay", TR_OVERLAY, "ass-events", &data, "0", "720", "0", "no", "no"]);
 }
 
-/// Google 翻譯（免金鑰的公開端點），回傳譯文
-pub fn translate(text: &str, target: &str) -> Result<String, String> {
+/// Google 翻譯（免金鑰的公開端點）：回傳每一段的（譯文, 原文）
+fn google_segments(text: &str, target: &str) -> Result<Vec<(String, String)>, String> {
     let url = format!(
         "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl={}&dt=t&q={}",
         crate::http::url_encode(target),
@@ -468,15 +518,129 @@ pub fn translate(text: &str, target: &str) -> Result<String, String> {
         return Err(format!("HTTP {}", r.status));
     }
     let j = crate::json::parse(&r.body).ok_or("bad json")?;
-    let mut out = String::new();
-    for seg in j.arr().first().map(|a| a.arr()).unwrap_or(&[]) {
-        out.push_str(&seg.arr().first().map(|s| s.str()).unwrap_or_default());
-    }
-    if out.trim().is_empty() {
+    let segs: Vec<(String, String)> = j
+        .arr()
+        .first()
+        .map(|a| a.arr())
+        .unwrap_or(&[])
+        .iter()
+        .map(|seg| {
+            let a = seg.arr();
+            (a.first().map(|s| s.str()).unwrap_or_default(), a.get(1).map(|s| s.str()).unwrap_or_default())
+        })
+        .collect();
+    if segs.iter().all(|(t, _)| t.trim().is_empty()) {
         return Err("empty".into());
     }
-    Ok(out)
+    Ok(segs)
 }
+
+/// Google 翻譯，回傳譯文（翻成正體中文時再修成台灣用語）
+pub fn translate(text: &str, target: &str) -> Result<String, String> {
+    let out: String = google_segments(text, target)?.into_iter().map(|(t, _)| t).collect();
+    Ok(polish(&out, target))
+}
+
+/// 帶上一句當前文翻譯（代名詞、人名、語氣比較連貫），只取目前這句的譯文。
+/// Google 會逐句回傳（譯文, 原文），用原文的長度判斷哪些段落屬於目前這句。
+fn translate_with_context(prev: &str, cur: &str, target: &str) -> Result<String, String> {
+    if prev.is_empty() {
+        return translate(cur, target);
+    }
+    let prev1 = prev.replace(['\r', '\n'], " ");
+    let segs = google_segments(&format!("{prev1}\n{cur}"), target)?;
+    // 通常整段一起回來、保留換行：前文一行，後面幾行就是目前這句
+    let full: String = segs.iter().map(|(t, _)| t.as_str()).collect();
+    let lines: Vec<&str> = full.split('\n').collect();
+    let n = cur.split('\n').count();
+    if lines.len() == n + 1 {
+        let out = lines[1..].join("\n");
+        if !out.trim().is_empty() {
+            return Ok(polish(out.trim(), target));
+        }
+    }
+    // 分成多段回來時：用原文長度判斷哪些段落屬於目前這句
+    let prev = prev1.as_str();
+    let prev_len = prev.chars().filter(|c| !c.is_whitespace()).count();
+    let mut seen = 0usize;
+    let mut out = String::new();
+    for (t, o) in &segs {
+        if seen >= prev_len {
+            out.push_str(t);
+        }
+        seen += o.chars().filter(|c| !c.is_whitespace()).count();
+    }
+    if out.trim().is_empty() {
+        return translate(cur, target);
+    }
+    Ok(polish(out.trim(), target))
+}
+
+/// 譯文有沒有漏掉原文的關鍵資訊：數字、否定（「不去」被翻成「去」是最常見也最糟的錯）
+fn keeps_facts(src: &str, dst: &str) -> bool {
+    fn digits(s: &str) -> Vec<String> {
+        let norm: String = s.chars().map(|c| if ('０'..='９').contains(&c) { char::from_u32(c as u32 - '０' as u32 + '0' as u32).unwrap_or(c) } else { c }).collect();
+        let mut v = Vec::new();
+        let mut cur = String::new();
+        for c in norm.chars() {
+            if c.is_ascii_digit() {
+                cur.push(c);
+            } else if !cur.is_empty() {
+                v.push(std::mem::take(&mut cur));
+            }
+        }
+        if !cur.is_empty() {
+            v.push(cur);
+        }
+        v
+    }
+    let d = digits(dst);
+    if digits(src).iter().any(|n| !d.contains(n)) {
+        return false;
+    }
+    // 日文否定 → 中文譯文要有否定字
+    let ja_neg = ["ない", "ません", "なかった", "ず", "ぬ", "無理", "だめ", "ダメ", "いや", "嫌"];
+    let zh_neg = ['不', '沒', '没', '無', '无', '別', '别', '未', '非', '莫', '勿', '甭', '休'];
+    let target_zh = dst.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c));
+    if target_zh && ja_neg.iter().any(|n| src.contains(n)) && !dst.chars().any(|c| zh_neg.contains(&c)) {
+        return false;
+    }
+    // 英文否定
+    let low = src.to_ascii_lowercase();
+    let en_neg = [" not ", "n't", " never ", " no ", "nothing", "nobody", "none"];
+    if target_zh && en_neg.iter().any(|n| format!(" {low} ").contains(n)) && !dst.chars().any(|c| zh_neg.contains(&c)) {
+        return false;
+    }
+    true
+}
+
+/// 翻成正體中文時，把 Google 常留下的大陸用語換成台灣用語（只換不會誤傷的詞）
+fn polish(text: &str, target: &str) -> String {
+    if !target.eq_ignore_ascii_case("zh-TW") {
+        return text.to_string();
+    }
+    const TW: &[(&str, &str)] = &[
+        ("視頻", "影片"), ("軟件", "軟體"), ("硬件", "硬體"), ("網絡", "網路"), ("信息", "資訊"), ("質量", "品質"),
+        ("默認", "預設"), ("內存", "記憶體"), ("屏幕", "螢幕"), ("鼠標", "滑鼠"), ("菜單", "選單"), ("打印", "列印"),
+        ("服務器", "伺服器"), ("硬盤", "硬碟"), ("文件夾", "資料夾"), ("博客", "部落格"), ("短信", "簡訊"),
+        ("出租車", "計程車"), ("土豆", "馬鈴薯"), ("西紅柿", "番茄"), ("激光", "雷射"), ("數碼", "數位"),
+        ("U盤", "隨身碟"), ("帖子", "貼文"), ("點擊", "點選"), ("鏈接", "連結"), ("賬號", "帳號"), ("賬戶", "帳戶"),
+        ("登錄", "登入"), ("在線", "線上"), ("離線", "離線"), ("充電寶", "行動電源"), ("攝像頭", "攝影機"),
+        ("快遞", "宅配"), ("便利店", "便利商店"), ("自行車", "腳踏車"), ("摩托車", "機車"), ("公交車", "公車"),
+        ("地鐵", "捷運"), ("高鐵站", "高鐵站"), ("冰淇淋", "冰淇淋"), ("盒飯", "便當"), ("方便麵", "泡麵"),
+        ("酸奶", "優格"), ("早上好", "早安"), ("晚上好", "晚安"), ("哥們", "兄弟"), ("牛逼", "厲害"),
+    ];
+    let mut s = text.to_string();
+    for (a, b) in TW {
+        if a != b && s.contains(a) {
+            s = s.replace(a, b);
+        }
+    }
+    s
+}
+
+/// 上一句字幕（當前文用）
+static TR_PREV: Mutex<String> = Mutex::new(String::new());
 
 /// 字幕文字改變時（sub-text）
 pub fn on_sub_text(text: &str) {
@@ -484,9 +648,14 @@ pub fn on_sub_text(text: &str) {
         return;
     }
     let text = text.trim().to_string();
-    if let Ok(mut c) = TR_CUR.lock() {
-        *c = text.clone();
-    }
+    let prev = {
+        let mut c = TR_CUR.lock().unwrap_or_else(|e| e.into_inner());
+        let old = std::mem::replace(&mut *c, text.clone());
+        if !old.is_empty() && old != text {
+            *TR_PREV.lock().unwrap_or_else(|e| e.into_inner()) = old;
+        }
+        TR_PREV.lock().map(|p| p.clone()).unwrap_or_default()
+    };
     if text.is_empty() {
         clear_translation();
         return;
@@ -499,7 +668,16 @@ pub fn on_sub_text(text: &str) {
     let gen = TR_GEN.fetch_add(1, Ordering::Relaxed) + 1;
     let lang = translate_lang();
     std::thread::spawn(move || {
-        let res = translate(&text, &lang);
+        // 先帶前文翻；漏了數字或否定就改單句翻，兩個都不行時用帶前文的
+        let res = translate_with_context(&prev, &text, &lang).map(|t| {
+            if keeps_facts(&text, &t) {
+                return t;
+            }
+            match translate(&text, &lang) {
+                Ok(t2) if keeps_facts(&text, &t2) => t2,
+                _ => t,
+            }
+        });
         let still = TR_CUR.lock().map(|c| *c == text).unwrap_or(false);
         match res {
             Ok(t) => {
@@ -521,6 +699,28 @@ pub fn on_sub_text(text: &str) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tr_tests {
+    use super::{keeps_facts, polish};
+
+    #[test]
+    fn facts() {
+        assert!(keeps_facts("3時に行く", "3點去"));
+        assert!(!keeps_facts("3時に行く", "去吧"));
+        assert!(!keeps_facts("行かない", "我要去"));
+        assert!(keeps_facts("行かない", "我不去"));
+        assert!(!keeps_facts("I don't know", "我知道"));
+        assert!(keeps_facts("Hello there", "你好"));
+        assert!(keeps_facts("１２０円", "120日圓"));
+    }
+
+    #[test]
+    fn tw_terms() {
+        assert_eq!(polish("這個視頻的質量很好", "zh-TW"), "這個影片的品質很好");
+        assert_eq!(polish("这个视频", "zh-CN"), "这个视频");
+    }
 }
 
 // ───────────── 文字視窗（媒體資訊等） ─────────────

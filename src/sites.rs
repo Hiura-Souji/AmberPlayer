@@ -1,4 +1,4 @@
-//! 影音網站登入（B站、愛奇藝、優酷、騰訊視頻、芒果TV、抖音、西瓜視頻、AcFun、微博、小紅書）：用內建無痕瀏覽器登入，
+//! 影音網站登入（YouTube、B站、愛奇藝、優酷、騰訊視頻、芒果TV、抖音、西瓜視頻、AcFun、微博、小紅書）：用內建無痕瀏覽器登入，
 //! 把 Cookie 以 Windows 加密保存，播放時寫成暫存的 cookies.txt 交給 yt-dlp（更高畫質、會員內容）。
 //! 有 DRM 加密的付費內容任何第三方播放器都不能播。
 
@@ -8,7 +8,8 @@ use crate::util::*;
 use crate::weblogin::{self, Cookie, Login};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONINFORMATION, MB_ICONWARNING};
+use std::sync::Mutex;
+use windows_sys::Win32::UI::WindowsAndMessaging::{IDOK, MB_ICONINFORMATION, MB_ICONWARNING, MB_OKCANCEL};
 
 pub struct Site {
     pub key: &'static str,
@@ -19,6 +20,8 @@ pub struct Site {
 }
 
 pub const SITES: &[Site] = &[
+    // YouTube：登入 Google 後回到 YouTube，出現 LOGIN_INFO 就算登入完成（年齡限制、會員、機器人驗證）
+    Site { key: "youtube", name: "site.youtube", url: "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F", cookie_urls: &["https://www.youtube.com/", "https://accounts.google.com/", "https://www.google.com/"], done_cookie: Some("LOGIN_INFO") },
     Site { key: "bilibili", name: "site.bilibili", url: "https://passport.bilibili.com/login", cookie_urls: &["https://www.bilibili.com/", "https://passport.bilibili.com/"], done_cookie: Some("SESSDATA") },
     Site { key: "iqiyi", name: "site.iqiyi", url: "https://www.iqiyi.com/", cookie_urls: &["https://www.iqiyi.com/"], done_cookie: Some("P00001") },
     Site { key: "youku", name: "site.youku", url: "https://www.youku.com/", cookie_urls: &["https://www.youku.com/", "https://v.youku.com/"], done_cookie: None },
@@ -90,6 +93,11 @@ pub fn init_options(m: &crate::mpv::Mpv) {
         let _ = m.set_option("ytdl-raw-options-append", &format!("cookies={}", cookie_file().display()));
         FILE_SET.store(true, Ordering::Relaxed);
     }
+    let b = browser();
+    if !b.is_empty() {
+        let _ = m.set_option("ytdl-raw-options-append", &format!("cookies-from-browser={b}"));
+    }
+    crate::update::apply_js_runtime(m, false);
 }
 
 /// 登入後更新 cookies.txt，必要時讓 yt-dlp 開始使用
@@ -105,6 +113,9 @@ pub fn cleanup() {
 
 pub fn login(idx: usize) {
     let Some(site) = SITES.get(idx) else { return };
+    if site.key == "youtube" && !yt_warn() {
+        return;
+    }
     let key = site.key;
     let name = tr(site.name);
     let title = match site.done_cookie {
@@ -138,4 +149,125 @@ pub fn logout(idx: usize) {
     save(&all);
     write_cookie_file();
     msgbox(hmain(), &trf("site.logged_out", &[&tr(site.name)]), MB_ICONINFORMATION);
+}
+
+// ---- YouTube 的另外兩種 Cookie 來源：直接讀瀏覽器、匯入 cookies.txt ----
+
+/// 可讀取 Cookie 的瀏覽器（yt-dlp 的 --cookies-from-browser 名稱, 顯示名稱）
+pub const BROWSERS: &[(&str, &str)] = &[("firefox", "Firefox"), ("chrome", "Chrome"), ("edge", "Edge"), ("brave", "Brave"), ("opera", "Opera"), ("vivaldi", "Vivaldi")];
+
+/// 匯入的 cookies.txt 存在 sites.dat 的這個代碼下
+const IMPORT_KEY: &str = "import";
+
+/// 目前設定的瀏覽器（空白＝不讀）
+pub fn browser() -> String {
+    let b = crate::appcfg::ext("cookies_browser", "");
+    if BROWSERS.iter().any(|(k, _)| *k == b) { b } else { String::new() }
+}
+
+/// 第一次用 YouTube Cookie 時提醒帳號風險；按取消就不做
+fn yt_warn() -> bool {
+    static ASKED: Mutex<bool> = Mutex::new(false);
+    if crate::appcfg::ext_on("yt_cookie_warned", false) || *ASKED.lock().unwrap_or_else(|e| e.into_inner()) {
+        return true;
+    }
+    if msgbox(hmain(), &tr("site.yt_warn"), MB_ICONWARNING | MB_OKCANCEL) != IDOK {
+        return false;
+    }
+    *ASKED.lock().unwrap_or_else(|e| e.into_inner()) = true;
+    crate::appcfg::set_ext("yt_cookie_warned", "yes");
+    true
+}
+
+/// 設定要讀取 Cookie 的瀏覽器（空白＝停用），立即生效
+pub fn set_browser(b: &str) {
+    if !b.is_empty() && !yt_warn() {
+        return;
+    }
+    crate::appcfg::set_ext("cookies_browser", b);
+    let m = mpv();
+    m.cmd(&["change-list", "ytdl-raw-options", "remove", "cookies-from-browser"]);
+    if b.is_empty() {
+        m.cmd(&["show-text", &tr("site.yt_browser_off")]);
+    } else {
+        m.cmd(&["change-list", "ytdl-raw-options", "add", &format!("cookies-from-browser={b}")]);
+        let name = BROWSERS.iter().find(|(k, _)| *k == b).map(|(_, n)| *n).unwrap_or(b);
+        m.cmd(&["show-text", &trf("site.yt_browser_on", &[name]), "4000"]);
+    }
+}
+
+/// 讀取瀏覽器 Cookie 失敗：停用這個設定並提示。原本有設定時回傳 true（呼叫端重播一次）
+pub fn browser_failed() -> bool {
+    let b = browser();
+    if b.is_empty() {
+        return false;
+    }
+    let name = BROWSERS.iter().find(|(k, _)| *k == b).map(|(_, n)| *n).unwrap_or("");
+    crate::appcfg::set_ext("cookies_browser", "");
+    let m = mpv();
+    m.cmd(&["change-list", "ytdl-raw-options", "remove", "cookies-from-browser"]);
+    m.cmd(&["show-text", &trf("site.yt_browser_failed", &[name]), "8000"]);
+    true
+}
+
+pub fn has_import() -> bool {
+    logged_in(IMPORT_KEY)
+}
+
+/// cookies.txt 裡有效的 Cookie 行（Netscape 格式 7 欄；#HttpOnly_ 開頭的也算）
+fn parse_cookies_txt(text: &str) -> Vec<String> {
+    text.lines()
+        .map(|l| l.trim_end_matches('\r'))
+        .filter(|l| !l.trim().is_empty() && (!l.starts_with('#') || l.starts_with("#HttpOnly_")))
+        .filter(|l| l.split('\t').count() == 7)
+        .map(|l| l.to_string())
+        .collect()
+}
+
+/// 匯入瀏覽器擴充功能匯出的 cookies.txt（加密保存，取代上次匯入的）
+pub fn import_cookies() {
+    if !yt_warn() {
+        return;
+    }
+    let filter = tr("site.yt_txt_filter");
+    let Some(path) = open_dialog(hmain(), &[&filter, "*.txt;*.cookies"], &tr("site.yt_import")) else { return };
+    let text = match std::fs::read(&path) {
+        Ok(d) => String::from_utf8_lossy(&d).into_owned(),
+        Err(e) => {
+            msgbox(hmain(), &trf("site.yt_import_bad", &[&e.to_string()]), MB_ICONWARNING);
+            return;
+        }
+    };
+    let lines = parse_cookies_txt(&text);
+    if lines.is_empty() {
+        msgbox(hmain(), &trf("site.yt_import_bad", &[&tr("site.yt_import_empty")]), MB_ICONWARNING);
+        return;
+    }
+    let mut all: Vec<(String, String)> = load().into_iter().filter(|(k, _)| k != IMPORT_KEY).collect();
+    let n = lines.len();
+    all.extend(lines.into_iter().map(|l| (IMPORT_KEY.to_string(), l)));
+    save(&all);
+    refresh_runtime();
+    msgbox(hmain(), &trf("site.yt_imported", &[&n.to_string()]), MB_ICONINFORMATION);
+}
+
+pub fn clear_import() {
+    let all: Vec<(String, String)> = load().into_iter().filter(|(k, _)| k != IMPORT_KEY).collect();
+    save(&all);
+    write_cookie_file();
+    mpv().cmd(&["show-text", &tr("site.yt_import_cleared")]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_cookies_txt;
+
+    #[test]
+    fn cookies_txt_lines() {
+        let t = "# Netscape HTTP Cookie File\r\n\r\n.youtube.com\tTRUE\t/\tTRUE\t0\tSID\tabc\r\n#HttpOnly_.youtube.com\tTRUE\t/\tTRUE\t0\tHSID\tx\n# comment\nbad line\n";
+        let v = parse_cookies_txt(t);
+        assert_eq!(v.len(), 2);
+        assert!(v[0].ends_with("abc"));
+        assert!(v[1].starts_with("#HttpOnly_"));
+    }
 }

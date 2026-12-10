@@ -5,7 +5,8 @@ core = vs.core
 
 clip = video_in
 src = container_fps if container_fps and container_fps > 1 else 23.976
-dst = display_fps if display_fps and display_fps > 1 else 60.0
+# 最多補到 60fps（高更新率螢幕補成 144fps 的話 CPU 會跟不上）
+dst = min(display_fps if display_fps and display_fps > 1 else 60.0, 60.0)
 
 # 來源已接近螢幕更新率，或解析度太高（效能不足），就不處理
 if src >= dst * 0.9 or clip.width * clip.height > 2560 * 1440:

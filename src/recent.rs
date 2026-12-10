@@ -68,7 +68,9 @@ pub fn add(p: &str, title: &str) {
         .collect();
     items.insert(0, if title.is_empty() { p.to_string() } else { format!("{p}|{title}") });
     items.truncate(MAX);
-    let _ = std::fs::write(path(), items.join("\r\n"));
+    if let Err(e) = crate::util::write_atomic(&path(), items.join("\r\n").as_bytes()) {
+        crate::util::diag_note(&format!("最近播放寫入失敗：{e}"));
+    }
     invalidate();
 }
 
