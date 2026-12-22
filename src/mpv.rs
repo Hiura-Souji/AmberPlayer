@@ -585,6 +585,9 @@ impl Mpv {
     }
 
     pub fn cmd(&self, args: &[&str]) {
+        if let ["show-text", s, rest @ ..] = args {
+            crate::music::toast(s, rest.first().and_then(|v| v.parse().ok()).unwrap_or(2000));
+        }
         let _ = self.command(args);
     }
 

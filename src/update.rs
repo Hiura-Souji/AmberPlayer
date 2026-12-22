@@ -1138,10 +1138,10 @@ pub fn open() {
         put(create_ctrl(win, "BUTTON", &tr("upd.shaders"), WS_TABSTOP | BS_PUSHBUTTON as u32, 0, JOB_SHADERS, font), 464, 136, 136, 34);
         let vs_state = if crate::vsynth::installed() { tr("vs.state_ok") } else { tr("vs.state_none") };
         let vs_info = trf("vs.info", &[crate::vsynth::VS_VER, crate::vsynth::PY_VER, crate::vsynth::MVTOOLS_VER, &vs_state]);
-        put(create_ctrl(win, "STATIC", &vs_info, 0x80, 0, 0, font), 20, 180, 270, 46);
+        put(create_ctrl(win, "STATIC", &vs_info, 0x80, 0, 0, font), 20, 180, 270, 66);
         put(create_ctrl(win, "BUTTON", &tr(if crate::vsynth::installed() { "vs.reinstall" } else { "vs.install" }), WS_TABSTOP | BS_PUSHBUTTON as u32, 0, JOB_VS, font), 296, 184, 150, 34);
         put(create_ctrl(win, "BUTTON", &tr(if crate::vsynth::rife_installed() { "vs.rife_reinstall" } else { "vs.rife_install" }), WS_TABSTOP | BS_PUSHBUTTON as u32, 0, JOB_RIFE, font), 452, 184, 148, 34);
-        let logw = put(create_ctrl(win, "EDIT", "", WS_VSCROLL | 0x4 | 0x800 | 0x40, WS_EX_CLIENTEDGE, IDC_LOG, font), 20, 236, 580, 284);
+        let logw = put(create_ctrl(win, "EDIT", "", WS_VSCROLL | 0x4 | 0x800 | 0x40, WS_EX_CLIENTEDGE, IDC_LOG, font), 20, 252, 580, 268);
         put(create_ctrl(win, "BUTTON", &tr("upd.restore"), WS_TABSTOP | BS_PUSHBUTTON as u32, 0, IDC_RESTORE, font), 20, 532, 240, 32);
         let yc = put(create_ctrl(win, "BUTTON", &tr("ytdl.auto"), WS_TABSTOP | BS_AUTOCHECKBOX as u32, 0, IDC_YTDLP_AUTO, font), 272, 532, 220, 32);
         if ytdlp_auto_on() {

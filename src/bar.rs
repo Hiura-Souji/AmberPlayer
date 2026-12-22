@@ -139,6 +139,7 @@ fn style_h(bar: u8) -> i32 {
         theme::BAR_BILI => 56,
         theme::BAR_MODERN => 118,
         theme::BAR_POT => 60,
+        theme::BAR_ACG => 74,
         theme::BAR_IINA | theme::BAR_AMBER => 80,
         _ => 62,
     }
@@ -180,6 +181,8 @@ struct Layout {
     pot: bool,
     /// IINA 樣式：大播放鈕、時間用強調色置中在進度條兩端
     iina: bool,
+    /// ACG 磨砂：標題左邊的漸層小圖示
+    art: Option<RECT>,
 }
 
 fn is_iina(bar: u8) -> bool {
@@ -192,6 +195,7 @@ fn slot_w(s: Slot, dpi: u32) -> i32 {
         Slot::B(Btn::Speed) => sc(48, dpi),
         Slot::B(Btn::Play) if bar == theme::BAR_WMP => sc(56, dpi),
         Slot::B(Btn::Play) if bar == theme::BAR_GOM => sc(46, dpi),
+        Slot::B(Btn::Play) if bar == theme::BAR_ACG => sc(56, dpi),
         Slot::B(Btn::Play) if bar == theme::BAR_MODERN => sc(64, dpi),
         Slot::B(_) if bar == theme::BAR_MODERN => sc(48, dpi),
         Slot::B(_) if bar == theme::BAR_POT => sc(30, dpi),
@@ -204,6 +208,8 @@ fn slot_w(s: Slot, dpi: u32) -> i32 {
         Slot::Vol if bar == theme::BAR_POT => sc(64, dpi),
         Slot::B(Btn::Play) => sc(40, dpi),
         Slot::B(_) => sc(34, dpi),
+        Slot::Vol if bar == theme::BAR_ACG => sc(52, dpi),
+        Slot::VolText if bar == theme::BAR_ACG => sc(38, dpi),
         Slot::Vol => sc(80, dpi),
         Slot::VolText => sc(44, dpi),
     }
@@ -224,6 +230,7 @@ pub const BAR_STYLES: &[(&str, &str)] = &[
     ("potplayer", "bs.potplayer"),
     ("iina", "bs.iina"),
     ("amber", "bs.amber"),
+    ("acg", "bs.acg"),
     ("wmp", "bs.wmp"),
     ("youtube", "bs.youtube"),
     ("bilibili", "bs.bilibili"),
@@ -298,7 +305,7 @@ pub fn cur_theme() -> theme::Colors {
             if b == theme::BAR_MODERN || b == theme::BAR_POT || b == theme::BAR_AMBER {
                 th.float = false;
             }
-            if b == theme::BAR_IINA {
+            if b == theme::BAR_IINA || b == theme::BAR_ACG {
                 th.float = true;
                 th.radius = th.radius.max(8);
             }
@@ -383,6 +390,7 @@ fn layout(w: i32, h: i32, dpi: u32) -> Layout {
         theme::BAR_POT => return layout_pot(panel, dpi, th_h),
         theme::BAR_IINA => return layout_iina(panel, dpi, th_h, false),
         theme::BAR_AMBER => return layout_iina(panel, dpi, th_h, true),
+        theme::BAR_ACG => return layout_acg(panel, dpi, th_h, s(th.radius)),
         _ => {}
     }
     let pad = s(10);
@@ -411,7 +419,7 @@ fn layout(w: i32, h: i32, dpi: u32) -> Layout {
         Slot::B(Btn::Full),
     ];
     let (left, right) = fit(left, right, pw - pad * 2 - s(160), dpi);
-    let mut l = Layout { panel, seek, track, btns: Vec::new(), time: rect(0, 0, 0, 0), time2: None, vol: rect(0, 0, 0, 0), vol_track: rect(0, 0, 0, 0), vol_text: None, compact: false, title: None, play_circle: th.bar == theme::BAR_GOM, modern: false, pot: false, iina: false };
+    let mut l = Layout { panel, seek, track, btns: Vec::new(), time: rect(0, 0, 0, 0), time2: None, vol: rect(0, 0, 0, 0), vol_track: rect(0, 0, 0, 0), vol_text: None, compact: false, title: None, play_circle: th.bar == theme::BAR_GOM, modern: false, pot: false, iina: false, art: None };
     let mut x = px + pad - s(4);
     for sl in &left {
         let wd = slot_w(*sl, dpi);
@@ -467,7 +475,7 @@ fn layout_compact(panel: RECT, dpi: u32, th_h: i32) -> Layout {
     ];
     let pw = panel.right - panel.left;
     let (left, right) = fit(left, right, pw - pad * 2 - s(150) - s(140), dpi);
-    let mut l = Layout { panel, seek: rect(0, 0, 0, 0), track: rect(0, 0, 0, 0), btns: Vec::new(), time: rect(0, 0, 0, 0), time2: None, vol: rect(0, 0, 0, 0), vol_track: rect(0, 0, 0, 0), vol_text: None, compact: true, title: None, play_circle: false, modern: false, pot: false, iina: false };
+    let mut l = Layout { panel, seek: rect(0, 0, 0, 0), track: rect(0, 0, 0, 0), btns: Vec::new(), time: rect(0, 0, 0, 0), time2: None, vol: rect(0, 0, 0, 0), vol_track: rect(0, 0, 0, 0), vol_text: None, compact: true, title: None, play_circle: false, modern: false, pot: false, iina: false, art: None };
     let mut x = panel.left + pad;
     for sl in &left {
         let wd = slot_w(*sl, dpi);
@@ -491,7 +499,7 @@ fn layout_compact(panel: RECT, dpi: u32, th_h: i32) -> Layout {
 
 fn empty(panel: RECT, play_circle: bool) -> Layout {
     let z = rect(0, 0, 0, 0);
-    Layout { panel, seek: z, track: z, btns: Vec::new(), time: z, time2: None, vol: z, vol_track: z, vol_text: None, compact: false, title: None, play_circle, modern: false, pot: false, iina: false }
+    Layout { panel, seek: z, track: z, btns: Vec::new(), time: z, time2: None, vol: z, vol_track: z, vol_text: None, compact: false, title: None, play_circle, modern: false, pot: false, iina: false, art: None }
 }
 
 /// Windows 媒體播放器：上排「時間 ━━━━ 總長」，下排左邊標題、中間大圓形播放鈕、右邊音量等
@@ -777,6 +785,56 @@ fn layout_iina(panel: RECT, dpi: u32, th_h: i32, full: bool) -> Layout {
     l
 }
 
+/// ACG 磨砂（浮動圓角面板）
+/// 上緣：細進度條
+/// 下面：[圖示] 標題／時間        🔀 ⏹ ⏮ ⏪ (▶) ⏩ ⏭ 🔁        字 音 1.0x 🔊 ━━ ☰ ⚙ ⛶
+fn layout_acg(panel: RECT, dpi: u32, th_h: i32, rad: i32) -> Layout {
+    let s = |v: i32| sc(v, dpi);
+    let mut l = empty(panel, true);
+    let pad = s(14);
+    let inset = rad.max(s(8));
+    l.seek = rect(panel.left + inset, panel.top, panel.right - inset, panel.top + s(16));
+    let ty = panel.top + s(7);
+    l.track = rect(l.seek.left, ty, l.seek.right, ty + th_h);
+    let y0 = panel.top + s(16);
+    let y1 = (y0 + s(50)).min(panel.bottom - s(4));
+    let center: Vec<Slot> = [Btn::Shuffle, Btn::Stop, Btn::Prev, Btn::Rew, Btn::Play, Btn::Ff, Btn::Next, Btn::Loop].into_iter().filter(|b| *b == Btn::Play || !btn_hidden(*b)).map(Slot::B).collect();
+    // 視窗很窄時中間只留基本按鈕
+    let pw = panel.right - panel.left;
+    let center = if pw < s(620) { center.into_iter().filter(|x| matches!(x, Slot::B(Btn::Prev | Btn::Play | Btn::Next))).collect() } else { center };
+    let cw: i32 = center.iter().map(|x| slot_w(*x, dpi)).sum();
+    let cx0 = panel.left + (pw - cw) / 2;
+    let mut x = cx0;
+    for sl in &center {
+        let wd = slot_w(*sl, dpi);
+        let r = if *sl == Slot::B(Btn::Play) { rect(x, y0, x + wd, y1) } else { rect(x, y0 + s(8), x + wd, y1 - s(8)) };
+        place(&mut l, *sl, r, th_h);
+        x += wd;
+    }
+    let right = [Btn::Chapters, Btn::Info, Btn::Shot, Btn::Sub, Btn::Audio, Btn::Speed, Btn::Mute].into_iter().map(Slot::B).chain([Slot::Vol, Slot::VolText]).chain([Btn::List, Btn::Settings, Btn::Mini, Btn::Full].into_iter().map(Slot::B)).collect();
+    let mut rx = panel.right - pad + s(6);
+    for sl in fit_side(right, rx - x - s(2), dpi).into_iter().rev() {
+        let wd = slot_w(sl, dpi);
+        place(&mut l, sl, rect(rx - wd, y0 + s(8), rx, y1 - s(8)), th_h.min(s(4)));
+        rx -= wd;
+    }
+    // 左邊：小圖示、標題、時間
+    let avail = cx0 - s(10) - (panel.left + pad);
+    let mut tl = panel.left + pad;
+    if avail >= s(140) {
+        let a = s(42);
+        let ay = (y0 + y1 - a) / 2;
+        l.art = Some(rect(tl, ay, tl + a, ay + a));
+        tl += a + s(10);
+    }
+    let mid = (y0 + y1) / 2;
+    if cx0 - s(10) - tl >= s(60) {
+        l.title = Some(rect(tl, mid - s(20), cx0 - s(10), mid));
+        l.time = rect(tl, mid, cx0 - s(10), mid + s(20));
+    }
+    l
+}
+
 fn client(h: HWND) -> (i32, i32) {
     let mut rc: RECT = unsafe { std::mem::zeroed() };
     unsafe { GetClientRect(h, &mut rc) };
@@ -936,10 +994,16 @@ unsafe fn paint(h: HWND) {
     let rad = sc(th.radius, dpi);
     let ov = overlay();
     fill(dc, &rect(0, 0, w, ht), if th.float && !ov { th.outer } else { th.bar_bg });
+    if th.glass && th.float && !ov {
+        crate::glass::backdrop(dc, h, &rect(0, 0, w, ht));
+    }
     {
         let g = G::new(dc);
         let g = g.as_ref();
-        if th.float && !ov {
+        if th.glass {
+            // 懸浮在影片上時視窗本身已經切成圓角，整塊貼滿
+            crate::glass::card(dc, g, h, &l.panel, if th.float && !ov { rad.max(1) } else { 0 });
+        } else if th.float && !ov {
             shape(g, dc, &l.panel, rad.max(1), th.bar_bg);
             if let Some(g) = g {
                 // 細邊框讓面板在同色背景上也看得出來
@@ -1017,6 +1081,16 @@ unsafe fn paint(h: HWND) {
                     }
                 }
             }
+            // 標題左邊的漸層小圖示
+            let music = crate::music::active();
+            let cover = if music { crate::music::cover() } else { None };
+            if let (Some(a), Some(g), Some(c)) = (l.art, g, &cover) {
+                crate::music::draw_cover(g, c, &a, sc(10, dpi));
+            } else if let (Some(a), Some(g)) = (l.art, g) {
+                g.round_gradient(&a, sc(10, dpi), argb(crate::gfx::mix(th.accent, 0x00FF_FFFF, 0.25), 255), argb(crate::gfx::mix(th.accent, th.glow[2], 0.7), 255));
+                SelectObject(dc, big as _);
+                text(dc, if music { "\u{E8D6}" } else { "\u{E8B2}" }, &a, 0x00FF_FFFF, DT_CENTER);
+            }
             // 標題（Windows 媒體播放器版型）
             if let Some(tr_) = l.title {
                 if l.modern {
@@ -1027,7 +1101,9 @@ unsafe fn paint(h: HWND) {
                     DeleteObject(tfont as _);
                 } else {
                     SelectObject(dc, tf as _);
-                    text(dc, &s.title, &tr_, th.bar_text, DT_LEFT | DT_END_ELLIPSIS);
+                    // ACG：待機時顯示程式名稱，左邊才不會空一塊
+                    let name = if l.art.is_some() && s.title.is_empty() { app_name() } else { crate::music::bar_title().filter(|_| l.art.is_some()).unwrap_or_else(|| s.title.clone()) };
+                    text(dc, &name, &tr_, th.bar_text, DT_LEFT | DT_END_ELLIPSIS);
                 }
             }
             // 按鈕
@@ -1054,7 +1130,11 @@ unsafe fn paint(h: HWND) {
                         let d = sc(3, dpi);
                         hr = rect(r.left + d, r.top + d, r.right - d, r.bottom - d);
                     }
-                    shape(g, dc, &hr, btn_rad, c);
+                    match g.filter(|_| th.glass) {
+                        // 磨砂底上用半透明的按鈕底色
+                        Some(g) => g.round_rect(&hr, btn_rad, argb(th.accent, if ui.press == Elem::Btn(*b) { 80 } else { 46 })),
+                        None => shape(g, dc, &hr, btn_rad, c),
+                    }
                 }
                 let glyph = match b {
                     Btn::Open => "\u{E8E5}",

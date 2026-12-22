@@ -47,7 +47,7 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 </header>
 <div class="wrap">
 <nav id="toc">
-<a class="l2" href="#_1">為什麼做這個播放器</a>
+<a class="l2" href="#_1">簡介</a>
 <a class="l2" href="#_2">主要特色</a>
 <a class="l2" href="#_3">功能說明</a>
 <a class="l3" href="#_4">播放與操作</a>
@@ -62,7 +62,6 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <a class="l3" href="#_13">工具</a>
 <a class="l2" href="#_14">下載與安裝</a>
 <a class="l3" href="#_15">第一次使用</a>
-<a class="l3" href="#rsplayer">從 RsPlayer 升級</a>
 <a class="l2" href="#_16">預設快捷鍵</a>
 <a class="l2" href="#_17">資料夾配置</a>
 <a class="l2" href="#_18">常見問題</a>
@@ -71,7 +70,7 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <a class="l2" href="#_21">作者</a>
 </nav>
 <main id="doc">
-<h2 id="_1">為什麼做這個播放器</h2>
+<h2 id="_1">簡介</h2>
 <p>mpv 的畫質和格式支援是頂級的，但它幾乎沒有介面，所有設定都要寫文字檔；PotPlayer 好用，但功能多到找不到、設定也不會跟著電腦調整。</p>
 <p>琥珀影音想要兩者兼得：</p>
 <ul>
@@ -106,6 +105,14 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <td>UVR MDX-Net 模型，支援顯示卡加速，處理完自動切換伴奏音軌</td>
 </tr>
 <tr>
+<td>💬 <strong>AI 字幕</strong></td>
+<td>沒有字幕的影片在本機用 SenseVoice／Whisper 產生字幕，可同時翻譯成第二字幕</td>
+</tr>
+<tr>
+<td>🔴 <strong>彈幕</strong></td>
+<td>動畫瘋、B 站、niconico、YouTube 聊天室重播，本機彈幕檔自動載入</td>
+</tr>
+<tr>
 <td>🎨 <strong>多種外觀</strong></td>
 <td>PotPlayer、Modern X、IINA、Windows 媒體播放器、YouTube、B 站、Apple 等，控制列版型跟著變</td>
 </tr>
@@ -133,7 +140,8 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <li><strong>常用功能</strong>：跳至時間（Ctrl+G，可輸入 <code>1:23:45</code>、<code>90</code>、<code>+30</code>、<code>-10</code>）、書籤（Ctrl+B，每個檔案各自保存，可管理）、
   逐格播放（<code>.</code>／<code>,</code>）、A-B 循環、畫面旋轉／翻轉／縮放、播放完畢後動作（暫停、關閉、睡眠、關機）、睡眠計時、
   開啟 DVD（VIDEO_TS）／藍光（BDMV）／資料夾、壓縮檔（zip／rar／7z／cbz）。</li>
-<li><strong>時間顯示</strong>：點控制列的時間切換「已播放／總長」「已播放／剩餘」「倒數」。</li>
+<li><strong>時間顯示</strong>：點控制列的時間切換「已播放／總長」「已播放／剩餘」「倒數」，也可在「播放 › 時間顯示」選擇。</li>
+<li><strong>懸浮控制列</strong>：全螢幕或懸浮模式時，滑鼠移到畫面底部才出現，不會擋住畫面；進度條縮圖顯示在控制列上方。</li>
 <li><strong>跳過片頭片尾</strong>：章節名稱是 OP／ED／片頭／片尾時自動跳過；沒有章節時可「略過 85 秒」。</li>
 <li><strong>滑鼠手勢</strong>：左右拖曳快轉倒轉、上下拖曳調音量；雙擊畫面左右兩側 ±10 秒，雙擊中間全螢幕。</li>
 <li><strong>迷你模式</strong>（Ctrl+M）：縮成螢幕角落的小視窗、置頂、隱藏控制列。</li>
@@ -200,6 +208,11 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <td>配色主題</td>
 <td>歡迎畫面</td>
 </tr>
+<tr>
+<td>ACG 磨砂</td>
+<td>浮動圓角面板、進度條在上緣</td>
+<td>磨砂卡片，右邊留給背景圖（可換成自己的圖）</td>
+</tr>
 </tbody>
 </table>
 <ul>
@@ -210,7 +223,8 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <li>標題文字、顏色、字級；版本那行、提示文字可改成自己的文字或不顯示（可用 <code>{app}</code>、<code>{version}</code>、<code>{mpv}</code>）。</li>
 <li>背景色、背景圖片（填滿裁切，可設定變暗程度）；次要文字顏色。</li>
 <li><strong>控制列樣式可單獨選擇</strong>，也可勾選要顯示哪些按鈕；視窗模式控制列拉滿整個寬度，全螢幕的浮動面板限制最大寬度。</li>
-<li><strong>自訂主題</strong>：在 <code>portable_config\themes\</code> 放 <code>.ini</code>，可用 <code>base=iina</code> 以內建主題為底只改部分顏色（見「範例主題.ini」）。</li>
+<li><strong>自訂主題</strong>：在 <code>portable_config\themes\</code> 放 <code>.ini</code>，可用 <code>base=iina</code> 以內建主題為底只改部分顏色（見「範例主題.ini」）。加上 <code>glass=yes</code> 就有磨砂效果，<code>bg_image=</code> 可自帶背景圖。</li>
+<li><strong>音樂播放頁</strong>：播音樂時顯示大封面、曲名和同步歌詞（同名 <code>.lrc</code> 或內嵌歌詞，點歌詞可跳轉），背景是模糊的封面。ACG 磨砂主題預設開啟，其他主題在「音訊 › 音樂模式」打開。</li>
 <li>對話框、選單、捲軸都套用主題配色；介面字型、字型大小、視窗透明度可調。</li>
 </ul>
 <h3 id="_7">情境模式（一鍵套餐）</h3>
@@ -225,7 +239,7 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <tbody>
 <tr>
 <td>動畫</td>
-<td>去色帶、流暢播放（不做補幀，避免線條變形）；影片比螢幕小時加上動畫專用放大（ArtCNN／Anime4K）</td>
+<td>去色帶、流暢播放（預設不補幀，避免線條變形）；影片比螢幕小時加上動畫專用放大（ArtCNN／Anime4K）</td>
 </tr>
 <tr>
 <td>電影</td>
@@ -233,7 +247,7 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 </tr>
 <tr>
 <td>運動／遊戲</td>
-<td>MEMC 補幀（VapourSynth）＋輕度銳利化</td>
+<td>補幀（高階顯示卡用 RIFE AI，其他用 MVTools）＋輕度銳利化</td>
 </tr>
 <tr>
 <td>音樂</td>
@@ -256,6 +270,9 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <ul>
 <li><strong>自動選擇</strong>（預設開啟）：純音訊 → 音樂；內嵌 ASS 字幕或字幕組檔名 → 動畫；片長超過 70 分鐘 → 電影；檔名有「課程」「lecture」→ 網課。</li>
 <li>依<strong>顯示卡等級</strong>決定特效輕重（內建顯示卡不開重度著色器）；<strong>筆電改用電池時自動降低特效</strong>，插電後恢復。</li>
+<li><strong>動畫、電影模式同時補幀</strong>（預設關閉）：勾選後放大和補幀一起開，條件與「運動／遊戲」相同；跟不上會自動關閉，同一次執行中不再對同樣大小的影片重試。</li>
+<li><strong>畫面跟不上時自動降低特效</strong>：播放中丟幀超過 5% 會依序關補幀 → 改用輕量放大 → 關閉放大 → 關閉流暢播放，並顯示提示。</li>
+<li>2160p 以上的影片不套用放大著色器。</li>
 <li>需要另外下載的元件（著色器、補幀）只有已安裝才會套用；切換模式不會疊加，也不會改掉你自己的設定。</li>
 </ul>
 <h3 id="_8">硬體自動調整</h3>
@@ -271,15 +288,18 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <h3 id="_9">畫質</h3>
 <ul>
 <li><strong>畫質增強（著色器）</strong>：中文命名的預設組合（ArtCNN 動畫放大、Anime4K、ESRGAN、FSRCNNX、NNEDI3、自適應銳化、QCOM），
-  也可個別勾選任何 <code>.glsl</code>；缺少的檔案在「檢查更新」一鍵下載（來源：mpv_PlayKit）。</li>
-<li><strong>補幀 60fps</strong>：一鍵安裝固定相容組合（VapourSynth R73＋Python 3.12.10 embeddable＋MVTools v24），放在 <code>vapoursynth\</code>，不影響系統。</li>
+  選單上標示建議的顯示卡等級（例如「約 RTX 3060 以上」「內顯可用」）；也可個別勾選任何 <code>.glsl</code>；缺少的檔案在「檢查更新」一鍵下載（來源：mpv_PlayKit）。
+  <code>shaders\</code> 資料夾裡新增或刪除的著色器會自動出現在「個別著色器」；想要自己的組合，用「編輯自訂組合…」在 <code>shaders\presets.ini</code> 寫一行「名稱 = 檔案1 ; 檔案2」，不用重新編譯。</li>
+<li><strong>補幀 60fps</strong>：一鍵安裝固定相容組合（VapourSynth R73＋Python 3.12.10 embeddable＋MVTools v24），放在 <code>vapoursynth\</code>，不影響系統；最多補到 60fps。</li>
+<li><strong>RIFE AI 補幀</strong>（另外下載，約 30 MB）：用顯示卡（Vulkan）把 24fps 補成 48fps；高階顯示卡用 RIFE 4.26，其他用 4.25 lite；中階顯示卡限 720p 以下，內顯不開放。下載檔固定版本並檢查 SHA-256。</li>
+<li><strong>NVIDIA RTX 影片超解析／RTX HDR</strong>：RTX 顯示卡才會出現，交給驅動放大或轉 HDR，開啟時自動關閉著色器放大與補幀。</li>
 <li><strong>快速濾鏡</strong>：降噪、銳化、去方塊、反交錯；<strong>色彩預設</strong>；<strong>裁切黑邊</strong>（含自動偵測）；<strong>3D 影片</strong>；<strong>360°／VR</strong>（拖曳轉視角）。</li>
 <li><strong>影像／音效調整</strong>（F7）：亮度、對比、飽和度、Gamma、色調、10 段等化器。</li>
 </ul>
 <h3 id="_10">聲音</h3>
 <ul>
 <li><strong>AI 消人聲（卡拉 OK）</strong>：使用 UVR MDX-Net 模型（Inst HQ3 或保留和聲的 KARA 2）。</li>
-<li>第一次使用自動下載執行環境（onnxruntime DirectML 版，只抓需要的檔案約 15 MB）與模型（51～64 MB）。</li>
+<li>第一次使用時自動下載執行環境（約 15 MB）與模型（51～64 MB）。</li>
 <li>支援 NVIDIA／AMD／Intel 顯示卡加速（DirectML），沒有時自動改用 CPU。</li>
 <li>處理時先用濾鏡應急，完成後自動切到「AI 伴奏」音軌，另有「AI 人聲」音軌；結果會快取，播放清單的下一首會預先處理。</li>
 <li>受保護的串流不處理。</li>
@@ -302,23 +322,20 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <li>本機影片旁有同名的彈幕檔（B站 <code>.xml</code>、<code>.danmaku.xml</code>、<code>.live_chat.json</code>、niconico <code>.comments.json</code>）會自動載入，也可手動「載入彈幕檔…」。</li>
 <li>可調透明度、字級、速度、顯示範圍、是否允許重疊、隱藏頂端／底部／彩色彈幕，以及遮蔽關鍵字（<code>portable_config\danmaku-block.txt</code>）。</li>
 <li>彈幕以第二字幕顯示，暫停、跳轉、變速都會對上；底部彈幕放在一般字幕上方，不會蓋住字幕。</li>
-<li><strong>AI 產生字幕（語音辨識）</strong>：沒有字幕的影片，用 <a href="https://github.com/ggml-org/whisper.cpp">whisper.cpp</a> 在自己的電腦上把對白轉成字幕，不用上傳。</li>
-<li>從目前位置開始，一句一句出現；跳到別處就從新位置開始。做過的部分會保存，下次直接顯示。</li>
-<li>語言可選自動、中文、英文、日文、韓文，也可以直接翻譯成英文字幕。中文介面時，中文結果自動轉成介面使用的繁體或簡體。</li>
-<li>模型：快速（base，141 MB）、標準（small，465 MB）、高品質（large-v3-turbo，547 MB）。第一次使用自動下載（程式約 9 MB），並用 VAD 略過沒有人聲的段落，減少亂冒字。</li>
+<li><strong>AI 產生字幕（語音辨識）</strong>：沒有字幕的影片，在自己的電腦上把對白轉成字幕，不用上傳。</li>
+<li>模型可選 <strong>阿里 SenseVoice</strong>（中日韓粵英，只用 CPU 就很快）或 <strong>Whisper</strong>（快速 base／標準 small／高品質 large-v3-turbo）。</li>
+<li>先偵測人聲、一句一句辨識，再依聲音對齊每句的出現與消失時間；從目前位置開始，邊看邊產生，做過的部分會保存。</li>
+<li>語言可選自動、中文、英文、日文、韓文；中文結果自動轉成介面使用的繁體或簡體。</li>
+<li><strong>同時翻譯成第二字幕</strong>（繁中、簡中、英、日、韓，使用 Google 翻譯），可以原文與譯文一起看。</li>
+<li>支援 NVIDIA 顯示卡加速（CUDA 12），顯示卡無法使用時自動改用 CPU；辨識時自動降低優先順序，不影響播放。</li>
 <li>可設定「沒有字幕的影片自動產生」，也能把結果存成影片旁的 <code>.srt</code>。</li>
-<li><strong>模型</strong>：快速（base）、標準（small）、高品質（large-v3-turbo），以及 <strong>阿里 SenseVoice</strong>（中日韓粵英推薦）。SenseVoice 用 sherpa-onnx 執行（第一次下載約 21 MB 的程式＋226 MB 模型），只用 CPU 就很快，而且不像 whisper 會亂冒字或整句跳過。</li>
-<li><strong>一句一句辨識</strong>：先用人聲偵測切出每句話再辨識，時間準、比較不會漏句；第一句出現前畫面上會一直顯示進度。</li>
-<li><strong>時間對齊</strong>：用聲音的音量找出真正開口和講完的時間，把每句字幕貼上去（whisper 常常提早出現、太晚消失）；不拿上一句當提示，時間不會越跑越偏。</li>
-<li><strong>同時翻譯成第二字幕</strong>：例如中文影片加日文字幕。可選繁中、簡中、英、日、韓，翻好的顯示在第二字幕（上方），翻譯用 Google 翻譯（需要連網）。</li>
-<li>運算可選「自動／只用 CPU／NVIDIA 顯示卡加速」。顯示卡加速第一次要下載約 650 MB 的 CUDA 12.4 元件（需要 528 版以上的驅動，支援 RTX 20～50 系列；舊版的 CUDA 11.8 元件會自動刪除）；顯示卡其實沒被用到時（驅動太舊等）會提示並改用 CPU；自動模式在有 NVIDIA 顯示卡而且已下載元件時才使用。顯示卡版執行失敗會自動改回 CPU。</li>
-<li>會自動降低優先順序，不影響播放。受保護的串流（動畫瘋等）不提供。</li>
+<li>執行程式與模型都在第一次使用時才下載，不使用就不佔空間。受保護的串流（動畫瘋等）不提供。</li>
 </ul>
 <h3 id="_12">網路</h3>
 <ul>
-<li><strong>開啟網址</strong>（Ctrl+U）或直接 <strong>Ctrl+V 貼上</strong>：YouTube、B 站等交給 yt-dlp；B 站、抖音的分享文字會自動取出網址。
-  yt-dlp 使用資料夾版，貼上到開始播放快 1～3 秒。</li>
+<li><strong>開啟網址</strong>（Ctrl+U）或直接 <strong>Ctrl+V 貼上</strong>：YouTube、B 站等交給 yt-dlp；B 站、抖音的分享文字會自動取出網址。</li>
 <li><strong>影音網站登入</strong>：內建無痕瀏覽器在官方頁面登入，只保存 Cookie（B 站、愛奇藝、優酷等）。</li>
+<li><strong>YouTube 登入</strong>：可直接讀取瀏覽器（建議 Firefox）的 Cookie、匯入 cookies.txt，或用內建視窗登入 Google，用來看年齡限制、會員影片，或通過「確認你不是機器人」。建議使用小號。</li>
 <li><strong>巴哈姆特動畫瘋</strong>：付費會員帳號登入後，整季集數自動放進播放清單。
   遵守服務條款：非付費會員須在官方網站看廣告，本程式不略過廣告、不提供下載、最高 2 倍速。</li>
 <li><strong>DLNA</strong>：瀏覽區網媒體伺服器（NAS、Plex、Jellyfin…），也能把本機檔案<strong>投放到電視</strong>。</li>
@@ -341,9 +358,11 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <h2 id="_14">下載與安裝</h2>
 <ol>
 <li>到 <a href="https://github.com/Hiura-Souji/AmberPlayer/releases">Releases</a> 下載最新版壓縮檔，解壓到任何資料夾（例如 <code>D:\AmberPlayer</code>）。</li>
-<li>執行 <code>AmberPlayer.exe</code>。第一次執行會在旁邊建立 <code>portable_config\</code>。</li>
-<li>需要時在右鍵選單「檢查更新」下載 yt-dlp（網路影片）、著色器（畫質增強）、VapourSynth（補幀）。</li>
+<li>執行 <code>AmberPlayer.exe</code> 就能直接使用。壓縮檔已附上調整好的預設設定（<code>portable_config\</code>）：畫面提示與字幕使用霞鶩文楷、淡黃色字幕、繁中＋日文雙語字幕優先、常用的畫質著色器等，一般使用者不需要再設定。</li>
+<li>需要時在右鍵選單「檢查更新」下載 yt-dlp（網路影片）、著色器（畫質增強）、VapourSynth（補幀）。
+   AI 消人聲、AI 字幕的執行程式與模型，第一次使用該功能時自動下載。</li>
 </ol>
+<p><strong>更新</strong>：使用右鍵選單「檢查更新」，或只把新的 <code>AmberPlayer.exe</code> 換上去。<strong>不要把新版整包解壓覆蓋</strong>，會蓋掉 <code>portable_config\</code> 裡你自己的設定。</p>
 <p><strong>系統需求</strong>：Windows 10／11 64 位元。</p>
 <ul>
 <li><strong>AI 消人聲</strong>需要 <a href="https://aka.ms/vs/17/release/vc_redist.x64.exe">Microsoft Visual C++ 可轉散發套件</a>（大部分電腦已安裝；缺少時程式會提示並開啟下載頁）。</li>
@@ -355,13 +374,6 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <li>不知道功能在哪裡？<strong>按 F1 搜尋。</strong></li>
 <li>想要適合動畫／電影的畫質？右鍵「情境模式」，或保持「自動依影片內容選擇」。</li>
 <li>已經有自己的 mpv 設定？右鍵「設定檔」可以改用外部的 mpv 設定資料夾（例如 <code>G:\mpv\portable_config</code>）。</li>
-</ul>
-<h3 id="rsplayer">從 RsPlayer 升級</h3>
-<p>琥珀影音的前身是 RsPlayer。把新的 <code>AmberPlayer.exe</code> 放進原本的資料夾即可：</p>
-<ul>
-<li><code>rsplayer.ini</code> 第一次執行時自動改名為 <code>AmberPlayer.ini</code>，所有設定保留。</li>
-<li>刪除舊的 <code>rsplayer.exe</code>，重新建立捷徑。</li>
-<li>有設定檔案關聯的話，在「檔案關聯」再按一次「套用」（會一併清除舊的 RsPlayer 登錄項目）。</li>
 </ul>
 <hr />
 <h2 id="_16">預設快捷鍵</h2>
@@ -475,18 +487,22 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 ├─ libmpv-2.dll           ← mpv 核心（「檢查更新」可更新）
 ├─ yt-dlp\                ← 選用：網路影片（「檢查更新」自動下載）
 ├─ vapoursynth\           ← 選用：補幀（「安裝 VapourSynth」自動建立）
-├─ ai\                    ← 選用：AI 消人聲、AI 字幕的執行環境、模型、快取（第一次使用時自動建立）
+├─ ai\                    ← 選用：AI 消人聲、AI 字幕的程式與模型（第一次使用時自動下載）
 ├─ WebView2Loader.dll     ← 影音網站登入用
 ├─ icons\                 ← 副檔名圖示
 ├─ lang\                  ← 選用：覆蓋或新增語言檔
-└─ portable_config\       ← 第一次執行時自動建立
+├─ licenses\             ← 第三方元件授權全文
+└─ portable_config\       ← 設定資料夾（發行包已附預設設定）
    ├─ mpv.conf            ← mpv 設定（偏好設定視窗會寫入這裡）
    ├─ input.conf          ← 快捷鍵
    ├─ AmberPlayer.ini     ← 介面設定（主題、播放清單、情境模式…）
+   ├─ profiles.conf       ← 依影片自動套用的條件設定（低碼率去色帶、HDR 等）
+   ├─ fonts\              ← 字幕與畫面提示用的字型（霞鶩文楷、jf open 粉圓、Noto），不用安裝
    ├─ shaders\            ← GLSL 著色器
    ├─ themes\             ← 自訂佈景主題
    ├─ playlists\          ← 我的清單
-   └─ scripts\            ← 選用：mpv 的 lua／js 腳本
+   ├─ scripts\            ← mpv 的 lua／js 腳本（附 stats_plus：按 i 顯示更詳細的統計資訊）
+   └─ _cache\             ← 著色器快取、續播位置
 </code></pre>
 <h2 id="_18">常見問題</h2>
 <p><strong>播放時卡頓？</strong>
@@ -499,6 +515,8 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 本程式目前沒有程式碼簽章，按「其他資訊 › 仍要執行」。</p>
 <p><strong>想用原本 mpv 的設定？</strong>
 直接把 <code>mpv.conf</code>、<code>input.conf</code>、<code>scripts\</code> 放進 <code>portable_config\</code>，或在「設定檔」選單指定外部資料夾。</p>
+<p><strong>不喜歡預設的字幕樣式？</strong>
+按 F5「偏好設定」調整，或編輯 <code>portable_config\mpv.conf</code> 裡 <code>sub-font</code>、<code>sub-color</code> 等設定；刪掉 <code>mpv.conf</code> 會恢復成預設值。</p>
 <hr />
 <h2 id="_19">致謝</h2>
 <p>琥珀影音建立在許多優秀的開源專案上，各元件依其原本的授權條款使用：</p>
@@ -508,15 +526,17 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <li><a href="https://github.com/yt-dlp/yt-dlp">yt-dlp</a></li>
 <li><a href="https://onnxruntime.ai/">ONNX Runtime</a>、DirectML</li>
 <li><a href="https://github.com/ggml-org/whisper.cpp">whisper.cpp</a>、OpenAI Whisper 模型、Silero VAD</li>
+<li><a href="https://github.com/k2-fsa/sherpa-onnx">sherpa-onnx</a>、阿里 <a href="https://github.com/FunAudioLLM/SenseVoice">SenseVoice</a> 模型</li>
 <li><a href="https://github.com/Anjok07/ultimatevocalremovergui">Ultimate Vocal Remover</a> 的 MDX-Net 模型</li>
 <li><a href="https://www.vapoursynth.com/">VapourSynth</a>、<a href="https://github.com/dubhater/vapoursynth-mvtools">MVTools</a></li>
-<li>著色器：<a href="https://github.com/hooke007/mpv_PlayKit">mpv_PlayKit</a> 收錄的 ArtCNN、Anime4K、FSRCNNX、NNEDI3、Adaptive Sharpen 等</li>
+<li>著色器：<a href="https://github.com/hooke007/mpv_PlayKit">mpv_PlayKit</a> 收錄的 ArtCNN、Anime4K、FSRCNNX、NNEDI3、Adaptive Sharpen 等；預設設定參考 mpv-lazy 懶人包</li>
+<li>字型：<a href="https://github.com/lxgw/LxgwWenkaiTC">霞鶩文楷 TC</a>、<a href="https://github.com/justfont/open-huninn-font">jf open 粉圓</a>、<a href="https://github.com/notofonts">Noto</a></li>
 <li>介面靈感：PotPlayer、IINA、ModernX、Windows 媒體播放器</li>
 </ul>
 <h2 id="_20">授權</h2>
 <p>琥珀影音以 <a href="https://github.com/Hiura-Souji/AmberPlayer/blob/main/LICENSE">GNU General Public License v3.0</a>（GPL-3.0）或更新版本授權。
 你可以自由使用、修改與散佈，但散佈修改版時必須同樣以 GPL-3.0 公開原始碼。</p>
-<p>隨附的第三方元件（libmpv、FFmpeg、yt-dlp、ONNX Runtime、著色器、AI 模型等）依各自的授權條款散佈。</p>
+<p>隨附的第三方元件（libmpv、FFmpeg、字型、著色器等）與使用時才下載的元件（yt-dlp、ONNX Runtime、AI 模型等）依各自的授權條款散佈，詳見 <a href="THIRD_PARTY_NOTICES.md">第三方元件與授權</a>。其中 Ani4Kv2／AniSD 著色器的模型權重為 CC BY-NC 4.0，禁止商業使用。</p>
 <h2 id="_21">作者</h2>
 <p><strong>格雷資訊</strong> · <a href="https://grayfree.tw">grayfree.tw</a> · GitHub <a href="https://github.com/Hiura-Souji">@Hiura-Souji</a></p>
 <p>如果這個播放器對你有幫助，歡迎<a href="https://portaly.cc/grayfree/support">贊助支持</a> ☕</p>

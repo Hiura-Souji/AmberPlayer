@@ -503,6 +503,15 @@ pub fn run() {
 }
 
 /// 依視窗大小配置影片區與控制列
+/// 播放清單目前佔的寬度（沒打開或全螢幕時是 0）；w＝主視窗寬度
+pub fn panel_width(w: i32, d: u32) -> i32 {
+    if playlist::visible() && !FS.load(Ordering::Relaxed) {
+        playlist::width(d).min((w - sc(240, d)).max(0))
+    } else {
+        0
+    }
+}
+
 pub fn layout() {
     let h = hmain();
     if h.is_null() {
@@ -522,7 +531,7 @@ pub fn layout() {
         set_bar_mode(overlay);
         let show_bar = bar_on && !overlay;
         let show_pl = playlist::visible() && !fs;
-        let pw = if show_pl { playlist::width(d).min((w - sc(240, d)).max(0)) } else { 0 };
+        let pw = panel_width(w, d);
         let lw = w - pw;
         let vh = if show_bar { (ht - bh).max(0) } else { ht };
         // Modern X 左側工具列：停靠時佔影片左邊一條（懸浮時另外浮在影片上）
@@ -612,6 +621,10 @@ fn apply_theme_window(h: HWND) {
 pub fn set_theme(id: &str) {
     theme::set(id);
     appcfg::update(|c| c.theme = theme::cur_id());
+    crate::music::refresh();
+    if !theme::cur().glass && !crate::music::active() {
+        crate::glass::release();
+    }
     crate::skin::set_app_mode();
     apply_theme_window(hmain());
     crate::macframe::refresh_all();
@@ -749,7 +762,8 @@ fn fs_bar_tick() {
         // Modern X 左側工具列：靠近左邊也顯示
         let near_left = inside && crate::side::enabled() && pt.x <= rc.left + crate::side::dock_width(dpi_of(h)) * 2;
         // 只在靠近底部／停在控制列上／拖曳中才顯示（一般移動滑鼠不再叫出）
-        let want = over_bar || dragging || near_bottom || near_left;
+        // 沒有播放時一直顯示：初始頁已經替控制列留了位置，不會擋到項目
+        let want = over_bar || dragging || near_bottom || near_left || idle_screen();
         let want = want && IsIconic(h) == 0 && IsWindowVisible(h) != 0;
         // 以實際可見狀態為準（旗標和視窗不同步、或被主視窗蓋住時也會修正）
         let shown = IsWindowVisible(hbar()) != 0;
@@ -952,6 +966,29 @@ pub fn reclaim_focus(w: HWND) {
     }
 }
 
+/// 懸浮控制列離影片區左右、下緣的距離
+fn overlay_margins(th: &theme::Colors, d: u32) -> (i32, i32) {
+    if th.bar == theme::BAR_IINA && !th.compact && th.float {
+        (sc(14, d), sc(24, d))
+    } else if th.bar == theme::BAR_ACG {
+        // 和初始頁的卡片左右對齊
+        (sc(10, d), sc(10, d))
+    } else if th.float {
+        (sc(14, d), sc(12, d))
+    } else {
+        (0, 0)
+    }
+}
+
+/// 懸浮控制列蓋住影片區下方的高度；停駐或沒有控制列時是 0（初始頁排版用）
+pub fn overlay_reserve() -> i32 {
+    if !BAR_OVERLAY.load(Ordering::Relaxed) {
+        return 0;
+    }
+    let d = dpi_of(hmain());
+    bar::overlay_height(d) + overlay_margins(&crate::bar::cur_theme(), d).1
+}
+
 /// 把懸浮控制列放在影片區下方（浮動主題左右下留白並切成圓角）
 fn position_overlay() {
     if !BAR_OVERLAY.load(Ordering::Relaxed) {
@@ -966,9 +1003,9 @@ fn position_overlay() {
         ClientToScreen(hvideo(), &mut tl);
         let bh = bar::overlay_height(d);
         let iina = th.bar == theme::BAR_IINA && !th.compact && th.float;
-        let (mx, mb) = if iina { (sc(14, d), sc(24, d)) } else if th.float { (sc(14, d), sc(12, d)) } else { (0, 0) };
-        // 浮動樣式：全螢幕時限制最大寬度（取 1100 或畫面 80% 較大者）；視窗模式拉滿；一般樣式拉滿整個寬度
-        let wdt = if th.float && FS.load(Ordering::Relaxed) {
+        let (mx, mb) = overlay_margins(&th, d);
+        // 浮動樣式：全螢幕時限制最大寬度（取 1100 或畫面 80% 較大者）；視窗模式和 ACG 拉滿；一般樣式拉滿整個寬度
+        let wdt = if th.float && th.bar != theme::BAR_ACG && FS.load(Ordering::Relaxed) {
             (vr.right - mx * 2).min(sc(1100, d).max(vr.right * 8 / 10)).max(sc(200, d))
         } else if th.float {
             (vr.right - mx * 2).max(sc(200, d))
@@ -1262,6 +1299,7 @@ fn on_prop(name: &str, v: Node) {
         "speed" => {
             let sp = v.as_f64().unwrap_or(1.0);
             with_state(|s| s.speed = sp);
+            crate::music::toast(&format!("{sp:.2}x"), 1200);
             crate::bahamut::check_speed(sp);
         }
         "stream-record" => crate::bahamut::check_record(v.as_str().unwrap_or("")),
@@ -1281,7 +1319,10 @@ fn on_prop(name: &str, v: Node) {
         "loop-file" => with_state(|s| s.loop_file = !matches!(v.as_str(), Some("no")) && v.as_bool() != Some(false)),
         "chapter" => crate::feats::on_chapter(),
         "chapter-list" => bar::set_chapters(&v),
-        "sub-text" => crate::feats::on_sub_text(v.as_str().unwrap_or("")),
+        "sub-text" => {
+            crate::feats::on_sub_text(v.as_str().unwrap_or(""));
+            crate::music::on_sub_text(v.as_str().unwrap_or(""));
+        }
         "loop-playlist" => with_state(|s| s.loop_list = !matches!(v.as_str(), Some("no")) && v.as_bool() != Some(false)),
         "media-title" => {
             with_state(|s| s.title = crate::live::mask(v.as_str().unwrap_or("")));
@@ -1290,6 +1331,11 @@ fn on_prop(name: &str, v: Node) {
         "idle-active" => {
             let idle = v.as_bool().unwrap_or(false);
             with_state(|s| s.idle = idle);
+            if !idle {
+                crate::idle::hide_tip();
+            } else {
+                crate::music::on_idle();
+            }
             crate::feats::on_pause_changed();
             sync_mpv_child_visibility(idle);
             update_title();
@@ -1322,6 +1368,9 @@ fn on_prop(name: &str, v: Node) {
             }
         },
         _ => {}
+    }
+    if name == "time-pos" {
+        crate::music::tick();
     }
     let (t, d, p, i) = STATE.with(|s| s.try_borrow().map(|s| (s.time, s.duration, s.paused, s.idle)).unwrap_or((0.0, 0.0, false, true)));
     crate::taskbar::set_paused(p || i);
@@ -1402,8 +1451,12 @@ fn handle_mpv_events() {
                     (Some(w), Some(h)) if w > 0.0 && h > 0.0 => w / h,
                     _ => 0.0,
                 };
-                ASPECT.store(a.to_bits(), Ordering::Relaxed);
-                auto_resize();
+                // 音樂播放頁不照封面的大小改視窗
+                let music = crate::music::evaluate();
+                ASPECT.store(if music { 0.0f64 } else { a }.to_bits(), Ordering::Relaxed);
+                if !music {
+                    auto_resize();
+                }
             }
             Event::Hook(name, id) if name == "on_load" => {
                 crate::loadlog::mark("on_load 鉤子");
@@ -1429,6 +1482,7 @@ fn handle_mpv_events() {
                 crate::loadlog::timed("feats::smart_sub_select", crate::feats::smart_sub_select);
                 crate::loadlog::timed("subdl::auto_secondary", crate::subdl::auto_secondary);
                 crate::loadlog::timed("feats::on_file_loaded", crate::feats::on_file_loaded);
+                crate::loadlog::timed("music::on_file_loaded", crate::music::on_file_loaded);
                 crate::loadlog::timed("vocal::on_file_loaded", crate::vocal::on_file_loaded);
                 crate::loadlog::timed("aisub::on_file_loaded", crate::aisub::on_file_loaded);
                 crate::loadlog::timed("danmaku::on_file_loaded", crate::danmaku::on_file_loaded);
@@ -2548,7 +2602,7 @@ unsafe extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
 }
 
 /// 待機中（沒有播放）且 mpv 沒有自己的視窗時，由琥珀影音畫待機畫面並處理滑鼠
-fn idle_screen() -> bool {
+pub fn idle_screen() -> bool {
     let idle = STATE.with(|s| s.try_borrow().map(|s| s.idle).unwrap_or(false));
     idle && unsafe { GetWindow(hvideo(), GW_CHILD).is_null() || IsWindowVisible(GetWindow(hvideo(), GW_CHILD)) == 0 }
 }
@@ -2556,13 +2610,28 @@ fn idle_screen() -> bool {
 /// 待機時隱藏 mpv 的視窗（force-window=yes 時仍會存在），讓待機畫面顯示出來
 fn sync_mpv_child_visibility(idle: bool) {
     // 網址解析中也先藏著（不然是一片黑），解析完再顯示
-    let hide = idle || URL_LOADING.load(Ordering::Relaxed);
+    let hide = idle || URL_LOADING.load(Ordering::Relaxed) || crate::music::active();
     unsafe {
         let child = GetWindow(hvideo(), GW_CHILD);
         if !child.is_null() {
             ShowWindowAsync(child, if hide { SW_HIDE } else { SW_SHOWNA });
         }
         InvalidateRect(hvideo(), null(), 0);
+    }
+}
+
+pub fn sync_child() {
+    let idle = STATE.with(|s| s.try_borrow().map(|s| s.idle).unwrap_or(false));
+    sync_mpv_child_visibility(idle);
+}
+
+/// 音樂播放頁：mpv 建立視窗的時間不一定，出現了就再藏起來
+pub fn hide_child_if_shown() {
+    unsafe {
+        let child = GetWindow(hvideo(), GW_CHILD);
+        if !child.is_null() && IsWindowVisible(child) != 0 {
+            sync_mpv_child_visibility(false);
+        }
     }
 }
 
@@ -2580,17 +2649,19 @@ unsafe extern "system" fn video_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 crate::input::note_move();
                 crate::idle::mouse_move(x, y);
             } else {
+                crate::music::mouse_move(x, y);
                 crate::input::mouse_move(x, y);
             }
             0
         }
         WM_MOUSELEAVE => {
             crate::idle::mouse_leave();
+            crate::music::mouse_leave();
             crate::input::mouse_leave();
             0
         }
         WM_SETCURSOR if loword(lp as usize) == HTCLIENT => {
-            let done = if idle { crate::idle::set_cursor() } else { crate::input::set_cursor() };
+            let done = if idle { crate::idle::set_cursor() } else { crate::music::set_cursor() || crate::input::set_cursor() };
             if !done {
                 SetCursor(LoadCursorW(null_mut(), IDC_ARROW));
             }
@@ -2613,6 +2684,11 @@ unsafe extern "system" fn video_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             menu::show_context();
             0
         }
+        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK if crate::music::lbutton_down(x, y) => {
+            SetFocus(h);
+            0
+        }
+        WM_LBUTTONUP if crate::music::lbutton_up() => 0,
         WM_LBUTTONDBLCLK if crate::input::side_double_click(x) => 0,
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
             crate::input::button("MBTN_LEFT", true, x, y);
@@ -2664,8 +2740,12 @@ unsafe extern "system" fn video_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             if idle {
                 crate::idle::paint(dc, &rc, dpi_of(h));
                 crate::idle::paint_error_banner(dc, &rc, dpi_of(h));
+                crate::music::paint_idle_toast(dc, &rc, dpi_of(h));
             } else {
                 FillRect(dc, &rc, GetStockObject(BLACK_BRUSH) as HBRUSH);
+                if crate::music::active() && !URL_LOADING.load(Ordering::Relaxed) {
+                    crate::music::paint(dc, &rc, dpi_of(h));
+                }
                 if URL_LOADING.load(Ordering::Relaxed) {
                     let secs = now_ms().saturating_sub(URL_LOAD_START.load(Ordering::Relaxed)) / 1000;
                     crate::idle::paint_loading(dc, &rc, dpi_of(h), secs);

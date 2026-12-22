@@ -281,6 +281,9 @@ unsafe fn paint(h: HWND) {
     let rad = sc(th.radius.min(8), d);
     SetBkMode(dc, TRANSPARENT as _);
     fill(dc, &rc, th.panel_bg);
+    if th.glass {
+        crate::glass::card(dc, None, h, &rc, 0);
+    }
     // 左側拖曳調整寬度的分隔線
     fill(dc, &rect(0, 0, sc(1, d).max(1), ht), th.track);
 
@@ -309,6 +312,7 @@ unsafe fn paint(h: HWND) {
             };
             if let Some(c) = bg {
                 match (&g, rad > 0) {
+                    (Some(g), true) if th.glass => g.round_rect(&r, rad, crate::gfx::argb(th.accent, if p.sel == Some(i) { 60 } else { 28 })),
                     (Some(g), true) => g.round_rect(&r, rad, crate::gfx::argb(c, 255)),
                     _ => fill(dc, &r, c),
                 }

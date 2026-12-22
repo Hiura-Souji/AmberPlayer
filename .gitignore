@@ -1,3 +1,4 @@
 /target
 *.debug
 /dl
+docs/manual/_build/

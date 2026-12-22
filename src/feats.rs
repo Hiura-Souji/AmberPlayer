@@ -160,7 +160,7 @@ fn resolve_viz(mode: &str) -> &str {
 }
 
 /// 目前檔案是否只有聲音（沒有影片，也沒有封面）
-fn audio_only(with_cover_ok: bool) -> (bool, bool) {
+pub fn audio_only(with_cover_ok: bool) -> (bool, bool) {
     let tracks = mpv().get_node("track-list").unwrap_or_default();
     let mut video = false;
     let mut cover = false;
@@ -201,6 +201,10 @@ fn set_viz(mode: &str) -> bool {
 /// 選擇視覺效果（只對純音訊檔案作用）
 pub fn choose_viz(mode: &str) {
     appcfg::set_ext("viz", mode);
+    // 視覺效果和音樂播放頁只能顯示一個：選了效果就關掉播放頁
+    if mode != "off" && crate::music::enabled() {
+        crate::music::set_enabled(false);
+    }
     if mpv().get_bool("idle-active") {
         return;
     }
@@ -261,7 +265,12 @@ pub fn on_file_loaded() {
     crate::menu::note_loaded_pos();
     fit_cover();
     vol_quiet();
-    let mode = viz_mode();
+    apply_viz();
+}
+
+/// 依設定開關視覺效果；顯示音樂播放頁時不用
+pub fn apply_viz() {
+    let mode = if crate::music::enabled() { "off".to_string() } else { viz_mode() };
     let (only, _) = audio_only(!cover_first());
     if only && mode != "off" {
         set_viz(&mode);
@@ -1149,6 +1158,10 @@ fn show_volume_osd() {
     let vol = m.get_f64("volume").unwrap_or(0.0);
     let max = m.get_f64("volume-max").unwrap_or(100.0).max(100.0);
     let muted = m.get_bool("mute");
+    // mpv 的畫面被藏起來時（初始頁、音樂播放頁）由我們自己畫
+    if crate::music::show_volume(vol, max, muted) {
+        return;
+    }
     let label = if muted { tr("vo.muted") } else { trf("vo.volume", &[&format!("{vol:.0}")]) };
     // 音量條用 ASS 向量圖畫（不靠字型裡有沒有方塊字）：亮的是目前音量，超過 100% 的部分用橘色
     let w = 300.0;
@@ -1466,6 +1479,7 @@ pub fn pick_ui_font() {
 
 /// mpv 內建的統計資訊（畫面上的 OSD 清單）。有 stats_plus 時用它的，沒有就用內建 stats
 pub fn toggle_stats() {
+    crate::music::on_toggle_stats();
     let m = mpv();
     // stats_plus 會把內建 stats 關掉（load-stats-overlay=no）
     if m.get_bool("load-stats-overlay") {

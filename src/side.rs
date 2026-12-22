@@ -45,14 +45,38 @@ pub fn hwnd() -> HWND {
     HWND_SIDE.load(Ordering::Relaxed) as HWND
 }
 
-/// 目前的主題有沒有左側工具列（Modern X）
+/// 目前的主題有沒有左側工具列（Modern X、ACG 磨砂）
+pub fn available() -> bool {
+    matches!(theme::cur().idle, theme::IDLE_MODERNX | theme::IDLE_ACG)
+}
+
+/// 使用者選擇要不要顯示左側工具列（沒選過：Modern X 顯示、ACG 磨砂不顯示）
+pub fn wanted() -> bool {
+    crate::appcfg::ext_on("side_bar", theme::cur().idle != theme::IDLE_ACG)
+}
+
+pub fn toggle_wanted() {
+    crate::appcfg::set_ext("side_bar", if wanted() { "no" } else { "yes" });
+    app::layout();
+}
+
 pub fn enabled() -> bool {
-    theme::cur().idle == theme::IDLE_MODERNX
+    available() && wanted()
 }
 
 /// 停靠寬度（96 DPI）
 pub fn dock_width(dpi: u32) -> i32 {
-    sc(56, dpi)
+    let (l, r, _, _) = margins(dpi);
+    sc(56, dpi) + l + r
+}
+
+/// 停靠時四周的留白（左、右、上、下）：ACG 主題的工具列是浮在背景上的圓角面板，其他主題貼滿
+fn margins(dpi: u32) -> (i32, i32, i32, i32) {
+    if theme::cur().idle == theme::IDLE_ACG && !OVERLAY.load(Ordering::Relaxed) {
+        (sc(10, dpi), sc(4, dpi), sc(10, dpi), sc(4, dpi))
+    } else {
+        (0, 0, 0, 0)
+    }
 }
 
 /// 停靠中且顯示（待機畫面就不用再畫自己的工具列）
@@ -104,15 +128,22 @@ fn run(it: It) {
 fn items(dpi: u32, w: i32) -> Vec<(It, RECT)> {
     let s = |v: i32| sc(v, dpi);
     let mut v = Vec::new();
-    let mut y = s(8);
+    let (ml, mr, mt, _) = margins(dpi);
+    let mut y = s(8) + mt;
     for (i, it) in ITEMS.iter().enumerate() {
         if i == 3 || i == 6 {
             y += s(12);
         }
-        v.push((*it, rect(s(6), y, w - s(6), y + s(44))));
+        v.push((*it, rect(ml + s(6), y, w - mr - s(6), y + s(44))));
         y += s(46);
     }
     v
+}
+
+/// 圓角面板（ACG）太矮放不下的項目就不顯示，不要切一半
+fn fits(r: &RECT, h: i32, dpi: u32) -> bool {
+    let (ml, _, _, mb) = margins(dpi);
+    ml == 0 || r.bottom + sc(4, dpi) <= h - mb
 }
 
 /// 浮動工具列的高度
@@ -224,15 +255,27 @@ pub fn mouse_over(pt: POINT) -> bool {
 fn hit(h: HWND, x: i32, y: i32) -> Option<It> {
     let mut rc: RECT = unsafe { std::mem::zeroed() };
     unsafe { GetClientRect(h, &mut rc) };
-    items(dpi_of(h), rc.right).into_iter().find(|(_, r)| pt_in(r, x, y)).map(|(it, _)| it)
+    items(dpi_of(h), rc.right).into_iter().find(|(_, r)| pt_in(r, x, y) && fits(r, rc.bottom, dpi_of(h))).map(|(it, _)| it)
 }
 
 unsafe fn update_tip(h: HWND, want: Option<It>) {
-    let (mut tw, cur) = TIP.with(|t| t.get());
+    let (tw, cur) = TIP.with(|t| t.get());
     if want == cur {
         return;
     }
+    let mut rc: RECT = std::mem::zeroed();
+    GetClientRect(h, &mut rc);
+    let r = want.and_then(|it| items(dpi_of(h), rc.right).into_iter().find(|(x, _)| *x == it));
+    let tw = track_tip(tw, h, r.map(|(it, r)| (tip(it), r)));
+    TIP.with(|t| t.set((tw, want)));
+}
+
+/// 在項目右邊顯示提示（None＝收起）；tw 是上次回傳的提示視窗，第一次給 null 會建立
+pub unsafe fn track_tip(mut tw: HWND, h: HWND, show: Option<(String, RECT)>) -> HWND {
     if tw.is_null() {
+        if show.is_none() {
+            return tw;
+        }
         tw = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, null(), WS_POPUP | TTS_NOPREFIX | TTS_ALWAYSTIP, 0, 0, 0, 0, h, null_mut(), null_mut(), null());
         let mut ti: TTTOOLINFOW = std::mem::zeroed();
         ti.cbSize = std::mem::size_of::<TTTOOLINFOW>() as u32;
@@ -244,27 +287,22 @@ unsafe fn update_tip(h: HWND, want: Option<It>) {
         SendMessageW(tw, TTM_ADDTOOLW, 0, &ti as *const _ as isize);
         crate::skin::skin_control(tw);
     }
-    TIP.with(|t| t.set((tw, want)));
     let mut ti: TTTOOLINFOW = std::mem::zeroed();
     ti.cbSize = std::mem::size_of::<TTTOOLINFOW>() as u32;
     ti.hwnd = h;
     ti.uId = 1;
-    let Some(it) = want else {
+    let Some((label, r)) = show else {
         SendMessageW(tw, TTM_TRACKACTIVATE, 0, &ti as *const _ as isize);
-        return;
+        return tw;
     };
-    let text = w(&tip(it));
+    let text = w(&label);
     ti.lpszText = text.as_ptr() as *mut u16;
     SendMessageW(tw, TTM_UPDATETIPTEXTW, 0, &ti as *const _ as isize);
-    let mut rc: RECT = std::mem::zeroed();
-    GetClientRect(h, &mut rc);
-    if let Some((_, r)) = items(dpi_of(h), rc.right).into_iter().find(|(x, _)| *x == it) {
-        // 提示放在項目右邊
-        let mut pt = POINT { x: r.right + sc(8, dpi_of(h)), y: r.top + sc(10, dpi_of(h)) };
-        ClientToScreen(h, &mut pt);
-        SendMessageW(tw, TTM_TRACKPOSITION, 0, ((pt.y as u16 as isize) << 16) | (pt.x as u16 as isize));
-    }
+    let mut pt = POINT { x: r.right + sc(8, dpi_of(h)), y: r.top + sc(10, dpi_of(h)) };
+    ClientToScreen(h, &mut pt);
+    SendMessageW(tw, TTM_TRACKPOSITION, 0, ((pt.y as u16 as isize) << 16) | (pt.x as u16 as isize));
     SendMessageW(tw, TTM_TRACKACTIVATE, 1, &ti as *const _ as isize);
+    tw
 }
 
 unsafe fn paint(h: HWND) {
@@ -286,10 +324,21 @@ unsafe fn paint(h: HWND) {
     let of = SelectObject(dc, font as _);
     {
         let g = G::new(dc);
+        if th.glass {
+            let (ml, mr, mt, mb) = margins(d);
+            let panel = rect(ml, mt, w_ - mr, ht - mb);
+            if ml > 0 {
+                crate::glass::backdrop(dc, h, &rc);
+            }
+            crate::glass::card(dc, g.as_ref(), h, &panel, if ml > 0 { sc(th.radius, d).max(1) } else { 0 });
+        }
         let hover = HOVER.with(|c| c.get());
         let press = PRESS.with(|c| c.get());
         let mut prev_bottom = 0;
         for (it, r) in items(d, w_) {
+            if !fits(&r, ht, d) {
+                break;
+            }
             if prev_bottom > 0 && r.top - prev_bottom > sc(6, d) {
                 let y = prev_bottom + (r.top - prev_bottom) / 2;
                 let lb = CreateSolidBrush(th.track);
@@ -300,6 +349,7 @@ unsafe fn paint(h: HWND) {
             if hover == Some(it) {
                 let c = if press == Some(it) { th.press } else { th.hover };
                 match g.as_ref() {
+                    Some(g) if th.glass => g.round_rect(&r, sc(10, d), crate::gfx::argb(th.accent, if press == Some(it) { 80 } else { 46 })),
                     Some(g) => g.round_rect(&r, sc(6, d), crate::gfx::argb(c, 255)),
                     None => {
                         let hb = CreateSolidBrush(c);

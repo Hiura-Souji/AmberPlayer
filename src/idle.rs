@@ -1,7 +1,7 @@
 //! 待機畫面（沒有播放時顯示在影片區）。
 //! 依主題有不同風格：IINA（左邊動作、右邊最近播放）、PotPlayer（左側工具列＋中央播放圖示）、
 //! Windows 媒體播放器（左側導覽＋最近媒體方塊）、KMPlayer（漸層＋大標誌）、GOM（圓形播放鈕）、
-//! YouTube（上方搜尋列＋影片卡片）；視窗太小或主題設定 idle=logo 時只顯示標誌。
+//! YouTube（上方搜尋列＋影片卡片）、ACG（磨砂卡片，右邊留給背景圖）；視窗太小或主題設定 idle=logo 時只顯示標誌。
 
 use crate::app::{self, hvideo, mpv};
 use crate::gfx::{argb, mix, G};
@@ -44,6 +44,8 @@ thread_local! {
     static ICON: Cell<(HICON, i32)> = const { Cell::new((null_mut(), 0)) };
     static HOVER: Cell<Option<Item>> = const { Cell::new(None) };
     static PRESS: Cell<Option<Item>> = const { Cell::new(None) };
+    /// 只有圖示的項目的提示（提示視窗, 目前項目）
+    static TIP: Cell<(HWND, Option<Item>)> = const { Cell::new((null_mut(), None)) };
     static TRACKING: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -61,7 +63,29 @@ struct Lay {
     items: Vec<(Item, RECT)>,
 }
 
+/// ACG：視窗大（最大化、全螢幕）時整頁跟著放大，不然字小、下面又空一大片
+fn page_dpi(rc: &RECT, dpi: u32) -> u32 {
+    if theme::cur().idle != theme::IDLE_ACG {
+        return dpi;
+    }
+    let k = (rc.right as f32 / sc(1280, dpi) as f32).min(rc.bottom as f32 / sc(760, dpi) as f32).clamp(1.0, 1.3);
+    // 每 10% 一級，拉視窗時不用一直重建字型
+    (dpi as f32 * (k * 10.0).floor() / 10.0) as u32
+}
+
 fn layout(rc: &RECT, dpi: u32, recent: usize) -> Lay {
+    // 控制列懸浮時會蓋住下面一條，項目都排在它上面
+    let full = rc.bottom;
+    let rc = &rect(rc.left, rc.top, rc.right, (rc.bottom - app::overlay_reserve()).max(rc.top + 1));
+    let mut l = layout_in(rc, dpi, recent);
+    if matches!(l.style, theme::IDLE_MODERNX | theme::IDLE_WMP) && l.side.right > 0 {
+        // 貼邊的側欄底色還是畫到最下面
+        l.side.bottom = full;
+    }
+    l
+}
+
+fn layout_in(rc: &RECT, dpi: u32, recent: usize) -> Lay {
     let th = theme::cur();
     if th.idle >= theme::IDLE_POT {
         if let Some(l) = layout_style(rc, dpi, recent, th.idle) {
@@ -137,7 +161,7 @@ fn layout_style(rc: &RECT, dpi: u32, recent: usize, style: u8) -> Option<Lay> {
     match style {
         theme::IDLE_MODERNX if w >= s(360) && h >= s(300) => {
             // Modern X：左側直排工具列＋中央三角形（工具列已經停靠在左邊時就不再畫一份）
-            let side = if crate::side::docked() { rect(0, 0, 0, h) } else { rect(0, 0, s(70), h) };
+            let side = if crate::side::docked() || !crate::side::wanted() { rect(0, 0, 0, h) } else { rect(0, 0, s(70), h) };
             let mut y = s(10);
             for (i, it) in SIDE_ITEMS.iter().enumerate().filter(|_| side.right > 0) {
                 if i == 3 || i == 6 {
@@ -156,6 +180,78 @@ fn layout_style(rc: &RECT, dpi: u32, recent: usize, style: u8) -> Option<Lay> {
             let title = rect(side.right, icon.bottom + s(12), w, icon.bottom + s(56));
             let hint = rect(side.right, title.bottom, w, title.bottom + s(26));
             Some(Lay { style, side, welcome: true, icon, title, sub: z, hint, card: z, card_title: z, items })
+        }
+        theme::IDLE_ACG if w >= s(420) && h >= s(300) => {
+            // ACG：左側磨砂工具列、上方標題與網址列、下方最近播放卡片；寬的時候右邊留給背景圖
+            // 外圍留白不跟著放大，才會和控制列左右對齊
+            let m = sc(10, dpi_of(hvideo()));
+            let side = if crate::side::docked() || !crate::side::wanted() { z } else { rect(m, m, m + s(56), h - m) };
+            let mut y = side.top + s(8);
+            for (i, it) in SIDE_ITEMS.iter().enumerate().filter(|_| side.right > 0) {
+                if i == 3 || i == 6 {
+                    y += s(12);
+                }
+                if y + s(44) > side.bottom {
+                    break;
+                }
+                items.push((*it, rect(side.left + s(6), y, side.right - s(6), y + s(44))));
+                y += s(46);
+            }
+            let x0 = if side.right > 0 { side.right + s(12) } else if crate::side::docked() { s(8) } else { m };
+            let full = w - m - x0;
+            // 有背景圖才在右邊留位置給它；沒有的話卡片拉滿，不然右邊空一大片
+            let cw = if full >= s(820) && crate::glass::has_picture() { (full * 64 / 100).max(s(600)).min(s(980)) } else { full };
+            // 標題列：圖示、名稱、版本、網址框
+            let head = rect(x0, m, x0 + cw, m + s(52));
+            let icon = rect(head.left + s(12), head.top + s(8), head.left + s(48), head.top + s(44));
+            let sw = (cw * 42 / 100).clamp(s(150), s(320));
+            items.push((Item::Url, rect(head.right - s(10) - sw, head.top + s(9), head.right - s(10), head.bottom - s(9))));
+            let tx1 = head.right - sw - s(20);
+            let title = rect(icon.right + s(10), head.top + s(6), tx1, head.top + s(30));
+            let sub = rect(title.left, title.bottom - s(1), tx1, head.bottom - s(6));
+            let mut card = rect(x0, head.bottom + m, x0 + cw, h - s(4));
+            // 動作按鈕
+            let mut acts = vec![Item::Open, Item::Folder, Item::Dlna];
+            if recent > 0 {
+                acts.insert(0, Item::Resume);
+            }
+            let n = acts.len() as i32;
+            let bw = ((cw - s(28) - (n - 1) * s(8)) / n).min(s(168));
+            let mut bx = card.left + s(14);
+            for it in acts {
+                items.push((it, rect(bx, card.top + s(14), bx + bw, card.top + s(48))));
+                bx += bw + s(8);
+            }
+            let card_title = rect(card.left + s(18), card.top + s(54), card.right - s(18), card.top + s(80));
+            let mut ry = card_title.bottom + s(2);
+            // 夠寬就排兩欄（先左右、再往下，最新的在最上面）
+            let cols = if cw >= s(700) { 2 } else { 1 };
+            let colw = (cw - s(16) - (cols - 1) * s(8)) / cols;
+            // 有多的高度先把列拉高一點，還有剩就讓卡片貼合內容，露出背景
+            let foot = s(34);
+            let rows = (recent as i32 + cols - 1) / cols;
+            let avail = (card.bottom - foot - ry).max(0);
+            let row = (avail / rows.max(1)).clamp(s(48), s(60));
+            let fit = ry + if rows == 0 { s(110) } else { row * rows.min(avail / row) } + foot;
+            if card.bottom - fit > s(80) {
+                card.bottom = fit;
+            }
+            let hint = rect(card.left + s(14), card.bottom - s(28), card.right - s(14), card.bottom - s(6));
+            for i in 0..recent {
+                if ry + row > hint.top {
+                    break;
+                }
+                let c = i as i32 % cols;
+                let x = card.left + s(8) + c * (colw + s(8));
+                items.push((Item::Recent(i), rect(x, ry, x + colw, ry + row)));
+                if c == cols - 1 {
+                    ry += row;
+                }
+            }
+            if recent > 0 {
+                items.push((Item::ClearRecent, clear_rect(&card_title, dpi)));
+            }
+            Some(Lay { style, side, welcome: true, icon, title, sub, hint, card, card_title, items })
         }
         theme::IDLE_POT if w >= s(240) && h >= s(220) => {
             // PotPlayer：中央灰色大圓＋播放三角形，下方程式名稱
@@ -329,6 +425,9 @@ unsafe fn draw_title(dc: HDC, font: HFONT, r: &RECT, color: COLORREF, flags: u32
 
 /// 背景：自訂背景圖（填滿＋變暗）
 unsafe fn draw_background(g: Option<&G>, rc: &RECT, bg: COLORREF) {
+    if theme::cur().glass {
+        return;
+    }
     let c = crate::idlecfg::get();
     if let (Some(p), Some(g)) = (c.background_image, g) {
         if g.image_cover(&p, rc) && c.background_dim > 0 {
@@ -347,8 +446,12 @@ pub unsafe fn paint(dc: HDC, rc: &RECT, dpi: u32) {
     DeleteObject(b as _);
     let recent = crate::recent::list();
     crate::app::step("idle_layout");
+    let dpi = page_dpi(rc, dpi);
     let l = layout(rc, dpi, recent.len());
     crate::app::step("idle_gdip");
+    if th.glass {
+        crate::glass::backdrop(dc, hvideo(), rc);
+    }
     let g = G::new(dc);
     draw_background(g.as_ref(), rc, th.idle_bg);
     crate::app::step("idle_fonts");
@@ -392,6 +495,7 @@ pub unsafe fn paint(dc: HDC, rc: &RECT, dpi: u32) {
         let rad = s(th.radius.max(4));
         // 右側最近播放卡片
         match &g {
+            g if th.glass => crate::glass::card(dc, g.as_ref(), hvideo(), &l.card, rad),
             Some(g) => g.round_rect(&l.card, rad, argb(th.idle_card, 255)),
             None => {
                 let b = CreateSolidBrush(th.idle_card);
@@ -527,7 +631,7 @@ unsafe fn draw_clear(dc: HDC, r: &RECT, on: bool, font: HFONT) {
 fn hit(x: i32, y: i32) -> Option<Item> {
     let rc = client();
     let n = crate::recent::list().len();
-    layout(&rc, dpi_of(hvideo()), n).items.into_iter().find(|(_, r)| pt_in(r, x, y)).map(|(i, _)| i)
+    layout(&rc, page_dpi(&rc, dpi_of(hvideo())), n).items.into_iter().find(|(_, r)| pt_in(r, x, y)).map(|(i, _)| i)
 }
 
 fn invalidate() {
@@ -536,8 +640,35 @@ fn invalidate() {
     }
 }
 
+/// 滑到只有圖示的項目（左側工具列、右上角按鈕）時顯示名稱
+fn update_tip(want: Option<Item>) {
+    let (tw, cur) = TIP.with(|t| t.get());
+    // 同一個圖示不用重算
+    if want == cur {
+        return;
+    }
+    let show = want.and_then(|it| {
+        let l = layout(&client(), page_dpi(&client(), dpi_of(hvideo())), crate::recent::list().len());
+        let (_, r) = *l.items.iter().find(|(x, _)| *x == it)?;
+        let icon_only = match l.style {
+            theme::IDLE_MODERNX | theme::IDLE_ACG => r.right <= l.side.right,
+            theme::IDLE_YT | theme::IDLE_BILI => matches!(it, Item::Open | Item::Settings),
+            _ => false,
+        };
+        icon_only.then(|| (label(it, &[]).1.replace('\t', "  "), r))
+    });
+    let tw = unsafe { crate::side::track_tip(tw, hvideo(), show) };
+    TIP.with(|t| t.set((tw, want)));
+}
+
+/// 收起提示（開始播放時初始頁消失，收不到滑鼠離開）
+pub fn hide_tip() {
+    update_tip(None);
+}
+
 pub fn mouse_move(x: i32, y: i32) {
     let h = hit(x, y);
+    update_tip(h);
     if HOVER.with(|c| c.replace(h)) != h {
         invalidate();
     }
@@ -551,6 +682,7 @@ pub fn mouse_move(x: i32, y: i32) {
 
 pub fn mouse_leave() {
     TRACKING.with(|t| t.set(false));
+    update_tip(None);
     if HOVER.with(|c| c.replace(None)).is_some() {
         invalidate();
     }
@@ -643,6 +775,7 @@ pub fn lbutton_up(x: i32, y: i32) {
     let p = PRESS.with(|p| p.take());
     let Some(it) = p.filter(|p| hit(x, y) == Some(*p)) else { return };
     HOVER.with(|c| c.set(None));
+    update_tip(None);
     match it {
         Item::Open => app::open_dialog(),
         Item::Url => crate::netui::open_url_dialog(),
@@ -722,6 +855,128 @@ fn folder_of(p: &str) -> String {
     }
 }
 
+fn is_audio(path: &str) -> bool {
+    let ext = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    ["mp3", "flac", "m4a", "aac", "ogg", "opus", "wav", "wma", "ape", "wv", "tta", "alac", "aiff", "dsf", "dff", "mka"].contains(&ext.as_str())
+}
+
+/// ACG 磨砂
+unsafe fn paint_acg(dc: HDC, dpi: u32, l: &Lay, recent: &[(String, String)], g: Option<&G>, th: &theme::Colors) {
+    let s = |v: i32| sc(v, dpi);
+    let [_, f_text, f_small, f_icon] = fonts(dpi, th);
+    let [_, f_icon24, f_head] = big_fonts(dpi, th);
+    let hover = HOVER.with(|h| h.get());
+    let on_accent = if is_dark(th.accent) { 0xFFFFFF } else { 0x000000 };
+    let rad = s(th.radius.max(8));
+    let panel = |r: &RECT| {
+        if th.glass {
+            crate::glass::card(dc, g, hvideo(), r, rad);
+        } else {
+            fill(dc, g, r, rad, th.idle_card);
+        }
+    };
+    // 半透明的小底板（磨砂上才看得出層次）
+    let soft = |r: &RECT, radius: i32, c: COLORREF, a: u8| match g {
+        Some(g) => g.round_rect(r, radius, argb(c, a)),
+        None => fill(dc, None, r, 0, mix(th.idle_card, c, a as f32 / 255.0)),
+    };
+    if l.side.right > 0 {
+        panel(&l.side);
+    }
+    panel(&rect(l.card.left, l.icon.top - s(8), l.card.right, l.icon.top + s(44)));
+    panel(&l.card);
+    // 標題列
+    if !draw_custom_logo(g, &l.icon) {
+        if let Some(g) = g {
+            g.round_gradient(&l.icon, s(10), argb(mix(th.accent, 0xFFFFFF, 0.25), 255), argb(mix(th.accent, th.glow[2], 0.7), 255));
+        }
+        let (cx, cy) = ((l.icon.left + l.icon.right) / 2, (l.icon.top + l.icon.bottom) / 2);
+        triangle(g, &rect(cx - s(5), cy - s(8), cx + s(9), cy + s(8)), 0xFFFFFF, 0.0);
+    }
+    draw_title(dc, f_head, &l.title, th.idle_text, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+    SelectObject(dc, f_small as _);
+    let ver = mpv_version();
+    text(dc, &crate::idlecfg::subtitle(&format!("v{}", env!("CARGO_PKG_VERSION")), &ver), &l.sub, th.idle_dim, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+    // 最近播放標題
+    SelectObject(dc, f_text as _);
+    text(dc, &tr("idle.recent"), &l.card_title, th.idle_text, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+    if recent.is_empty() {
+        let r = rect(l.card.left, l.card_title.bottom, l.card.right, l.hint.top);
+        text(dc, &tr("idle.no_recent"), &r, th.idle_dim, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+    }
+    SelectObject(dc, f_small as _);
+    text(dc, &crate::idlecfg::hint(&tr("idle.drop_hint")), &l.hint, th.idle_dim, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+
+    let mut prev_bottom = 0;
+    for (it, r) in &l.items {
+        let on = hover == Some(*it);
+        // 左側工具列（沒有停靠時由待機畫面自己畫）
+        if l.side.right > 0 && r.right <= l.side.right {
+            if prev_bottom > 0 && r.top - prev_bottom > s(8) {
+                if let Some(g) = g {
+                    let y = prev_bottom + (r.top - prev_bottom) / 2;
+                    g.line(r.left + s(6), y, r.right - s(6), y, argb(th.idle_dim, 110), 1.0);
+                }
+            }
+            prev_bottom = r.bottom;
+            if on {
+                soft(r, s(10), th.accent, 46);
+            }
+            SelectObject(dc, f_icon24 as _);
+            text(dc, &label(*it, recent).0, r, th.idle_text, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+            continue;
+        }
+        match it {
+            Item::ClearRecent => draw_clear(dc, r, on, f_small),
+            Item::Url => {
+                soft(r, (r.bottom - r.top) / 2, if on { th.accent } else { th.idle_dim }, if on { 46 } else { 34 });
+                SelectObject(dc, f_icon as _);
+                text(dc, "\u{E774}", &rect(r.left + s(8), r.top, r.left + s(34), r.bottom), th.idle_dim, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+                SelectObject(dc, f_text as _);
+                let (_, name) = label(*it, recent);
+                text(dc, name.split('\t').next().unwrap_or(""), &rect(r.left + s(38), r.top, r.right - s(12), r.bottom), th.idle_dim, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+            }
+            Item::Recent(i) => {
+                let (name, path) = recent.get(*i).cloned().map(|(p, n)| (n, p)).unwrap_or_default();
+                if on {
+                    soft(r, s(12), th.accent, 40);
+                }
+                // 小圖示：主題的四個顏色輪流
+                let r = &rect(r.left, r.top + (r.bottom - r.top - s(48)) / 2, r.right, r.top + (r.bottom - r.top - s(48)) / 2 + s(48));
+                let tile = rect(r.left + s(10), r.top + s(6), r.left + s(46), r.top + s(42));
+                let c = [th.accent, th.glow[0], th.glow[1], th.glow[2]][i % 4];
+                if let Some(g) = g {
+                    g.round_gradient(&tile, s(9), argb(mix(c, 0xFFFFFF, 0.18), 255), argb(mix(c, th.accent, 0.35), 255));
+                }
+                SelectObject(dc, f_icon as _);
+                let glyph = if on { "\u{E768}" } else if path.contains("://") { "\u{E774}" } else if is_audio(&path) { "\u{E8D6}" } else { "\u{E8B2}" };
+                text(dc, glyph, &tile, 0xFFFFFF, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+                let (x, x1) = (tile.right + s(12), r.right - s(12));
+                SelectObject(dc, f_text as _);
+                text(dc, &name, &rect(x, r.top + s(5), x1, r.top + s(26)), if on { mix(th.accent, th.idle_text, 0.25) } else { th.idle_text }, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+                SelectObject(dc, f_small as _);
+                text(dc, &folder_of(&path), &rect(x, r.top + s(25), x1, r.bottom - s(4)), th.idle_dim, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_PATH_ELLIPSIS);
+            }
+            _ => {
+                let primary = *it == Item::Resume;
+                let half = (r.bottom - r.top) / 2;
+                if primary {
+                    soft(r, half, if on { mix(th.accent, th.idle_text, 0.15) } else { th.accent }, 255);
+                } else {
+                    soft(r, half, if on { th.accent } else { th.idle_dim }, if on { 60 } else { 34 });
+                }
+                let fg = if primary { on_accent } else { th.idle_text };
+                let (icon, name) = label(*it, recent);
+                let name = if primary { tr("idle.resume_short") } else { name.split('\t').next().unwrap_or("").to_string() };
+                SelectObject(dc, f_icon as _);
+                text(dc, &icon, &rect(r.left + s(10), r.top, r.left + s(34), r.bottom), fg, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+                SelectObject(dc, f_text as _);
+                text(dc, &name, &rect(r.left + s(38), r.top, r.right - s(10), r.bottom), fg, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+            }
+        }
+    }
+}
+
 /// PotPlayer、Windows 媒體播放器、KMPlayer、GOM、YouTube 風格
 unsafe fn paint_style(dc: HDC, rc: &RECT, dpi: u32, l: &Lay, recent: &[(String, String)], g: Option<&G>) {
     let th = crate::idlecfg::themed();
@@ -768,6 +1023,7 @@ unsafe fn paint_style(dc: HDC, rc: &RECT, dpi: u32, l: &Lay, recent: &[(String, 
             SelectObject(dc, f_small as _);
             text(dc, &crate::idlecfg::hint(&tr("idle.drop_hint")), &l.hint, mix(th.idle_dim, th.idle_bg, 0.3), DT_CENTER | DT_SINGLELINE | DT_VCENTER);
         }
+        theme::IDLE_ACG => paint_acg(dc, dpi, l, recent, g, &th),
         theme::IDLE_POT => {
             let hov_logo = hover == Some(Item::Logo);
             let circle = if hov_logo { mix(th.idle_text, th.accent, 0.35) } else { th.idle_text };

@@ -179,6 +179,9 @@ pub const ID_PALETTE: u32 = 8680;
 const SCENE_BASE: u32 = 8690;
 const ID_SCENE_AUTO: u32 = 8699;
 const ID_SCENE_MEMC: u32 = 8706;
+const ID_SIDE_BAR: u32 = 8707;
+const ID_MUSIC_PAGE: u32 = 8708;
+const ID_MANUAL: u32 = 8709;
 const ID_HW_INFO: u32 = 8697;
 const ID_HW_AUTO: u32 = 8698;
 const ID_HW_FIX: u32 = 8685;
@@ -713,7 +716,10 @@ fn build() -> M {
     aud.add(ID_ADJUST, &format!("{}\tF7", tr("menu.eq")));
     aud.sep();
     let viz = M::new();
-    let vm = crate::feats::viz_mode();
+    let page = crate::music::enabled();
+    viz.item(ID_MUSIC_PAGE, &tr("mu.page"), page, true);
+    viz.sep();
+    let vm = if page { "off".to_string() } else { crate::feats::viz_mode() };
     for (i, (k, _)) in crate::feats::VIZ.iter().enumerate() {
         viz.item(VIZ_BASE + i as u32, &tr(&format!("ft.viz_{k}")), vm == *k, true);
     }
@@ -945,6 +951,14 @@ fn build() -> M {
     let clabel = if custom { format!("{}　#{cur_acc}", tr("menu.accent_custom")) } else { tr("menu.accent_custom") };
     am.item(ID_ACCENT_CUSTOM, &clabel, custom, true);
     tm.sub(&tr("menu.accent"), am);
+    // 磨砂主題：直接在這裡換背景圖
+    if theme::cur().glass {
+        let has = crate::idlecfg::get().background_image.is_some();
+        tm.item(ID_IC_BG, &tr("ic.bg"), has, true);
+        if has {
+            tm.add(ID_IC_BG_CLEAR, &tr("ic.bg_clear"));
+        }
+    }
     // 自訂主題（themes 資料夾）
     let cm = M::new();
     let mut has_custom = false;
@@ -966,6 +980,9 @@ fn build() -> M {
 
     let look = M::new();
     look.item(ID_SHOW_BAR, &tr("menu.show_bar"), crate::appcfg::get().show_bar, true);
+    if crate::side::available() {
+        look.item(ID_SIDE_BAR, &tr("menu.side_bar"), crate::side::wanted(), true);
+    }
     look.item(ID_BORDERLESS, &tr("menu.borderless"), app::is_borderless(), true);
     look.item(ID_BAR_FLOAT, &tr("menu.bar_float"), crate::appcfg::get().bar_float, true);
     let fm = M::new();
@@ -994,6 +1011,9 @@ fn build() -> M {
     root.add(ID_SETTINGS, &format!("{}\tF5", tr("menu.settings")));
     root.add(ID_UPDATE, &tr("menu.update"));
     let hm = M::new();
+    if crate::help::manual().is_some() {
+        hm.add(ID_MANUAL, &tr("help.manual"));
+    }
     hm.add(ID_HELP, &format!("{}\tShift+F1", tr("help.menu")));
     hm.add(ID_WELCOME, &tr("wel.menu"));
     hm.sep();
@@ -1351,9 +1371,12 @@ pub fn run(cmd: u32) {
     let m = mpv();
     match cmd {
         ID_PALETTE => crate::palette::open(),
+        ID_MANUAL => crate::help::open_manual(),
         ID_HELP => crate::help::open(None),
         ID_WELCOME => crate::welcome::open(),
         ID_SCENE_AUTO => crate::scene::toggle_auto(),
+        ID_MUSIC_PAGE => crate::music::set_enabled(!crate::music::enabled()),
+        ID_SIDE_BAR => crate::side::toggle_wanted(),
         ID_SCENE_MEMC => crate::scene::toggle_memc_opt(),
         ID_HW_INFO => crate::hw::show_info(),
         ID_HW_AUTO => crate::hw::toggle_auto(),

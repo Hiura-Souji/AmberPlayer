@@ -47,6 +47,12 @@ pub struct Colors {
     pub idle: u8,
     /// 播放中控制列版型：BAR_* 常數（compact 為 IINA／蘋果單列，優先）
     pub bar: u8,
+    /// 磨砂玻璃：背景圖（或光暈）＋模糊的半透明面板
+    pub glass: bool,
+    /// 磨砂面板的底色濃度（%），越大越不透明
+    pub glass_a: u8,
+    /// 沒有背景圖時的三個光暈色
+    pub glow: [COLORREF; 3],
 }
 
 pub const BAR_CLASSIC: u8 = 0;
@@ -61,7 +67,9 @@ pub const BAR_POT: u8 = 6;
 pub const BAR_IINA: u8 = 7;
 /// 琥珀（預設）：借鏡 IINA 的置中排列，按鈕齊全、左右填滿（不浮動）
 pub const BAR_AMBER: u8 = 8;
-pub const BAR_KEYS: &[&str] = &["classic", "wmp", "youtube", "gom", "bilibili", "modern", "potplayer", "iina", "amber"];
+/// ACG 磨砂：浮動圓角面板，上緣細進度條，左邊標題、中間播放鍵、右邊其他按鈕
+pub const BAR_ACG: u8 = 9;
+pub const BAR_KEYS: &[&str] = &["classic", "wmp", "youtube", "gom", "bilibili", "modern", "potplayer", "iina", "amber", "acg"];
 
 pub const IDLE_LOGO: u8 = 0;
 pub const IDLE_IINA: u8 = 1;
@@ -73,7 +81,9 @@ pub const IDLE_YT: u8 = 6;
 pub const IDLE_BILI: u8 = 7;
 /// Modern X：左側直排工具列＋中央播放三角形
 pub const IDLE_MODERNX: u8 = 8;
-pub const IDLE_KEYS: &[&str] = &["logo", "iina", "pot", "wmp", "kmp", "gom", "youtube", "bilibili", "modernx"];
+/// ACG 磨砂：左側工具列＋磨砂卡片的最近播放，右邊留給背景圖
+pub const IDLE_ACG: u8 = 9;
+pub const IDLE_KEYS: &[&str] = &["logo", "iina", "pot", "wmp", "kmp", "gom", "youtube", "bilibili", "modernx", "acg"];
 /// B 站品牌粉紅（標誌、搜尋鈕）
 pub const BILI_PINK: COLORREF = 0x9972FB;
 
@@ -84,6 +94,8 @@ pub struct Theme {
     pub name: String,
     pub c: Colors,
     pub file: Option<PathBuf>,
+    /// 主題自帶的背景圖（空白＝沒有）
+    pub bg: String,
 }
 
 pub fn hex(s: &str) -> Option<COLORREF> {
@@ -181,11 +193,14 @@ fn make(v: [&str; 17], dark: bool, l: Look) -> Colors {
         welcome: l.idle != IDLE_LOGO,
         idle: l.idle,
         bar: l.bar,
+        glass: false,
+        glass_a: 60,
+        glow: [h(3), h(13), h(14)],
     }
 }
 
 fn builtins() -> Vec<Theme> {
-    let t = |id: &str, v: [&str; 17], dark: bool, l: Look| Theme { id: id.into(), name: tr(&format!("theme.{id}")), c: make(v, dark, l), file: None };
+    let t = |id: &str, v: [&str; 17], dark: bool, l: Look| Theme { id: id.into(), name: tr(&format!("theme.{id}")), c: make(v, dark, l), file: None, bg: String::new() };
     //  順序：bar_bg bar_text bar_icon accent track hover press panel_bg panel_text panel_dim panel_sel panel_hover
     //        idle_text idle_bg idle_card idle_dim outer
     const IINA: Look = Look { compact: false, float: true, radius: 10, track_h: 3, knob: 1, font: 1, idle: IDLE_IINA, bar: BAR_IINA };
@@ -205,6 +220,14 @@ fn builtins() -> Vec<Theme> {
     const PURPLE: Look = Look { compact: true, float: true, radius: 8, track_h: 4, knob: 0, font: 0, idle: IDLE_IINA, bar: BAR_CLASSIC };
     const PINK: Look = Look { compact: true, float: true, radius: 18, track_h: 6, knob: 1, font: 0, idle: IDLE_IINA, bar: BAR_CLASSIC };
     const GREEN: Look = Look { radius: 2, track_h: 3, knob: 1, idle: IDLE_IINA, ..CLASSIC };
+    const ACG: Look = Look { compact: false, float: true, radius: 16, track_h: 4, knob: 0, font: 0, idle: IDLE_ACG, bar: BAR_ACG };
+    // 磨砂主題：a＝底色濃度（%），glow＝沒有背景圖時的光暈顏色
+    let frost = |mut t: Theme, a: u8, glow: [&str; 3]| {
+        t.c.glass = true;
+        t.c.glass_a = a;
+        t.c.glow = glow.map(|x| hex(x).unwrap_or(0));
+        t
+    };
     vec![
         // 預設：強調色配合程式圖示的琥珀色
         t("amber", ["26262A", "CDCDD2", "E4E4E8", "F5A623", "48484E", "34343A", "46464E", "202024", "D8D8DC", "8A8A92", "4A3920", "2A2A30", "E4E4E8", "141416", "202024", "8A8A92", "141416"], true, AMBER),
@@ -235,6 +258,8 @@ fn builtins() -> Vec<Theme> {
         t("pink_light", ["FDEFF4", "5A2E40", "5A2E40", "E8679A", "F2C9D8", "FAE0EA", "F5D0DE", "FFF8FB", "4A2434", "A07888", "FADBE7", "FCEEF3", "4A2434", "FFF5F8", "FFFFFF", "A07888", "F8E1EA"], false, PINK),
         t("green", ["17201B", "CCDDD2", "DCEADF", "4CC38A", "36463C", "26322B", "304036", "1A231E", "D4E4DA", "84968A", "234A36", "232E27", "DCEADF", "101612", "1A231E", "84968A", "17201B"], true, GREEN),
         t("green_light", ["EEF5F0", "24382C", "24382C", "2E9E6A", "C6DBCD", "DFECE3", "D2E3D7", "F7FBF8", "1E3026", "728A7A", "D4EEDF", "EAF3ED", "1E3026", "F4F9F5", "FFFFFF", "728A7A", "EEF5F0"], false, GREEN),
+        frost(t("acg", ["1F1E38", "D9D5EC", "F0EDFC", "FF8FBA", "4B4870", "35335A", "454270", "1C1B32", "E6E2F6", "9A95BC", "533358", "2B2A4A", "F0EDFC", "15142A", "1F1E38", "A9A4CA", "15142A"], true, ACG), 58, ["3B3590", "8C3E7C", "1E6A92"]),
+        frost(t("acg_light", ["FFFFFF", "4A4463", "4A4463", "EE5F95", "D6D0E4", "F1EAF6", "E6DCF0", "FCF9FE", "3B3553", "857E9E", "FBDDE9", "F3EDF8", "3B3553", "EDF4FF", "FFFFFF", "716A8C", "EDF4FF"], false, ACG), 62, ["9AD4FF", "FFB3D3", "CDBBFF"]),
     ]
 }
 
@@ -258,6 +283,7 @@ fn parse_file(p: &PathBuf) -> Option<Theme> {
     let mut c = builtins()[0].c;
     let stem = p.file_stem()?.to_string_lossy().into_owned();
     let mut name = stem.clone();
+    let mut bg = String::new();
     for line in text.lines() {
         let t = line.trim().trim_start_matches('\u{feff}');
         if t.starts_with(';') || t.starts_with('#') {
@@ -283,6 +309,19 @@ fn parse_file(p: &PathBuf) -> Option<Theme> {
             "track_h" => c.track_h = v.parse().unwrap_or(c.track_h).clamp(1, 16),
             "knob" => c.knob = (v == "always" || v == "1") as u8,
             "font" => c.font = FONT_KEYS.iter().position(|k| *k == v).unwrap_or(0) as u8,
+            "glass" => c.glass = v == "yes",
+            "glass_alpha" => c.glass_a = v.parse().unwrap_or(c.glass_a).clamp(0, 100),
+            "glow1" | "glow2" | "glow3" => {
+                if let Some(x) = hex(v) {
+                    c.glow[(k.as_bytes()[4] - b'1') as usize] = x;
+                }
+            }
+            "bg_image" => {
+                // 相對路徑先找主題檔旁邊，再找 portable_config
+                let v = v.trim_matches('"');
+                let near = p.parent().map(|d| d.join(v)).filter(|x| !v.is_empty() && x.is_file());
+                bg = near.map(|x| x.to_string_lossy().into_owned()).unwrap_or_else(|| crate::idlecfg::resolve(v));
+            }
             "base" => {
                 // 以某個內建主題為底，再覆蓋顏色
                 if let Some(b) = builtins().into_iter().find(|t| t.id == v) {
@@ -296,7 +335,7 @@ fn parse_file(p: &PathBuf) -> Option<Theme> {
             }
         }
     }
-    Some(Theme { id: format!("file:{stem}"), name, c, file: Some(p.clone()) })
+    Some(Theme { id: format!("file:{stem}"), name, c, file: Some(p.clone()), bg })
 }
 
 pub fn themes_dir() -> PathBuf {
@@ -316,9 +355,11 @@ pub fn ensure_sample() {
         "; 琥珀影音自訂佈景主題\r\n; 複製這個檔案改名後修改顏色（#RRGGBB），右鍵選單「佈景主題 → 自訂主題」就會出現。\r\n\
          ; bar_*＝控制列　panel_*＝播放清單　accent＝強調色（進度條、目前播放項目）　idle_*＝待機畫面　outer＝浮動控制列外圍\r\n\
          ; base＝以內建主題為底（dark、light、pot、pot_light、modernx、modernx_light、iina、iina_light、apple、apple_dark、wmp、wmp_light、kmp、kmp_light、
-;       gom、gom_light、youtube、youtube_light、purple、pink、green 等，加 _light 為淺色），只寫要改的項目即可\r\n\
+;       gom、gom_light、youtube、youtube_light、purple、pink、green、acg 等，加 _light 為淺色），只寫要改的項目即可\r\n\
          ; compact＝單列控制列　float＝浮動圓角控制列　radius＝圓角　track_h＝進度條粗細　knob＝hover／always\r\n\
-         ; font＝jhenghei／segoe／yahei　idle＝待機畫面風格：logo／iina／pot／wmp／kmp／gom／youtube／bilibili／modernx\r\n; bar＝播放中控制列：classic／wmp／youtube／gom／bilibili／modern／potplayer／iina（compact=yes 時為單列）\r\n名稱=範例主題\r\nbase=dark\r\ndark=yes\r\n",
+         ; font＝jhenghei／segoe／yahei　idle＝待機畫面風格：logo／iina／pot／wmp／kmp／gom／youtube／bilibili／modernx／acg\r\n\
+         ; glass=yes＝磨砂玻璃（可搭配 base=acg 或 acg_light）　glass_alpha＝磨砂底色濃度 0～100　glow1～glow3＝沒有背景圖時的光暈顏色\r\n\
+         ; bg_image＝背景圖，可寫檔名（放在這個檔案旁邊）；使用者在「待機畫面」選的背景圖優先\r\n; bar＝播放中控制列：classic／wmp／youtube／gom／bilibili／modern／potplayer／iina／amber／acg（compact=yes 時為單列）\r\n名稱=範例主題\r\nbase=dark\r\ndark=yes\r\n",
     );
     let mut cc = c;
     for (i, k) in KEYS.iter().enumerate() {
@@ -352,6 +393,12 @@ pub fn all() -> Vec<Theme> {
 }
 
 static CUR: RwLock<Option<(String, Colors)>> = RwLock::new(None);
+static CUR_BG: RwLock<String> = RwLock::new(String::new());
+
+/// 目前主題自帶的背景圖（空白＝沒有）
+pub fn bg_image() -> String {
+    CUR_BG.read().map(|g| g.clone()).unwrap_or_default()
+}
 
 pub fn cur() -> Colors {
     CUR.read().ok().and_then(|g| g.as_ref().map(|(_, c)| *c)).unwrap_or_else(|| builtins()[0].c)
@@ -370,6 +417,9 @@ pub fn set(id: &str) {
         c.accent = a;
         // 清單的選取底色跟著主題色（和底色混合）
         c.panel_sel = blend(a, c.panel_bg, if c.dark { 0.30 } else { 0.22 });
+    }
+    if let Ok(mut g) = CUR_BG.write() {
+        *g = t.bg.clone();
     }
     if let Ok(mut g) = CUR.write() {
         *g = Some((t.id.clone(), c));
@@ -407,4 +457,4 @@ pub fn variant(family: &str, dark: bool) -> Option<String> {
 }
 
 /// 內建主題的系列（依選單順序）
-pub const FAMILIES: &[&str] = &["amber", "dark", "pot", "modernx", "iina", "apple", "wmp", "kmp", "gom", "youtube", "bilibili", "purple", "pink", "green"];
+pub const FAMILIES: &[&str] = &["amber", "dark", "pot", "modernx", "iina", "apple", "wmp", "kmp", "gom", "youtube", "bilibili", "purple", "pink", "green", "acg"];

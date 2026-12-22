@@ -77,7 +77,7 @@ jobs:
           V=${{ steps.ver.outputs.tag }}
           PKG=AmberPlayer-$V-win64
           mkdir -p "$PKG"
-          cp target/$TARGET/release/AmberPlayer.exe dl/libmpv-2.dll dl/WebView2Loader.dll LICENSE README.md "$PKG/"
+          cp target/$TARGET/release/AmberPlayer.exe dl/libmpv-2.dll dl/WebView2Loader.dll AmberPlayer.chm LICENSE README.md "$PKG/"
           cp -r icons "$PKG/"
           # 預設設定（mpv.conf、字型、著色器），解壓就能直接用
           cp -r dist/portable_config "$PKG/portable_config"

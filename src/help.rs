@@ -3,6 +3,18 @@
 
 const HTML: &str = include_str!("../res/help.html");
 
+/// 操作手冊（AmberPlayer.chm，和主程式放在一起；沒有這個檔就不顯示選單項目）
+pub fn manual() -> Option<std::path::PathBuf> {
+    let p = crate::util::exe_dir().join("AmberPlayer.chm");
+    p.is_file().then_some(p)
+}
+
+pub fn open_manual() {
+    if let Some(p) = manual() {
+        crate::util::shell_open(&p.to_string_lossy(), None);
+    }
+}
+
 /// 開啟使用說明；query 有值時直接搜尋
 pub fn open(query: Option<&str>) {
     let mut page = HTML.to_string();

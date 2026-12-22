@@ -151,6 +151,97 @@ impl G {
         }
     }
 
+    /// 同 image_cover，但用較快的縮放（磨砂背景在拉動視窗大小時要一直重算）
+    pub fn image_cover_fast(&self, path: &str, r: &RECT) -> bool {
+        let Some((img, iw, ih)) = image(path) else { return false };
+        let (bw, bh) = ((r.right - r.left) as f64, (r.bottom - r.top) as f64);
+        let k = (bw / iw as f64).max(bh / ih as f64);
+        let (w, h) = ((iw as f64 * k).ceil() as i32, (ih as f64 * k).ceil() as i32);
+        let x = r.left + ((bw as i32) - w) / 2;
+        let y = r.top + ((bh as i32) - h) / 2;
+        unsafe {
+            GdipSetInterpolationMode(self.0, if k < 0.6 { InterpolationModeHighQualityBilinear } else { InterpolationModeBilinear });
+            GdipDrawImageRectI(self.0, img, x, y, w, h) == 0
+        }
+    }
+
+    /// 用點陣圖（32 位元、由上到下）填滿圓角矩形；ox、oy＝目前視窗在圖上的位置
+    #[allow(clippy::too_many_arguments)]
+    pub fn round_texture(&self, r: &RECT, radius: i32, bits: *mut u32, w: i32, h: i32, ox: i32, oy: i32) -> bool {
+        // PixelFormat32bppRGB
+        const FMT_32RGB: i32 = 0x0002_2009;
+        // 只取需要的那一塊
+        let (l, t) = ((r.left + ox).max(0), (r.top + oy).max(0));
+        let (rr, b) = ((r.right + ox).min(w), (r.bottom + oy).min(h));
+        if rr <= l || b <= t || bits.is_null() {
+            return false;
+        }
+        unsafe {
+            let mut bmp = null_mut();
+            let scan = bits.add((t * w + l) as usize) as *mut u8;
+            if GdipCreateBitmapFromScan0(rr - l, b - t, w * 4, FMT_32RGB, scan, &mut bmp) != 0 || bmp.is_null() {
+                return false;
+            }
+            let mut br = null_mut();
+            let ok = GdipCreateTexture(bmp as *mut GpImage, WrapModeTileFlipXY, &mut br) == 0 && !br.is_null();
+            if ok {
+                GdipTranslateTextureTransform(br, (l - ox) as f32, (t - oy) as f32, MatrixOrderPrepend);
+                let p = Self::path(r, radius);
+                GdipFillPath(self.0, br as *mut GpBrush, p);
+                GdipDeletePath(p);
+                GdipDeleteBrush(br as *mut GpBrush);
+            }
+            GdipDisposeImage(bmp as *mut GpImage);
+            ok
+        }
+    }
+
+    pub fn ring(&self, cx: i32, cy: i32, r: i32, color: u32, width: f32) {
+        unsafe {
+            let mut pen = null_mut();
+            GdipCreatePen1(color, width, UnitPixel, &mut pen);
+            GdipDrawEllipseI(self.0, pen, cx - r, cy - r, r * 2, r * 2);
+            GdipDeletePen(pen);
+        }
+    }
+
+    pub fn polygon_f(&self, pts: &[(f32, f32)], color: u32) {
+        let p: Vec<PointF> = pts.iter().map(|(x, y)| PointF { X: *x, Y: *y }).collect();
+        unsafe {
+            let mut b = null_mut();
+            GdipCreateSolidFill(color, &mut b);
+            GdipFillPolygon(self.0, b as *mut GpBrush, p.as_ptr(), p.len() as i32, FillModeAlternate);
+            GdipDeleteBrush(b as *mut GpBrush);
+        }
+    }
+
+    /// 平滑的封閉曲線（填滿）
+    pub fn curve_f(&self, pts: &[(f32, f32)], color: u32) {
+        let p: Vec<PointF> = pts.iter().map(|(x, y)| PointF { X: *x, Y: *y }).collect();
+        unsafe {
+            let mut b = null_mut();
+            GdipCreateSolidFill(color, &mut b);
+            GdipFillClosedCurve(self.0, b as *mut GpBrush, p.as_ptr(), p.len() as i32);
+            GdipDeleteBrush(b as *mut GpBrush);
+        }
+    }
+
+    /// 左上到右下的漸層圓角矩形
+    pub fn round_gradient(&self, r: &RECT, radius: i32, a: u32, b: u32) {
+        unsafe {
+            let p1 = Point { X: r.left - 1, Y: r.top - 1 };
+            let p2 = Point { X: r.right + 1, Y: r.bottom + 1 };
+            let mut br = null_mut();
+            if GdipCreateLineBrushI(&p1, &p2, a, b, WrapModeTileFlipXY, &mut br) != 0 {
+                return;
+            }
+            let p = Self::path(r, radius);
+            GdipFillPath(self.0, br as *mut GpBrush, p);
+            GdipDeletePath(p);
+            GdipDeleteBrush(br as *mut GpBrush);
+        }
+    }
+
     /// 半透明矩形（背景圖變暗用）
     pub fn fill_rect(&self, r: &RECT, color: u32) {
         unsafe {
