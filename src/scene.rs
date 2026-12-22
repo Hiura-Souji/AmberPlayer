@@ -171,6 +171,68 @@ fn smooth() {
     set_prop("tscale", "oversample");
 }
 
+/// 這次執行中因為跟不上而被自動關掉補幀的影片像素數（0＝沒有）：同樣或更大的影片不再重試，免得每一集都先卡一次
+static MEMC_TOO_BIG: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
+/// 「動畫、電影模式同時補幀」選項
+pub fn memc_opt() -> bool {
+    appcfg::ext_on("scene_memc", false)
+}
+
+/// 切換「動畫、電影模式同時補幀」；正在用這兩個模式時立即生效
+pub fn toggle_memc_opt() {
+    let on = !memc_opt();
+    if on && !crate::vsynth::installed() {
+        mpv().cmd(&["show-text", &tr("vs.not_installed"), "4000"]);
+        crate::update::open();
+        return;
+    }
+    appcfg::set_ext("scene_memc", if on { "yes" } else { "no" });
+    MEMC_TOO_BIG.store(0, std::sync::atomic::Ordering::Relaxed);
+    let s = current();
+    if matches!(s, Scene::Anime | Scene::Movie) && !mpv().get_bool("idle-active") {
+        let done = apply_inner(s);
+        show(s, &done, false);
+    } else {
+        mpv().cmd(&["show-text", &tr(if on { "sc.memc_on" } else { "sc.memc_off" }), "4000"]);
+    }
+}
+
+/// 情境模式開補幀；回傳用了哪一種，條件不符（沒安裝、效能不足、影片不需要）回傳 None。
+/// 高階顯示卡、裝了 RIFE：AI 補幀；否則 MVTools（吃 CPU：要中階以上、8 執行緒以上）。用電池時都不開。
+fn start_memc(has_video: bool) -> Option<String> {
+    use crate::{hw, vsynth};
+    if !has_video || !vsynth::installed() || hw::on_battery() || crate::rtx::vsr_on() {
+        return None;
+    }
+    let m = mpv();
+    // 使用者自己開的補幀：照用，切換模式時也不替他關掉
+    if vsynth::any_active() {
+        return Some(tr(if vsynth::rife_active() { "sc.d_rife" } else { "sc.d_memc" }));
+    }
+    let fps = m.get_f64("container-fps").unwrap_or(0.0);
+    let disp = m.get_f64("display-fps").filter(|f| *f > 1.0).unwrap_or(60.0);
+    let pixels = m.get_i64("width").unwrap_or(0) * m.get_i64("height").unwrap_or(0);
+    let too_big = MEMC_TOO_BIG.load(std::sync::atomic::Ordering::Relaxed);
+    if too_big > 0 && pixels >= too_big {
+        return None;
+    }
+    // 與 rs_rife.vpy、rs_memc.vpy 裡「不處理」的條件一致
+    let rife = vsynth::rife_installed() && hw::tier() == hw::Tier::High && pixels <= 1920 * 1088 && disp.min(fps * 2.0) >= fps * 1.5;
+    let mv = hw::tier() >= hw::Tier::Mid && hw::get().cpu_threads >= 8 && pixels <= 2560 * 1440 && fps < disp.min(60.0) * 0.9;
+    if rife {
+        vsynth::set_rife(true);
+    } else if mv {
+        vsynth::set_memc(true);
+    } else {
+        return None;
+    }
+    if let Ok(mut st) = ST.lock() {
+        st.memc = true;
+    }
+    Some(tr(if rife { "sc.d_rife" } else { "sc.d_memc" }))
+}
+
 /// 套用模式；回傳實際做了哪些事（顯示在畫面上）
 fn apply_inner(s: Scene) -> Vec<String> {
     restore();
@@ -202,6 +264,9 @@ fn apply_inner(s: Scene) -> Vec<String> {
             }
             smooth();
             done.push(tr("sc.d_smooth"));
+            if memc_opt() {
+                done.extend(start_memc(has_video));
+            }
         }
         Scene::Movie => {
             if upscaling() {
@@ -214,6 +279,9 @@ fn apply_inner(s: Scene) -> Vec<String> {
             }
             smooth();
             done.push(tr("sc.d_smooth"));
+            if memc_opt() {
+                done.extend(start_memc(has_video));
+            }
             // 多聲道（5.1／7.1）電影的對白常常太小聲
             if m.get_i64("audio-params/channel-count").unwrap_or(2) > 2 {
                 crate::audiofx::set_scene(Some(true), None);
@@ -221,22 +289,8 @@ fn apply_inner(s: Scene) -> Vec<String> {
             }
         }
         Scene::Sports => {
-            // 補幀很吃 CPU：要中階以上、8 執行緒以上、沒在用電池
-            let memc_ok = crate::hw::tier() >= crate::hw::Tier::Mid && crate::hw::get().cpu_threads >= 8 && !crate::hw::on_battery();
-            // 高階顯示卡、裝了 RIFE：用 AI 補幀（品質好很多）；否則用 MVTools（CPU）
-            let rife_ok = crate::vsynth::rife_installed() && crate::hw::tier() == crate::hw::Tier::High && !crate::hw::on_battery() && !crate::rtx::vsr_on();
-            if rife_ok && has_video {
-                crate::vsynth::set_rife(true);
-                if let Ok(mut st) = ST.lock() {
-                    st.memc = true;
-                }
-                done.push(tr("sc.d_rife"));
-            } else if crate::vsynth::installed() && has_video && memc_ok && !crate::rtx::vsr_on() {
-                crate::vsynth::set_memc(true);
-                if let Ok(mut st) = ST.lock() {
-                    st.memc = true;
-                }
-                done.push(tr("sc.d_memc"));
+            if let Some(what) = start_memc(has_video) {
+                done.push(what);
             } else {
                 smooth();
                 done.push(tr("sc.d_smooth"));
@@ -306,6 +360,7 @@ fn show(s: Scene, done: &[String], auto: bool) {
 /// 選單選擇模式（手動）
 pub fn choose(s: Scene) {
     appcfg::set_ext("scene", s.key());
+    MEMC_TOO_BIG.store(0, std::sync::atomic::Ordering::Relaxed); // 手動選模式：給補幀再試一次的機會
     if mpv().get_bool("idle-active") {
         if let Ok(mut st) = ST.lock() {
             st.cur = s;
@@ -393,6 +448,8 @@ fn degrade() -> Option<String> {
     };
     // 1. 補幀最吃效能，先關
     if memc && crate::vsynth::any_active() {
+        let pixels = m.get_i64("width").unwrap_or(0) * m.get_i64("height").unwrap_or(0);
+        MEMC_TOO_BIG.store(pixels, std::sync::atomic::Ordering::Relaxed);
         crate::vsynth::off_all();
         smooth();
         return Some(tr("sc.dg_memc"));

@@ -178,6 +178,7 @@ pub const ID_IC_EDIT: u32 = 8789;
 pub const ID_PALETTE: u32 = 8680;
 const SCENE_BASE: u32 = 8690;
 const ID_SCENE_AUTO: u32 = 8699;
+const ID_SCENE_MEMC: u32 = 8706;
 const ID_HW_INFO: u32 = 8697;
 const ID_HW_AUTO: u32 = 8698;
 const ID_HW_FIX: u32 = 8685;
@@ -895,6 +896,7 @@ fn build() -> M {
         scm.item(SCENE_BASE + i as u32, &format!("{}\t{}", s.label(), tr(&format!("sc.h_{}", s.key()))), cur_sc == *s, true);
     }
     scm.sep();
+    scm.item(ID_SCENE_MEMC, &tr("sc.memc_opt"), crate::scene::memc_opt(), true);
     scm.item(ID_HW_AUTO, &tr("hw.menu_auto"), crate::hw::auto_on(), true);
     let nfix = crate::hw::conflict_count();
     if nfix > 0 {
@@ -1352,6 +1354,7 @@ pub fn run(cmd: u32) {
         ID_HELP => crate::help::open(None),
         ID_WELCOME => crate::welcome::open(),
         ID_SCENE_AUTO => crate::scene::toggle_auto(),
+        ID_SCENE_MEMC => crate::scene::toggle_memc_opt(),
         ID_HW_INFO => crate::hw::show_info(),
         ID_HW_AUTO => crate::hw::toggle_auto(),
         ID_HW_FIX => crate::hw::apply_conflicts(),
