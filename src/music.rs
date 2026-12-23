@@ -488,6 +488,17 @@ pub fn toast(s: &str, ms: u64) {
     redraw();
 }
 
+/// 待機畫面的提示文字
+pub fn toast_idle(s: &str, ms: u64) {
+    if !app::idle_screen() {
+        return;
+    }
+    if let Ok(mut g) = TOAST.lock() {
+        *g = Some((Msg::Text(s.to_string()), Instant::now() + Duration::from_millis(ms)));
+    }
+    redraw();
+}
+
 /// 音量提示；回傳 false＝目前是 mpv 的畫面，用原本的提示
 pub fn show_volume(vol: f64, max: f64, muted: bool) -> bool {
     if !active() && !app::idle_screen() {

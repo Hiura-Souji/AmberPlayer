@@ -114,7 +114,15 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 </tr>
 <tr>
 <td>🎨 <strong>多種外觀</strong></td>
-<td>PotPlayer、Modern X、IINA、Windows 媒體播放器、YouTube、B 站、Apple 等，控制列版型跟著變</td>
+<td>ACG 磨砂、PotPlayer、Modern X、IINA、Windows 媒體播放器、YouTube、B 站、Apple 等，控制列版型跟著變</td>
+</tr>
+<tr>
+<td>🎵 <strong>音樂播放頁</strong></td>
+<td>大封面、同步歌詞（<code>.lrc</code> 或內嵌歌詞，支援雙語），點歌詞就跳到那一句</td>
+</tr>
+<tr>
+<td>✨ <strong>畫質增強與補幀</strong></td>
+<td>ArtCNN、Anime4K 等著色器，RIFE AI 補幀，NVIDIA RTX 影片超解析／RTX HDR</td>
 </tr>
 <tr>
 <td>📝 <strong>字幕工具箱</strong></td>
@@ -123,6 +131,10 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <tr>
 <td>🌐 <strong>網路串流</strong></td>
 <td>YouTube、B 站等網址直接播（yt-dlp）、網路攝影機 RTSP／RTMP／SRT、DLNA、IPTV、區網資料夾、手機遙控</td>
+</tr>
+<tr>
+<td>📖 <strong>圖文操作手冊</strong></td>
+<td>32 頁附截圖，有目錄、索引和搜尋：右鍵 › 說明 › 操作手冊</td>
 </tr>
 <tr>
 <td>📦 <strong>可攜免安裝</strong></td>
@@ -211,7 +223,7 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <tr>
 <td>ACG 磨砂</td>
 <td>浮動圓角面板、進度條在上緣</td>
-<td>磨砂卡片，右邊留給背景圖（可換成自己的圖）</td>
+<td>磨砂卡片，右邊留給背景圖（附兩張，也可換成自己的圖）</td>
 </tr>
 </tbody>
 </table>
@@ -221,7 +233,7 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <li><strong>待機畫面自訂</strong>（右鍵「外觀 → 待機畫面」，或編輯 <code>portable_config\idle.ini</code>，存檔立即生效）：</li>
 <li>LOGO 換成自己的圖片（png／jpg／bmp／gif／ico）、調整大小或不顯示。圖片路徑可用絕對路徑，或相對於 <code>portable_config</code> 的路徑（例如 <code>images\logo.png</code>、<code>~~/images/logo.png</code>），整個資料夾搬到別台電腦也能用。</li>
 <li>標題文字、顏色、字級；版本那行、提示文字可改成自己的文字或不顯示（可用 <code>{app}</code>、<code>{version}</code>、<code>{mpv}</code>）。</li>
-<li>背景色、背景圖片（填滿裁切，可設定變暗程度）；次要文字顏色。</li>
+<li>背景色、背景圖片（填滿裁切，可設定變暗程度）；次要文字顏色。附兩張背景圖，自己的圖放進 <code>portable_config\backgrounds\</code> 也會列在「背景圖片」選單。</li>
 <li><strong>控制列樣式可單獨選擇</strong>，也可勾選要顯示哪些按鈕；視窗模式控制列拉滿整個寬度，全螢幕的浮動面板限制最大寬度。</li>
 <li><strong>自訂主題</strong>：在 <code>portable_config\themes\</code> 放 <code>.ini</code>，可用 <code>base=iina</code> 以內建主題為底只改部分顏色（見「範例主題.ini」）。加上 <code>glass=yes</code> 就有磨砂效果，<code>bg_image=</code> 可自帶背景圖。</li>
 <li><strong>音樂播放頁</strong>：播音樂時顯示大封面、曲名和同步歌詞（同名 <code>.lrc</code> 或內嵌歌詞，點歌詞可跳轉），背景是模糊的封面。ACG 磨砂主題預設開啟，其他主題在「音訊 › 音樂模式」打開。</li>
@@ -362,7 +374,7 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <li>需要時在右鍵選單「檢查更新」下載 yt-dlp（網路影片）、著色器（畫質增強）、VapourSynth（補幀）。
    AI 消人聲、AI 字幕的執行程式與模型，第一次使用該功能時自動下載。</li>
 </ol>
-<p><strong>更新</strong>：使用右鍵選單「檢查更新」，或只把新的 <code>AmberPlayer.exe</code> 換上去。<strong>不要把新版整包解壓覆蓋</strong>，會蓋掉 <code>portable_config\</code> 裡你自己的設定。</p>
+<p><strong>更新</strong>：使用右鍵選單「檢查更新」，或只把新的 <code>AmberPlayer.exe</code> 換上去。<strong>不要把新版整包解壓覆蓋</strong>，會蓋掉 <code>portable_config\</code> 裡你自己的設定。缺少操作手冊、背景圖片或檔案圖示時，新版啟動後會自動下載補上。</p>
 <p><strong>系統需求</strong>：Windows 10／11 64 位元。</p>
 <ul>
 <li><strong>AI 消人聲</strong>需要 <a href="https://aka.ms/vs/17/release/vc_redist.x64.exe">Microsoft Visual C++ 可轉散發套件</a>（大部分電腦已安裝；缺少時程式會提示並開啟下載頁）。</li>
@@ -484,6 +496,7 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <h2 id="_17">資料夾配置</h2>
 <pre><code>AmberPlayer\
 ├─ AmberPlayer.exe
+├─ AmberPlayer.chm        ← 圖文操作手冊
 ├─ libmpv-2.dll           ← mpv 核心（「檢查更新」可更新）
 ├─ yt-dlp\                ← 選用：網路影片（「檢查更新」自動下載）
 ├─ vapoursynth\           ← 選用：補幀（「安裝 VapourSynth」自動建立）
@@ -499,6 +512,7 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
    ├─ profiles.conf       ← 依影片自動套用的條件設定（低碼率去色帶、HDR 等）
    ├─ fonts\              ← 字幕與畫面提示用的字型（霞鶩文楷、jf open 粉圓、Noto），不用安裝
    ├─ shaders\            ← GLSL 著色器
+   ├─ backgrounds\        ← 背景圖片（自己的圖放這裡，會列在選單）
    ├─ themes\             ← 自訂佈景主題
    ├─ playlists\          ← 我的清單
    ├─ scripts\            ← mpv 的 lua／js 腳本（附 stats_plus：按 i 顯示更詳細的統計資訊）

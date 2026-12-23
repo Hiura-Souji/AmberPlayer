@@ -182,6 +182,8 @@ const ID_SCENE_MEMC: u32 = 8706;
 const ID_SIDE_BAR: u32 = 8707;
 const ID_MUSIC_PAGE: u32 = 8708;
 const ID_MANUAL: u32 = 8709;
+/// 背景圖片資料夾裡的圖
+const BG_BASE: u32 = 8900;
 const ID_HW_INFO: u32 = 8697;
 const ID_HW_AUTO: u32 = 8698;
 const ID_HW_FIX: u32 = 8685;
@@ -953,11 +955,7 @@ fn build() -> M {
     tm.sub(&tr("menu.accent"), am);
     // 磨砂主題：直接在這裡換背景圖
     if theme::cur().glass {
-        let has = crate::idlecfg::get().background_image.is_some();
-        tm.item(ID_IC_BG, &tr("ic.bg"), has, true);
-        if has {
-            tm.add(ID_IC_BG_CLEAR, &tr("ic.bg_clear"));
-        }
+        tm.sub(&tr("ic.bg_menu"), bg_menu());
     }
     // 自訂主題（themes 資料夾）
     let cm = M::new();
@@ -1035,8 +1033,7 @@ fn build() -> M {
         ic.item(ID_IC_HIDE_SUB, &tr("ic.hide_sub"), hidden(&icfg.subtitle), true);
         ic.item(ID_IC_HIDE_HINT, &tr("ic.hide_hint"), hidden(&icfg.hint), true);
         ic.sep();
-        ic.item(ID_IC_BG, &tr("ic.bg"), icfg.background_image.is_some(), true);
-        ic.item(ID_IC_BG_CLEAR, &tr("ic.bg_clear"), false, icfg.background_image.is_some());
+        ic.sub(&tr("ic.bg_menu"), bg_menu());
         ic.sep();
         ic.add(ID_IC_EDIT, &tr("ic.edit"));
         ic.add(ID_IC_RESET, &tr("ic.reset"));
@@ -1552,6 +1549,7 @@ pub fn run(cmd: u32) {
         ID_IC_HIDE_TITLE => crate::idlecfg::toggle_hide_title(),
         ID_IC_HIDE_SUB => crate::idlecfg::toggle_hide_sub(),
         ID_IC_HIDE_HINT => crate::idlecfg::toggle_hide_hint(),
+        c if (BG_BASE..BG_BASE + crate::idlecfg::BG_MAX as u32).contains(&c) => crate::idlecfg::use_background((c - BG_BASE) as usize),
         ID_IC_BG => crate::idlecfg::choose_background(),
         ID_IC_BG_CLEAR => crate::idlecfg::clear_background(),
         ID_IC_RESET => crate::idlecfg::reset(),
@@ -1720,3 +1718,21 @@ pub fn run(cmd: u32) {
     }
 }
 
+/// 背景圖片：附的圖、使用者放在 backgrounds 資料夾的圖、自己選檔、移除
+fn bg_menu() -> M {
+    let m = M::new();
+    let cur = crate::idlecfg::get().background_image;
+    let list = crate::idlecfg::bg_list();
+    let mut listed = false;
+    for (i, (name, path)) in list.iter().enumerate() {
+        let on = cur.as_deref().is_some_and(|c| c.replace('/', "\\").eq_ignore_ascii_case(&path.replace('/', "\\")));
+        listed |= on;
+        m.item(BG_BASE + i as u32, &name.replace('&', "&&"), on, true);
+    }
+    if !list.is_empty() {
+        m.sep();
+    }
+    m.item(ID_IC_BG, &tr("ic.bg"), cur.is_some() && !listed, true);
+    m.item(ID_IC_BG_CLEAR, &tr("ic.bg_clear"), false, cur.is_some());
+    m
+}

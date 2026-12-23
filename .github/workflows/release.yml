@@ -1,7 +1,7 @@
 # 自動編譯與發佈
 # - 推送 v 開頭的標籤（例如 git tag v0.1.0 && git push origin v0.1.0）→ 編譯、打包、發佈到 Releases
 # - 也可以在 Actions 頁面手動執行（只編譯打包，不發佈），下載 Artifacts 試用
-# 打包內容：AmberPlayer.exe、libmpv-2.dll（shinchiro 最新版）、WebView2Loader.dll、icons、portable_config（預設設定、字型、著色器）、授權文件
+# 打包內容：AmberPlayer.exe、libmpv-2.dll（shinchiro 最新版）、WebView2Loader.dll、icons、操作手冊、portable_config（預設設定、字型、著色器、背景圖片）、授權文件
 # 除錯資訊另外打包成 AmberPlayer-<版本>-debug.zip，當機回報時用來對照位址
 name: release
 
@@ -84,6 +84,13 @@ jobs:
           cp -r dist/licenses "$PKG/licenses"
           cp THIRD_PARTY_NOTICES.md "$PKG/"
           zip -r -9 "$PKG.zip" "$PKG"
+          # 附屬檔案包（圖示、操作手冊、背景圖片、授權）：程式啟動時發現缺檔會自動下載這個補上
+          F=AmberPlayer-$V-files
+          mkdir -p "$F/portable_config"
+          cp AmberPlayer.chm LICENSE README.md THIRD_PARTY_NOTICES.md "$F/"
+          cp -r icons dist/licenses "$F/"
+          cp -r dist/portable_config/backgrounds "$F/portable_config/"
+          zip -r -9 "$F.zip" "$F"
           ( cd target/$TARGET/release && zip -9 "$GITHUB_WORKSPACE/AmberPlayer-$V-debug.zip" AmberPlayer.debug )
           ls -la *.zip
 

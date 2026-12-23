@@ -10,8 +10,31 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/main.png" width="90%" alt="琥珀影音主畫面">
+  <a href="../../releases/latest"><b>下載最新版</b></a>　·　<a href="CHANGELOG.md">更新記錄</a>　·　<a href="../../issues">問題回報</a>
 </p>
+
+<p align="center">
+  <img src="docs/manual/img/home_acg_dark.png" width="90%" alt="ACG 磨砂主題">
+</p>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/manual/img/home_amber.png" alt="預設的琥珀主題"></td>
+    <td width="50%"><img src="docs/manual/img/music_dark.png" alt="音樂播放頁與同步歌詞"></td>
+  </tr>
+  <tr>
+    <td align="center">預設的「琥珀 I」主題</td>
+    <td align="center">音樂播放頁與同步歌詞</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/manual/img/home_acg_light.png" alt="ACG 磨砂主題淺色版"></td>
+    <td width="50%"><img src="docs/manual/img/theme_potplayer.png" alt="PotPlayer 主題"></td>
+  </tr>
+  <tr>
+    <td align="center">ACG 磨砂淺色版</td>
+    <td align="center">PotPlayer 主題</td>
+  </tr>
+</table>
 
 ---
 
@@ -36,9 +59,12 @@ mpv 的畫質和格式支援是頂級的，但它幾乎沒有介面，所有設�
 | 🎤 **AI 消人聲（卡拉 OK）** | UVR MDX-Net 模型，支援顯示卡加速，處理完自動切換伴奏音軌 |
 | 💬 **AI 字幕** | 沒有字幕的影片在本機用 SenseVoice／Whisper 產生字幕，可同時翻譯成第二字幕 |
 | 🔴 **彈幕** | 動畫瘋、B 站、niconico、YouTube 聊天室重播，本機彈幕檔自動載入 |
-| 🎨 **多種外觀** | PotPlayer、Modern X、IINA、Windows 媒體播放器、YouTube、B 站、Apple 等，控制列版型跟著變 |
+| 🎨 **多種外觀** | ACG 磨砂、PotPlayer、Modern X、IINA、Windows 媒體播放器、YouTube、B 站、Apple 等，控制列版型跟著變 |
+| 🎵 **音樂播放頁** | 大封面、同步歌詞（`.lrc` 或內嵌歌詞，支援雙語），點歌詞就跳到那一句 |
+| ✨ **畫質增強與補幀** | ArtCNN、Anime4K 等著色器，RIFE AI 補幀，NVIDIA RTX 影片超解析／RTX HDR |
 | 📝 **字幕工具箱** | 字型自動載入、字型檢查、依聲音自動對時、時間調整、雙語字幕、線上搜尋、機器翻譯 |
 | 🌐 **網路串流** | YouTube、B 站等網址直接播（yt-dlp）、網路攝影機 RTSP／RTMP／SRT、DLNA、IPTV、區網資料夾、手機遙控 |
+| 📖 **圖文操作手冊** | 32 頁附截圖，有目錄、索引和搜尋：右鍵 › 說明 › 操作手冊 |
 | 📦 **可攜免安裝** | 所有設定放在程式旁的資料夾，複製到隨身碟就能帶著走 |
 
 ---
@@ -84,14 +110,14 @@ mpv 的畫質和格式支援是頂級的，但它幾乎沒有介面，所有設�
 | Apple | 浮動圓角控制列，主視窗與對話框換成 macOS 風格外框 | 歡迎畫面 |
 | Windows 媒體播放器、KMPlayer、GOM、YouTube、B 站 | 各自的經典版型 | 各自的風格 |
 | 午夜紫、櫻花粉、森林綠 | 配色主題 | 歡迎畫面 |
-| ACG 磨砂 | 浮動圓角面板、進度條在上緣 | 磨砂卡片，右邊留給背景圖（可換成自己的圖） |
+| ACG 磨砂 | 浮動圓角面板、進度條在上緣 | 磨砂卡片，右邊留給背景圖（附兩張，也可換成自己的圖） |
 
 - 右鍵選單比照 PotPlayer 精簡：開啟／播放／影像／音訊／字幕／播放清單／情境模式、視窗、佈景主題、外觀、偏好設定、檢查更新、說明。語言、檔案關聯、快捷鍵、設定檔、待機畫面、滑鼠滾輪、透明度、介面字型等都移到「偏好設定（F5）」的分頁；用 F1 指令面板搜尋仍然找得到。
 - 右鍵選單「佈景主題」：最上面切換深色／淺色，下面每個主題只列一次；「主題色」可以換強調色（8 種預設色，或用色彩對話框自訂任何顏色），套用到所有主題。「外觀」放控制列、字型、透明度等選項。
 - **待機畫面自訂**（右鍵「外觀 → 待機畫面」，或編輯 `portable_config\idle.ini`，存檔立即生效）：
   - LOGO 換成自己的圖片（png／jpg／bmp／gif／ico）、調整大小或不顯示。圖片路徑可用絕對路徑，或相對於 `portable_config` 的路徑（例如 `images\logo.png`、`~~/images/logo.png`），整個資料夾搬到別台電腦也能用。
   - 標題文字、顏色、字級；版本那行、提示文字可改成自己的文字或不顯示（可用 `{app}`、`{version}`、`{mpv}`）。
-  - 背景色、背景圖片（填滿裁切，可設定變暗程度）；次要文字顏色。
+  - 背景色、背景圖片（填滿裁切，可設定變暗程度）；次要文字顏色。附兩張背景圖，自己的圖放進 `portable_config\backgrounds\` 也會列在「背景圖片」選單。
 - **控制列樣式可單獨選擇**，也可勾選要顯示哪些按鈕；視窗模式控制列拉滿整個寬度，全螢幕的浮動面板限制最大寬度。
 - **自訂主題**：在 `portable_config\themes\` 放 `.ini`，可用 `base=iina` 以內建主題為底只改部分顏色（見「範例主題.ini」）。加上 `glass=yes` 就有磨砂效果，`bg_image=` 可自帶背景圖。
 - **音樂播放頁**：播音樂時顯示大封面、曲名和同步歌詞（同名 `.lrc` 或內嵌歌詞，點歌詞可跳轉），背景是模糊的封面。ACG 磨砂主題預設開啟，其他主題在「音訊 › 音樂模式」打開。
@@ -207,7 +233,7 @@ mpv 的畫質和格式支援是頂級的，但它幾乎沒有介面，所有設�
 3. 需要時在右鍵選單「檢查更新」下載 yt-dlp（網路影片）、著色器（畫質增強）、VapourSynth（補幀）。
    AI 消人聲、AI 字幕的執行程式與模型，第一次使用該功能時自動下載。
 
-**更新**：使用右鍵選單「檢查更新」，或只把新的 `AmberPlayer.exe` 換上去。**不要把新版整包解壓覆蓋**，會蓋掉 `portable_config\` 裡你自己的設定。
+**更新**：使用右鍵選單「檢查更新」，或只把新的 `AmberPlayer.exe` 換上去。**不要把新版整包解壓覆蓋**，會蓋掉 `portable_config\` 裡你自己的設定。缺少操作手冊、背景圖片或檔案圖示時，新版啟動後會自動下載補上。
 
 **系統需求**：Windows 10／11 64 位元。
 
@@ -260,6 +286,7 @@ mpv 的畫質和格式支援是頂級的，但它幾乎沒有介面，所有設�
 ```
 AmberPlayer\
 ├─ AmberPlayer.exe
+├─ AmberPlayer.chm        ← 圖文操作手冊
 ├─ libmpv-2.dll           ← mpv 核心（「檢查更新」可更新）
 ├─ yt-dlp\                ← 選用：網路影片（「檢查更新」自動下載）
 ├─ vapoursynth\           ← 選用：補幀（「安裝 VapourSynth」自動建立）
@@ -275,6 +302,7 @@ AmberPlayer\
    ├─ profiles.conf       ← 依影片自動套用的條件設定（低碼率去色帶、HDR 等）
    ├─ fonts\              ← 字幕與畫面提示用的字型（霞鶩文楷、jf open 粉圓、Noto），不用安裝
    ├─ shaders\            ← GLSL 著色器
+   ├─ backgrounds\        ← 背景圖片（自己的圖放這裡，會列在選單）
    ├─ themes\             ← 自訂佈景主題
    ├─ playlists\          ← 我的清單
    ├─ scripts\            ← mpv 的 lua／js 腳本（附 stats_plus：按 i 顯示更詳細的統計資訊）

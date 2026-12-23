@@ -280,6 +280,43 @@ pub fn choose_background() {
     }
 }
 
+/// 背景圖片資料夾：附的圖和使用者自己放的都在這裡，會列在「背景圖片」選單
+pub fn bg_dir() -> PathBuf {
+    config_dir().join("backgrounds")
+}
+
+/// 資料夾裡的圖片（顯示名稱, 路徑）；附的圖排前面
+pub fn bg_list() -> Vec<(String, String)> {
+    let mut v: Vec<(usize, String, String)> = std::fs::read_dir(bg_dir())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let p = e.path();
+            let ext = p.extension()?.to_string_lossy().to_ascii_lowercase();
+            if !matches!(ext.as_str(), "jpg" | "jpeg" | "png" | "bmp") {
+                return None;
+            }
+            let file = p.file_name()?.to_string_lossy().into_owned();
+            let own = crate::update::BUNDLED_BG.iter().position(|b| b.eq_ignore_ascii_case(&file));
+            let name = own.map_or_else(|| p.file_stem().unwrap_or_default().to_string_lossy().into_owned(), |i| tr(&format!("ic.bg_{i}")));
+            Some((own.unwrap_or(usize::MAX), name, p.to_string_lossy().into_owned()))
+        })
+        .collect();
+    v.sort();
+    v.truncate(BG_MAX);
+    v.into_iter().map(|(_, n, p)| (n, p)).collect()
+}
+
+pub const BG_MAX: usize = 40;
+
+pub fn use_background(i: usize) {
+    if let Some((_, p)) = bg_list().get(i) {
+        set("background_image", &portable(p));
+        redraw();
+    }
+}
+
 pub fn clear_background() {
     set("background_image", "");
     redraw();

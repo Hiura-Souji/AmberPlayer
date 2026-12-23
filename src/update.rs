@@ -117,6 +117,14 @@ static APP_UPDATED: AtomicBool = AtomicBool::new(false);
 fn update_app() -> Result<String, String> {
     log(trf("upd.app_check", &[app_version()]));
     let Some(rel) = check_app()? else {
+        // 已經是最新版，但附屬檔案有缺：補回來
+        let miss = missing_files();
+        if !miss.is_empty() {
+            log(trf("upd.files_missing", &[&miss.join(" · ")]));
+            let (upd, add) = fetch_files(true)?;
+            log(trf("upd.files_synced", &[&upd.to_string(), &add.to_string()]));
+            crate::idlecfg::redraw();
+        }
         return Ok(trf("upd.app_latest", &[app_version()]));
     };
     let name = rel.zip.rsplit('/').next().unwrap_or("").to_string();
@@ -220,94 +228,87 @@ fn sync_package(pkg: &std::path::Path) -> (usize, usize) {
     (upd, add)
 }
 
-/// 把解壓出來的 icons\<風格>\*.ico（與 info.ini）複製到程式旁的 icons；回傳複製的檔案數。
-/// 只碰發行版本身附的風格資料夾，使用者自己加的風格不受影響。
-fn copy_icons(extracted: &std::path::Path) -> usize {
-    let Some(src) = find_dir(extracted, "icons", 2) else { return 0 };
-    let dst = crate::assoc::icons_root();
-    let mut n = 0;
-    for style in std::fs::read_dir(&src).into_iter().flatten().flatten() {
-        if !style.path().is_dir() {
-            continue;
-        }
-        let d = dst.join(style.file_name());
-        if std::fs::create_dir_all(&d).is_err() {
-            continue;
-        }
-        for f in std::fs::read_dir(style.path()).into_iter().flatten().flatten() {
-            let name = f.file_name().to_string_lossy().to_ascii_lowercase();
-            if !(name.ends_with(".ico") || name == "info.ini") {
-                continue;
-            }
-            let target = d.join(f.file_name());
-            let same = std::fs::read(&target).ok().zip(std::fs::read(f.path()).ok()).is_some_and(|(a, b)| a == b);
-            if !same && std::fs::copy(f.path(), &target).is_ok() {
-                n += 1;
-            }
-        }
-    }
-    n
-}
+/// 隨程式附的背景圖（檔名用英數字：Windows 內建的 tar 解壓中文檔名不可靠）
+pub const BUNDLED_BG: &[&str] = &["seaside-cat-night.jpg", "seaside-cat-day.jpg"];
 
-fn find_dir(dir: &std::path::Path, name: &str, depth: u32) -> Option<PathBuf> {
-    let mut subs = Vec::new();
-    for e in std::fs::read_dir(dir).ok()?.flatten() {
-        let p = e.path();
-        if p.is_dir() {
-            if p.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(name)) {
-                return Some(p);
-            }
-            subs.push(p);
-        }
+/// 發行包附的檔案缺了哪些（回傳要顯示給使用者看的名稱）。
+/// 太舊的版本更新時只換 exe，或使用者自己只換 exe，就會缺圖示、操作手冊、背景圖片
+fn missing_files() -> Vec<String> {
+    let mut out = Vec::new();
+    if crate::help::manual().is_none() {
+        out.push(tr("upd.part_manual"));
     }
-    if depth == 0 {
-        return None;
-    }
-    subs.iter().find_map(|d| find_dir(d, name, depth - 1))
-}
-
-/// 從舊版用「一鍵更新」升上來時，舊版只換了 exe：檢查目前支援的格式有沒有缺圖示，
-/// 缺的話下載這個版本的發行包，只補 icons（每個版本只試一次）
-pub fn ensure_icons() {
-    let ver = app_version();
-    if crate::appcfg::ext("icons_checked", "") == ver {
-        return;
+    if BUNDLED_BG.iter().any(|f| !crate::idlecfg::bg_dir().join(f).is_file()) {
+        out.push(tr("upd.part_bg"));
     }
     let root = crate::assoc::icons_root();
-    if !root.exists() {
+    let mut exts = crate::assoc::VIDEO.iter().chain(crate::assoc::AUDIO).chain(crate::assoc::PLAYLIST).chain(crate::assoc::SUBTITLE);
+    if exts.any(|e| ["flat", "document", "dark", "gradient"].iter().any(|st| !root.join(st).join(format!("{e}.ico")).exists())) {
+        out.push(tr("upd.part_icons"));
+    }
+    out
+}
+
+/// 下載這個版本的附屬檔案（約 19 MB），補進程式資料夾；回傳（更新, 新增）數量。
+/// full＝附屬檔案包抓不到時改用完整發行包（一百多 MB，只在使用者自己按更新時用）
+fn fetch_files(full: bool) -> Result<(usize, usize), String> {
+    let ver = app_version();
+    let base = format!("https://github.com/{APP_REPO}/releases/download/v{ver}/AmberPlayer-v{ver}");
+    let data = match crate::http::download(&format!("{base}-files.zip")) {
+        Ok(d) => d,
+        Err(e) if !full => return Err(e),
+        Err(_) => crate::http::download(&format!("{base}-win64.zip"))?,
+    };
+    let tmp = std::env::temp_dir().join(format!("amber-files-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+    let r = extract_files(&data, &tmp);
+    let _ = std::fs::remove_dir_all(&tmp);
+    r
+}
+
+fn extract_files(data: &[u8], tmp: &std::path::Path) -> Result<(usize, usize), String> {
+    let zip = tmp.join("files.zip");
+    std::fs::write(&zip, data).map_err(|e| e.to_string())?;
+    let o = std::process::Command::new("tar")
+        .args(["-xf", &zip.to_string_lossy(), "-C", &tmp.to_string_lossy()])
+        .creation_flags_hidden()
+        .output()
+        .map_err(|e| e.to_string())?;
+    let found = find_file(tmp, "AmberPlayer.chm", 2);
+    match found.as_deref().and_then(|p| p.parent()) {
+        Some(pkg) => Ok(sync_package(pkg)),
+        None => Err(trf("upd.extract_fail", &[String::from_utf8_lossy(&o.stderr).trim()])),
+    }
+}
+
+/// 啟動時檢查附屬檔案，缺的在背景補上（每個版本補成功一次就不再補，使用者之後自己刪掉的不會一直跑回來；
+/// 想補回來可以按「檢查更新」）
+pub fn ensure_files() {
+    let ver = app_version();
+    if crate::appcfg::ext("files_checked", "") == ver || !crate::appcfg::ext_on("app_update_check", true) {
         return;
     }
-    let all: Vec<&str> = crate::assoc::VIDEO.iter().chain(crate::assoc::AUDIO).chain(crate::assoc::PLAYLIST).chain(crate::assoc::SUBTITLE).copied().collect();
-    let missing = ["flat", "document", "dark", "gradient"].iter().any(|st| root.join(st).exists() && all.iter().any(|e| !root.join(st).join(format!("{e}.ico")).exists()));
-    if !missing {
-        crate::appcfg::set_ext("icons_checked", ver);
-        return;
-    }
-    let _ = std::thread::Builder::new().name("icons-fix".into()).spawn(move || {
-        let url = format!("https://github.com/{APP_REPO}/releases/download/v{ver}/AmberPlayer-v{ver}-win64.zip");
-        let Ok(data) = crate::http::download(&url) else { return };
-        let tmp = std::env::temp_dir().join(format!("amber-icons-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&tmp);
-        if std::fs::create_dir_all(&tmp).is_err() {
+    let _ = std::thread::Builder::new().name("files-fix".into()).spawn(move || {
+        let miss = missing_files();
+        if miss.is_empty() {
+            crate::appcfg::set_ext("files_checked", ver);
             return;
         }
-        let zip = tmp.join("app.zip");
-        if std::fs::write(&zip, &data).is_ok() {
-            let _ = std::process::Command::new("tar")
-                .args(["-xf", &zip.to_string_lossy(), "-C", &tmp.to_string_lossy(), "*/icons/*"])
-                .creation_flags_hidden()
-                .output();
-            let mut n = copy_icons(&tmp);
-            if n == 0 {
-                // 有的 tar 不支援路徑萬用字元：整包解開再找
-                let _ = std::process::Command::new("tar").args(["-xf", &zip.to_string_lossy(), "-C", &tmp.to_string_lossy()]).creation_flags_hidden().output();
-                n = copy_icons(&tmp);
-            }
-            if n > 0 {
-                crate::appcfg::set_ext("icons_checked", ver);
-            }
+        // 等播放器啟動完再下載，不搶開檔的網路
+        std::thread::sleep(std::time::Duration::from_secs(5));
+        if BUSY.swap(true, Ordering::AcqRel) {
+            return;
         }
-        let _ = std::fs::remove_dir_all(&tmp);
+        let r = fetch_files(false);
+        BUSY.store(false, Ordering::Release);
+        if r.is_ok() && missing_files().is_empty() {
+            crate::appcfg::set_ext("files_checked", ver);
+            let msg = trf("upd.files_added", &[&miss.join(" · ")]);
+            mpv().cmd(&["show-text", &msg, "6000"]);
+            crate::music::toast_idle(&msg, 6000);
+            crate::idlecfg::redraw();
+        }
     });
 }
 

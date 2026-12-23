@@ -5,19 +5,21 @@
 下載下方的 `AmberPlayer-vX.Y.Z-win64.zip`，解壓到任何資料夾，執行 `AmberPlayer.exe` 即可。
 
 - 系統需求：Windows 10／11 64 位元
-- 壓縮檔內含：`AmberPlayer.exe`、`libmpv-2.dll`（mpv 核心）、`WebView2Loader.dll`、副檔名圖示，以及**調整好的預設設定**（`portable_config\`：mpv.conf、霞鶩文楷／jf open 粉圓／Noto 字型、常用畫質著色器），解壓就能直接用
+- 壓縮檔內含：`AmberPlayer.exe`、`libmpv-2.dll`（mpv 核心）、`WebView2Loader.dll`、副檔名圖示、圖文操作手冊，以及**調整好的預設設定**（`portable_config\`：mpv.conf、霞鶩文楷／jf open 粉圓／Noto 字型、常用畫質著色器、背景圖片），解壓就能直接用
 - **更新舊版**：用程式內「檢查更新」，或只換 `AmberPlayer.exe`。不要整包解壓覆蓋，會蓋掉你的設定
 - 以下元件不包含在壓縮檔內，需要時在程式內一鍵下載：
   - **yt-dlp**（網路影片）、**著色器**（畫質增強）、**VapourSynth**（補幀）：右鍵選單「檢查更新」
   - **AI 消人聲、AI 字幕**的執行程式與模型：第一次使用該功能時自動下載
-- `-debug.zip` 是除錯資訊，一般使用者不需要下載
+- `-files.zip`（程式自動補檔用）和 `-debug.zip`（除錯資訊）一般使用者不需要下載
 
 ## 功能特色
 
 - 🔍 **功能搜尋（F1）**：所有功能都能用關鍵字搜尋並直接執行
 - 🎬 **情境模式**：動畫、電影、運動、音樂、網課、省電一鍵套用，也能依影片內容自動選擇
 - 🖥️ **硬體自動調整**：依顯示卡、HDR 螢幕、聲音裝置、電池自動設定；`mpv.conf` 有寫的以你的設定為準
-- 🎨 **多種外觀**：琥珀、PotPlayer、Modern X、IINA、Apple、Windows 媒體播放器、YouTube、B 站等，深色／淺色、自訂主題色
+- 🎨 **多種外觀**：琥珀、ACG 磨砂、PotPlayer、Modern X、IINA、Apple、Windows 媒體播放器、YouTube、B 站等，深色／淺色、自訂主題色
+- 🎵 **音樂播放頁**：大封面與同步歌詞（`.lrc` 或內嵌歌詞），點歌詞可跳轉
+- 📖 **圖文操作手冊**：右鍵 › 說明 › 操作手冊
 - 📝 **字幕**：智慧選擇、雙語字幕、字幕清單、線上搜尋、字型自動載入與檢查、依聲音自動對時、時間調整、機器翻譯
 - 💬 **AI 字幕**：SenseVoice／Whisper 在本機產生字幕，可同時翻譯成第二字幕，支援 NVIDIA 顯示卡加速
 - 🎤 **AI 消人聲（卡拉 OK）**：UVR MDX-Net 模型，支援顯示卡加速

@@ -11,6 +11,8 @@ pub fn manual() -> Option<std::path::PathBuf> {
 
 pub fn open_manual() {
     if let Some(p) = manual() {
+        // 從瀏覽器下載的壓縮檔解出來的 CHM 帶有「來自網際網路」標記，Windows 會擋住內容（右半邊空白）
+        let _ = std::fs::remove_file(format!("{}:Zone.Identifier", p.display()));
         crate::util::shell_open(&p.to_string_lossy(), None);
     }
 }
