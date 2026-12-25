@@ -4,6 +4,7 @@
 //! YouTube（上方搜尋列＋影片卡片）、ACG（磨砂卡片，右邊留給背景圖）；視窗太小或主題設定 idle=logo 時只顯示標誌。
 
 use crate::app::{self, hvideo, mpv};
+use crate::festival::{self, Style};
 use crate::gfx::{argb, mix, G};
 use crate::lang::tr;
 use crate::theme;
@@ -478,7 +479,7 @@ pub unsafe fn paint(dc: HDC, rc: &RECT, dpi: u32) {
         c.set((n, isz));
         n
     });
-    if !draw_custom_logo(g.as_ref(), &l.icon) && !hicon.is_null() {
+    if !draw_custom_logo(g.as_ref(), &l.icon) && !festival::logo(g.as_ref(), &l.icon, Style::Icon) && !hicon.is_null() {
         DrawIconEx(dc, l.icon.left, l.icon.top, hicon, isz, isz, 0, null_mut(), DI_NORMAL);
     }
     let old = SelectObject(dc, f_title as _);
@@ -609,7 +610,7 @@ fn mpv_version() -> String {
     V.get_or_init(|| mpv().get_str("mpv-version").unwrap_or_default()).clone()
 }
 
-fn is_dark(c: COLORREF) -> bool {
+pub(crate) fn is_dark(c: COLORREF) -> bool {
     let (r, g, b) = ((c & 0xff) as f32, ((c >> 8) & 0xff) as f32, ((c >> 16) & 0xff) as f32);
     0.299 * r + 0.587 * g + 0.114 * b < 150.0
 }
@@ -634,7 +635,7 @@ fn hit(x: i32, y: i32) -> Option<Item> {
     layout(&rc, page_dpi(&rc, dpi_of(hvideo())), n).items.into_iter().find(|(_, r)| pt_in(r, x, y)).map(|(i, _)| i)
 }
 
-fn invalidate() {
+pub fn invalidate() {
     unsafe {
         InvalidateRect(hvideo(), std::ptr::null(), 0);
     }
@@ -886,7 +887,7 @@ unsafe fn paint_acg(dc: HDC, dpi: u32, l: &Lay, recent: &[(String, String)], g: 
     panel(&rect(l.card.left, l.icon.top - s(8), l.card.right, l.icon.top + s(44)));
     panel(&l.card);
     // 標題列
-    if !draw_custom_logo(g, &l.icon) {
+    if !draw_custom_logo(g, &l.icon) && !festival::logo(g, &l.icon, Style::Acg) {
         if let Some(g) = g {
             g.round_gradient(&l.icon, s(10), argb(mix(th.accent, 0xFFFFFF, 0.25), 255), argb(mix(th.accent, th.glow[2], 0.7), 255));
         }
@@ -1016,7 +1017,7 @@ unsafe fn paint_style(dc: HDC, rc: &RECT, dpi: u32, l: &Lay, recent: &[(String, 
                 text(dc, &icon, r, th.idle_text, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
             }
             let c = if hover == Some(Item::Logo) { mix(th.accent, th.idle_text, 0.25) } else { th.accent };
-            if !draw_custom_logo(g, &l.icon) {
+            if !draw_custom_logo(g, &l.icon) && !festival::logo(g, &l.icon, Style::ModernX) {
                 triangle(g, &l.icon, c, s(2) as f32);
             }
             draw_title(dc, f_head, &l.title, th.idle_dim, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
@@ -1027,7 +1028,7 @@ unsafe fn paint_style(dc: HDC, rc: &RECT, dpi: u32, l: &Lay, recent: &[(String, 
         theme::IDLE_POT => {
             let hov_logo = hover == Some(Item::Logo);
             let circle = if hov_logo { mix(th.idle_text, th.accent, 0.35) } else { th.idle_text };
-            if draw_custom_logo(g, &l.icon) {
+            if draw_custom_logo(g, &l.icon) || festival::logo(g, &l.icon, Style::Pot) {
             } else if let Some(g) = g {
                 let r = &l.icon;
                 let d = r.right - r.left;
@@ -1101,7 +1102,8 @@ unsafe fn paint_style(dc: HDC, rc: &RECT, dpi: u32, l: &Lay, recent: &[(String, 
             if bili {
                 // 標誌：粉紅小電視外框＋粉紅字
                 let tv = rect(l.icon.left, l.icon.top + s(4), l.icon.left + s(34), l.icon.bottom - s(2));
-                if let Some(g) = g {
+                if festival::logo(g, &rect(tv.left, tv.top - s(6), tv.right, tv.bottom), Style::Bili) {
+                } else if let Some(g) = g {
                     g.round_outline(&tv, s(6), argb(theme::BILI_PINK, 255), 2.5);
                     g.line(tv.left + s(9), tv.top - s(6), tv.left + s(14), tv.top, argb(theme::BILI_PINK, 255), 2.5);
                     g.line(tv.right - s(9), tv.top - s(6), tv.right - s(14), tv.top, argb(theme::BILI_PINK, 255), 2.5);
@@ -1113,8 +1115,10 @@ unsafe fn paint_style(dc: HDC, rc: &RECT, dpi: u32, l: &Lay, recent: &[(String, 
             } else {
                 // 標誌：紅色圓角矩形＋白色三角形
                 let logo = rect(l.icon.left, l.icon.top, l.icon.left + s(32), l.icon.bottom);
-                fill(dc, g, &logo, s(6), th.accent);
-                triangle(g, &rect(logo.left + s(12), logo.top + s(6), logo.left + s(22), logo.bottom - s(6)), 0xFFFFFF, 0.0);
+                if !festival::logo(g, &logo, Style::Youtube) {
+                    fill(dc, g, &logo, s(6), th.accent);
+                    triangle(g, &rect(logo.left + s(12), logo.top + s(6), logo.left + s(22), logo.bottom - s(6)), 0xFFFFFF, 0.0);
+                }
                 SelectObject(dc, f_head as _);
                 text(dc, &crate::idlecfg::title(), &rect(logo.right + s(6), 0, logo.right + s(160), l.side.bottom), th.idle_text, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
             }
@@ -1197,8 +1201,8 @@ unsafe fn paint_style(dc: HDC, rc: &RECT, dpi: u32, l: &Lay, recent: &[(String, 
                     g.gradient(&rect(0, 0, w, h), argb(mix(th.idle_bg, th.accent, 0.22), 255), argb(th.idle_bg, 255));
                 }
                 SelectObject(dc, f_big as _);
-                // 「Rs」用強調色、「Player」用文字色
-                let rs: Vec<u16> = "Rs".encode_utf16().collect();
+                // 「Amber」用強調色、「Player」用文字色
+                let rs: Vec<u16> = "Amber".encode_utf16().collect();
                 let pl: Vec<u16> = "Player".encode_utf16().collect();
                 let mut a: SIZE = std::mem::zeroed();
                 let mut b: SIZE = std::mem::zeroed();
@@ -1206,20 +1210,28 @@ unsafe fn paint_style(dc: HDC, rc: &RECT, dpi: u32, l: &Lay, recent: &[(String, 
                 GetTextExtentPoint32W(dc, pl.as_ptr(), pl.len() as i32, &mut b);
                 let x = (w - a.cx - b.cx) / 2;
                 let cy = (l.icon.top + l.icon.bottom) / 2;
-                text(dc, "Rs", &rect(x, cy - a.cy / 2, x + a.cx + s(2), cy + a.cy / 2 + s(4)), th.accent, DT_LEFT | DT_SINGLELINE | DT_TOP);
+                text(dc, "Amber", &rect(x, cy - a.cy / 2, x + a.cx + s(2), cy + a.cy / 2 + s(4)), th.accent, DT_LEFT | DT_SINGLELINE | DT_TOP);
                 text(dc, "Player", &rect(x + a.cx, cy - b.cy / 2, x + a.cx + b.cx + s(2), cy + b.cy / 2 + s(4)), th.idle_text, DT_LEFT | DT_SINGLELINE | DT_TOP);
                 if let Some(g) = g {
                     let y = cy + a.cy / 2 + s(8);
                     g.line(x, y, x + a.cx + b.cx, y, argb(th.accent, 200), s(2) as f32);
                 }
+                // 這個風格平常只有文字；節日期間在文字上方放節慶版的程式圖示（上面有空位才放）
+                let isz = s(72);
+                let top = cy - a.cy / 2 - s(14) - isz;
+                if top >= s(40) {
+                    festival::logo(g, &rect(w / 2 - isz / 2, top, w / 2 + isz / 2, top + isz), Style::Icon);
+                }
             } else {
                 let on = hover == Some(Item::Logo);
                 let (cx, cy, r) = ((l.icon.left + l.icon.right) / 2, (l.icon.top + l.icon.bottom) / 2, (l.icon.right - l.icon.left) / 2);
-                if let Some(g) = g {
-                    g.circle(cx, cy, r + s(8), argb(th.accent, 40));
-                    g.circle(cx, cy, r, argb(if on { mix(th.accent, th.idle_text, 0.2) } else { th.accent }, 255));
+                if !festival::logo(g, &l.icon, Style::Gom) {
+                    if let Some(g) = g {
+                        g.circle(cx, cy, r + s(8), argb(th.accent, 40));
+                        g.circle(cx, cy, r, argb(if on { mix(th.accent, th.idle_text, 0.2) } else { th.accent }, 255));
+                    }
+                    triangle(g, &rect(cx - s(14), cy - s(20), cx + s(22), cy + s(20)), on_accent, 0.0);
                 }
-                triangle(g, &rect(cx - s(14), cy - s(20), cx + s(22), cy + s(20)), on_accent, 0.0);
                 SelectObject(dc, f_title as _);
                 draw_title(dc, f_title, &l.title, th.idle_text, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
             }

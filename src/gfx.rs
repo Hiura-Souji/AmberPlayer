@@ -80,6 +80,55 @@ fn image(path: &str) -> Option<(*mut GpImage, u32, u32)> {
     })
 }
 
+thread_local! {
+    /// 內嵌圖片（節慶裝飾）的快取：(資料位址, 圖片, 寬, 高)；十幾張小圖，載入後就一直留著
+    static MEM: std::cell::RefCell<Vec<(usize, usize, u32, u32)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// 讀取內嵌在程式裡的圖片（PNG）；轉成預乘透明度的點陣圖，之後每次重畫都不用再解碼
+fn image_mem(data: &'static [u8]) -> Option<(*mut GpImage, u32, u32)> {
+    if !startup() {
+        return None;
+    }
+    MEM.with(|c| {
+        let key = data.as_ptr() as usize;
+        if let Some((_, img, w, h)) = c.borrow().iter().find(|x| x.0 == key) {
+            return if *img == 0 { None } else { Some((*img as *mut GpImage, *w, *h)) };
+        }
+        const FMT_32PARGB: i32 = 0x000E_200B;
+        let (mut out, mut w, mut h) = (null_mut::<GpBitmap>(), 0u32, 0u32);
+        unsafe {
+            let st = windows_sys::Win32::UI::Shell::SHCreateMemStream(data.as_ptr(), data.len() as u32);
+            if !st.is_null() {
+                let mut img = null_mut();
+                if GdipLoadImageFromStream(st, &mut img) == 0 && !img.is_null() {
+                    GdipGetImageWidth(img, &mut w);
+                    GdipGetImageHeight(img, &mut h);
+                    if w == 0 || h == 0 || GdipCloneBitmapAreaI(0, 0, w as i32, h as i32, FMT_32PARGB, img as *mut GpBitmap, &mut out) != 0 {
+                        out = null_mut();
+                    }
+                    GdipDisposeImage(img);
+                }
+                // 複製出來的點陣圖已經不需要串流：IUnknown::Release（虛擬函式表第 3 個）
+                let vtbl = *(st as *const *const [usize; 3]);
+                let release: unsafe extern "system" fn(*mut core::ffi::c_void) -> u32 = std::mem::transmute((*vtbl)[2]);
+                release(st);
+            }
+        }
+        c.borrow_mut().push((key, out as usize, w, h));
+        if out.is_null() {
+            None
+        } else {
+            Some((out as *mut GpImage, w, h))
+        }
+    })
+}
+
+/// 內嵌圖片的大小（讀不到回傳 None）
+pub fn mem_size(data: &'static [u8]) -> Option<(u32, u32)> {
+    image_mem(data).map(|(_, w, h)| (w, h))
+}
+
 /// 換圖片後清掉快取
 pub fn forget_image() {
     IMG.with(|c| unsafe {
@@ -315,6 +364,15 @@ impl G {
             GdipCreatePen1(color, width, UnitPixel, &mut pen);
             GdipDrawLineI(self.0, pen, x1, y1, x2, y2);
             GdipDeletePen(pen);
+        }
+    }
+
+    /// 把內嵌圖片畫到指定位置（拉伸成 w×h）；讀不到圖片回傳 false
+    pub fn image_mem(&self, data: &'static [u8], x: f32, y: f32, w: f32, h: f32) -> bool {
+        let Some((img, _, _)) = image_mem(data) else { return false };
+        unsafe {
+            GdipSetInterpolationMode(self.0, InterpolationModeHighQualityBicubic);
+            GdipDrawImageRect(self.0, img, x, y, w, h) == 0
         }
     }
 

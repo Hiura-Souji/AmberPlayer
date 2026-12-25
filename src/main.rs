@@ -35,6 +35,8 @@ mod decfilt;
 mod dlna;
 mod extras;
 mod feats;
+mod festival;
+mod festival_art;
 mod iptv;
 mod macframe;
 mod media;

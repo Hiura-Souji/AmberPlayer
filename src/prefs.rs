@@ -242,6 +242,22 @@ const PAGES: &[(&str, &[Item])] = &[
             it("app:opacity", "opacity", Kind::Choice(&[("100", "100%"), ("90", "90%"), ("80", "80%"), ("70", "70%"), ("60", "60%"), ("50", "50%")])),
             it("app:builtin_thumbs", "thumbs", Kind::Check("yes", "no")),
             it("app:use_uosc", "use_uosc", Kind::Check("yes", "no")),
+            it(
+                "app:festival_logo",
+                "festival_logo",
+                Kind::Choice(&[
+                    ("auto", "fest.auto"),
+                    ("off", "fest.off"),
+                    ("newyear", "fest.newyear"),
+                    ("cny", "fest.cny"),
+                    ("lantern", "fest.lantern"),
+                    ("valentine", "fest.valentine"),
+                    ("dragonboat", "fest.dragonboat"),
+                    ("midautumn", "fest.midautumn"),
+                    ("halloween", "fest.halloween"),
+                    ("xmas", "fest.xmas"),
+                ]),
+            ),
             it("act:idle", "idle_cfg", Kind::Action(crate::menu::ID_IC_EDIT)),
         ],
     ),
@@ -556,6 +572,7 @@ fn app_value(key: &str) -> String {
         "gestures" => yn(crate::input::gestures_on()),
         "hold_speed" => yn(crate::input::hold_on()),
         "pause_min" => yn(crate::feats::pause_minimize_on()),
+        "festival_logo" => crate::festival::mode(),
         "time_mode" => crate::bar::time_mode().to_string(),
         "app_update_check" => yn(appcfg::ext_on("app_update_check", true)),
         "ytdlp_auto" => yn(crate::update::ytdlp_auto_on()),
@@ -895,6 +912,10 @@ fn apply_page() {
                     }
                 }
                 "pause_min" => appcfg::set_ext("pause_minimize", v),
+                "festival_logo" => {
+                    crate::festival::set_mode(v);
+                    crate::idle::invalidate();
+                }
                 "time_mode" => {
                     crate::bar::set_time_mode(v.parse().unwrap_or(0));
                     crate::app::invalidate_bar();
