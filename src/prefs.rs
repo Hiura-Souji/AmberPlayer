@@ -82,6 +82,8 @@ const PAGES: &[(&str, &[Item])] = &[
             it("loop-file", "loop_file", Kind::Check("inf", "no")),
             it("hr-seek", "hr_seek", Kind::Choice(&[("default", "pf.hs.default"), ("yes", "pf.hs.yes"), ("no", "pf.hs.no")])),
             it("app:hold_speed", "hold_speed", Kind::Check("yes", "no")),
+            it("app:pause_min", "pause_min", Kind::Check("yes", "no")),
+            it("app:time_mode", "time_mode", Kind::Choice(&[("0", "tm.elapsed"), ("1", "tm.remaining"), ("2", "tm.countdown")])),
             it("screenshot-format", "shot_fmt", Kind::Choice(&[("png", "PNG"), ("jpg", "JPG"), ("webp", "WebP"), ("jxl", "JPEG XL")])),
             it("screenshot-directory", "shot_dir", Kind::Folder),
         ],
@@ -280,6 +282,7 @@ const PAGES: &[(&str, &[Item])] = &[
             it("act:own_conf", "own_conf", Kind::Action(crate::menu::ID_OWN_CONF)),
             it("act:edit_conf", "edit_conf", Kind::Action(crate::menu::ID_EDIT_CONF)),
             it("act:conf_dir", "conf_dir", Kind::Action(crate::menu::ID_CONF_DIR)),
+            it("act:cleanup", "cleanup", Kind::Action(crate::menu::ID_CLEANUP)),
             it("act:clean_conf", "clean_conf", Kind::Action(crate::menu::ID_CLEAN_CONF)),
             it("act:lang_dir", "lang_dir", Kind::Action(crate::menu::ID_LANG_DIR)),
             it("act:theme_dir", "theme_dir", Kind::Action(crate::menu::ID_THEME_DIR)),
@@ -552,6 +555,8 @@ fn app_value(key: &str) -> String {
         "wheel_mode" => crate::more::wheel_mode(),
         "gestures" => yn(crate::input::gestures_on()),
         "hold_speed" => yn(crate::input::hold_on()),
+        "pause_min" => yn(crate::feats::pause_minimize_on()),
+        "time_mode" => crate::bar::time_mode().to_string(),
         "app_update_check" => yn(appcfg::ext_on("app_update_check", true)),
         "ytdlp_auto" => yn(crate::update::ytdlp_auto_on()),
         "live_lowlat" => yn(crate::live::lowlat_on()),
@@ -888,6 +893,11 @@ fn apply_page() {
                     if (v == "yes") != crate::input::hold_on() {
                         crate::input::toggle_hold();
                     }
+                }
+                "pause_min" => appcfg::set_ext("pause_minimize", v),
+                "time_mode" => {
+                    crate::bar::set_time_mode(v.parse().unwrap_or(0));
+                    crate::app::invalidate_bar();
                 }
                 "app_update_check" => appcfg::set_ext("app_update_check", if v == "yes" { "1" } else { "0" }),
                 "ytdlp_auto" => appcfg::set_ext("ytdlp_auto", if v == "yes" { "1" } else { "0" }),

@@ -349,7 +349,7 @@ fn has_chapters() -> bool {
 }
 
 /// 版面太窄時依序拿掉的按鈕（越前面越先拿掉）
-const DROP_ORDER: &[Btn] = &[Btn::Chapters, Btn::Shuffle, Btn::Shot, Btn::Mini, Btn::Loop, Btn::Info, Btn::Audio, Btn::Speed, Btn::Sub, Btn::Rew, Btn::Ff, Btn::Menu, Btn::Stop, Btn::Open, Btn::Settings, Btn::List];
+const DROP_ORDER: &[Btn] = &[Btn::Chapters, Btn::Shuffle, Btn::Mini, Btn::Loop, Btn::Audio, Btn::Speed, Btn::Info, Btn::Shot, Btn::Sub, Btn::Rew, Btn::Ff, Btn::Menu, Btn::Stop, Btn::Open, Btn::Settings, Btn::List];
 
 /// 從 slots 中拿掉按鈕直到總寬度 ≤ avail
 fn fit(mut left: Vec<Slot>, mut right: Vec<Slot>, avail: i32, dpi: u32) -> (Vec<Slot>, Vec<Slot>) {
@@ -518,7 +518,7 @@ fn layout_wmp(panel: RECT, dpi: u32, th_h: i32) -> Layout {
     let y0 = sy + s(26);
     let y1 = (y0 + s(52)).min(panel.bottom - s(2));
     let center = vec![Slot::B(Btn::Shuffle), Slot::B(Btn::Stop), Slot::B(Btn::Prev), Slot::B(Btn::Rew), Slot::B(Btn::Play), Slot::B(Btn::Ff), Slot::B(Btn::Next), Slot::B(Btn::Loop)];
-    let right = vec![Slot::B(Btn::Chapters), Slot::B(Btn::Info), Slot::B(Btn::Sub), Slot::B(Btn::Audio), Slot::B(Btn::Mute), Slot::Vol, Slot::B(Btn::List), Slot::B(Btn::Mini), Slot::B(Btn::Full)];
+    let right = vec![Slot::B(Btn::Chapters), Slot::B(Btn::Info), Slot::B(Btn::Shot), Slot::B(Btn::Sub), Slot::B(Btn::Audio), Slot::B(Btn::Mute), Slot::Vol, Slot::B(Btn::List), Slot::B(Btn::Mini), Slot::B(Btn::Full)];
     let cw: i32 = center.iter().map(|x| slot_w(*x, dpi)).sum();
     let (_, right) = fit(Vec::new(), right, (pw / 2 - cw / 2 - pad).max(s(80)), dpi);
     let mut x = px + (pw - cw) / 2;
@@ -555,12 +555,12 @@ fn layout_yt(panel: RECT, dpi: u32, th_h: i32, bili: bool) -> Layout {
     let (left, right) = if bili {
         (
             vec![Slot::B(Btn::Play), Slot::B(Btn::Rew), Slot::B(Btn::Ff), Slot::B(Btn::Next)],
-            vec![Slot::B(Btn::Chapters), Slot::B(Btn::Speed), Slot::B(Btn::Sub), Slot::B(Btn::Mute), Slot::Vol, Slot::B(Btn::Settings), Slot::B(Btn::List), Slot::B(Btn::Mini), Slot::B(Btn::Full)],
+            vec![Slot::B(Btn::Chapters), Slot::B(Btn::Speed), Slot::B(Btn::Shot), Slot::B(Btn::Sub), Slot::B(Btn::Mute), Slot::Vol, Slot::B(Btn::Settings), Slot::B(Btn::List), Slot::B(Btn::Mini), Slot::B(Btn::Full)],
         )
     } else {
         (
             vec![Slot::B(Btn::Prev), Slot::B(Btn::Rew), Slot::B(Btn::Play), Slot::B(Btn::Ff), Slot::B(Btn::Next), Slot::B(Btn::Mute), Slot::Vol],
-            vec![Slot::B(Btn::Chapters), Slot::B(Btn::Sub), Slot::B(Btn::Speed), Slot::B(Btn::Settings), Slot::B(Btn::List), Slot::B(Btn::Mini), Slot::B(Btn::Full)],
+            vec![Slot::B(Btn::Chapters), Slot::B(Btn::Shot), Slot::B(Btn::Sub), Slot::B(Btn::Speed), Slot::B(Btn::Settings), Slot::B(Btn::List), Slot::B(Btn::Mini), Slot::B(Btn::Full)],
         )
     };
     let (left, right) = fit(left, right, pw - pad * 2 - s(120), dpi);
@@ -599,16 +599,14 @@ fn layout_modern(panel: RECT, dpi: u32, th_h: i32) -> Layout {
     let y0 = ty + s(22);
     let y1 = (y0 + s(40)).min(panel.bottom);
     let mut center = vec![Slot::B(Btn::Prev), Slot::B(Btn::Rew), Slot::B(Btn::Back5), Slot::B(Btn::Play), Slot::B(Btn::Fwd5), Slot::B(Btn::Ff), Slot::B(Btn::Next)];
-    let (left, right) = fit(
-        vec![Slot::B(Btn::Audio), Slot::B(Btn::Sub), Slot::B(Btn::Mute), Slot::Vol],
-        vec![Slot::B(Btn::Chapters), Slot::B(Btn::Info), Slot::B(Btn::List), Slot::B(Btn::Settings), Slot::B(Btn::Full)],
-        (pw - pad * 2) / 2 - s(40),
-        dpi,
-    );
     if let Ok(h) = HIDDEN.lock() {
         center.retain(|s| !matches!(s, Slot::B(b) if h.contains(b) && *b != Btn::Play));
     }
     let cw: i32 = center.iter().map(|x| slot_w(*x, dpi)).sum();
+    // 左右兩側各自用中間以外的空間
+    let side = (pw - cw) / 2 - pad - s(4);
+    let left = fit_side(vec![Slot::B(Btn::Audio), Slot::B(Btn::Sub), Slot::B(Btn::Mute), Slot::Vol], side, dpi);
+    let right = fit_side([Btn::Chapters, Btn::Shot, Btn::Info, Btn::List, Btn::Settings, Btn::Full].into_iter().map(Slot::B).collect(), side, dpi);
     let mut x = px + (pw - cw) / 2;
     for sl in &center {
         let wd = slot_w(*sl, dpi);
@@ -764,7 +762,7 @@ fn layout_iina(panel: RECT, dpi: u32, th_h: i32, full: bool) -> Layout {
     let right_b: Vec<Btn> = if full {
         vec![Btn::Sub, Btn::Audio, Btn::Speed, Btn::Loop, Btn::Shuffle, Btn::List, Btn::Settings, Btn::Full]
     } else {
-        vec![Btn::Settings, Btn::List, Btn::Full]
+        vec![Btn::Shot, Btn::Settings, Btn::List, Btn::Full]
     };
     let right = fit_side(right_b.into_iter().map(Slot::B).collect(), side, dpi);
     let mut rx = panel.right - pad + s(6);
@@ -1045,6 +1043,17 @@ unsafe fn paint(h: HWND) {
                 played.right = px.max(played.left + track_rad * 2);
                 if px > l.track.left {
                     shape(g, dc, &played, track_rad, th.accent);
+                }
+                // 缺少的區段（下載到一半或受損的檔案）
+                let holes = crate::partial::holes();
+                if !holes.is_empty() {
+                    let tw = (l.track.right - l.track.left) as f64;
+                    let c = crate::gfx::mix(th.bar_bg, 0x0048_48E6, 0.8);
+                    for (a, b) in holes {
+                        let x0 = l.track.left + (tw * a) as i32;
+                        let x1 = (l.track.left + (tw * b) as i32).max(x0 + sc(2, dpi)).min(l.track.right);
+                        fill(dc, &rect(x0, l.track.top, x1, l.track.bottom), c);
+                    }
                 }
                 // 章節分段標記
                 let marks = chapter_marks();
@@ -1351,7 +1360,7 @@ fn press_btn(b: Btn) {
             m.cmd(&[if on { "playlist-shuffle" } else { "playlist-unshuffle" }]);
             m.cmd(&["show-text", &crate::lang::tr(if on { "bar.shuffle_on" } else { "bar.shuffle_off" })]);
         }
-        Btn::Shot => m.cmd_str("osd-msg screenshot"),
+        Btn::Shot => crate::media::shot(true),
         Btn::Info => crate::feats::show_media_info(),
         Btn::Chapters => menu::show_chapters(),
         Btn::Rew => m.cmd_str("osd-msg-bar seek -10"),
@@ -1571,12 +1580,11 @@ unsafe extern "system" fn bar_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
             0
         }
         WM_RBUTTONUP => {
-            // 資訊按鈕按右鍵：mpv 的統計資訊（畫面上的清單）；其他地方：右鍵選單
-            let on_info = STATE.with(|s| s.try_borrow().map(|s| s.bar.hover == Elem::Btn(Btn::Info)).unwrap_or(false));
-            if on_info {
-                crate::feats::toggle_stats();
-            } else {
-                menu::show_context();
+            // 資訊按鈕按右鍵：mpv 的統計資訊（畫面上的清單）；截圖按鈕：開啟存檔資料夾；其他地方：右鍵選單
+            match STATE.with(|s| s.try_borrow().map(|s| s.bar.hover).unwrap_or(Elem::None)) {
+                Elem::Btn(Btn::Info) => crate::feats::toggle_stats(),
+                Elem::Btn(Btn::Shot) => crate::media::open_shot_dir(),
+                _ => menu::show_context(),
             }
             0
         }

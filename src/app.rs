@@ -225,6 +225,7 @@ pub fn run() {
         crate::side::register(hinst);
         crate::palette::register(hinst);
         crate::welcome::register(hinst);
+        crate::cleanup::register(hinst);
         settings::register(hinst);
         crate::netui::register(hinst);
         crate::dlna::register(hinst);
@@ -372,8 +373,14 @@ pub fn run() {
                 bad.push(format!("--{k}={v}：{e}"));
             }
         }
+        // 選項寫錯不用對話框擋住啟動：這時主視窗還沒顯示，對話框會被蓋住，看起來像程式沒有反應。
+        // 改成視窗出來後在待機畫面和影片上提示
         if !bad.is_empty() {
-            msgbox(main, &format!("{}\n\n{}", tr("app.bad_cli"), bad.join("\n")), MB_ICONWARNING);
+            let text = bad.join("\n");
+            crate::playerr::set_banner(format!("⚠  {}", tr("app.bad_cli")), text.clone());
+            if let Ok(mut g) = BAD_CLI.lock() {
+                *g = Some(format!("⚠ {}\n{text}", tr("app.bad_cli")));
+            }
         }
         step("mpv_initialize");
         if let Err(e) = m.initialize() {
@@ -485,7 +492,7 @@ pub fn run() {
             if !j.is_null() && IsDialogMessageW(j, &msg) != 0 {
                 continue;
             }
-            for dlg in [crate::extras::jump_hwnd(), crate::update::hwnd(), crate::keys::hwnd(), crate::subdl::hwnd(), crate::subfonts::hwnd(), crate::subtime::hwnd(), crate::fontorg::hwnd(), crate::feats::text_hwnd(), crate::more::list_hwnd(), crate::more::input_hwnd(), crate::welcome::hwnd()] {
+            for dlg in [crate::extras::jump_hwnd(), crate::update::hwnd(), crate::keys::hwnd(), crate::subdl::hwnd(), crate::subfonts::hwnd(), crate::subtime::hwnd(), crate::fontorg::hwnd(), crate::feats::text_hwnd(), crate::more::list_hwnd(), crate::more::input_hwnd(), crate::welcome::hwnd(), crate::cleanup::hwnd()] {
                 if !dlg.is_null() && IsDialogMessageW(dlg, &msg) != 0 {
                     continue 'msgloop;
                 }
@@ -1209,6 +1216,9 @@ pub fn step(s: &'static str) {
     }
 }
 
+/// 命令列裡 mpv 不認得的選項（等有畫面後提示一次）
+static BAD_CLI: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
 pub static REPOSTS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 /// 啟動 3 秒後檢查主視窗：還被 DWM 隱藏就強制顯示，並把狀態寫進 diag.log
@@ -1305,7 +1315,8 @@ fn on_prop(name: &str, v: Node) {
         "stream-record" => crate::bahamut::check_record(v.as_str().unwrap_or("")),
         "eof-reached" => {
             // 播完最後一個項目（keep-open=yes 時停在最後一格）→ 執行「播放完畢後」動作
-            if v.as_bool() == Some(true) {
+            // 不完整的檔案播到缺少的地方：停下來等，不算播完
+            if v.as_bool() == Some(true) && !crate::partial::on_eof() {
                 let m = mpv();
                 let pos = m.get_i64("playlist-pos").unwrap_or(0);
                 let count = m.get_i64("playlist-count").unwrap_or(0);
@@ -1431,6 +1442,7 @@ fn handle_mpv_events() {
                 crate::loadlog::timed("aisub", crate::aisub::on_start_file);
                 crate::loadlog::timed("danmaku", crate::danmaku::on_start_file);
                 crate::loadlog::timed("playerr", || crate::playerr::on_start_file(&path));
+                crate::partial::on_start_file(&path);
                 crate::loadlog::timed("live", || crate::live::on_start_file(&path));
                 // 網址要先經過 yt-dlp 解析，這段時間畫面是黑的：顯示「正在讀取」
                 // mpv 的視窗這時是全黑的，先藏起來，由我們畫「正在解析網址…」和等候秒數
@@ -1467,6 +1479,7 @@ fn handle_mpv_events() {
                 crate::vsynth::on_log(&prefix, &level, &text);
                 if matches!(level.as_str(), "warn" | "error" | "fatal") {
                     crate::playerr::on_log(&prefix, &level, &text);
+                    crate::partial::on_log(&prefix, &text);
                     on_mpv_error(&prefix, &text);
                 }
             }
@@ -1482,6 +1495,7 @@ fn handle_mpv_events() {
                 crate::loadlog::timed("feats::smart_sub_select", crate::feats::smart_sub_select);
                 crate::loadlog::timed("subdl::auto_secondary", crate::subdl::auto_secondary);
                 crate::loadlog::timed("feats::on_file_loaded", crate::feats::on_file_loaded);
+                crate::loadlog::timed("partial::on_file_loaded", crate::partial::on_file_loaded);
                 crate::loadlog::timed("music::on_file_loaded", crate::music::on_file_loaded);
                 crate::loadlog::timed("vocal::on_file_loaded", crate::vocal::on_file_loaded);
                 crate::loadlog::timed("aisub::on_file_loaded", crate::aisub::on_file_loaded);
@@ -1507,9 +1521,14 @@ fn handle_mpv_events() {
                 }
             }
             Event::PlaybackRestart => {
+                // 命令列選項寫錯的提示：有畫面了才顯示得出來
+                if let Some(t) = BAD_CLI.lock().ok().and_then(|mut g| g.take()) {
+                    mpv().cmd(&["show-text", &t, "8000"]);
+                }
                 crate::loadlog::finish("開始播放（第一個畫面）");
                 crate::aisub::on_playback_restart();
             }
+            Event::Seek => crate::partial::on_seek(),
             Event::Other => {}
         }
     }
@@ -2562,6 +2581,7 @@ unsafe extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                 TIMER_CURSOR => {
                     let idle = STATE.with(|s| s.try_borrow().map(|s| s.idle).unwrap_or(true));
                     crate::input::cursor_tick(idle, FS.load(Ordering::Relaxed));
+                    crate::partial::tick();
                     // 每 2 秒檢查一次外框（DWM 外框被關掉時會變成舊式標題列）
                     let n = FRAME_TICK.fetch_add(1, Ordering::Relaxed);
                     if n.is_multiple_of(8) {

@@ -121,6 +121,14 @@ fn history() -> Vec<String> {
         .collect()
 }
 
+pub fn history_len() -> usize {
+    history().len()
+}
+
+pub fn clear_history() {
+    let _ = std::fs::remove_file(history_path());
+}
+
 fn save_history(urls: &[String]) {
     let mut h = history();
     for u in urls.iter().rev() {

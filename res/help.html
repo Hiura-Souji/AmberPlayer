@@ -125,6 +125,14 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <td>ArtCNN、Anime4K 等著色器，RIFE AI 補幀，NVIDIA RTX 影片超解析／RTX HDR</td>
 </tr>
 <tr>
+<td>🧩 <strong>不完整的影片也能播</strong></td>
+<td>下載到一半、缺一段或受損的檔案直接播；進度列標出缺少的區段，自動跳過缺口，後面還沒下載時停下來等</td>
+</tr>
+<tr>
+<td>📸 <strong>截圖與匯出</strong></td>
+<td>控制列相機按鈕一鍵截圖（含字幕、原始解析度），A-B 片段匯出 MP4／GIF／MP3，整部轉檔</td>
+</tr>
+<tr>
 <td>📝 <strong>字幕工具箱</strong></td>
 <td>字型自動載入、字型檢查、依聲音自動對時、時間調整、雙語字幕、線上搜尋、機器翻譯</td>
 </tr>
@@ -148,11 +156,11 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <ul>
 <li><strong>功能搜尋</strong>（F1 或 Ctrl+K，右鍵選單最上方）：輸入關鍵字即時列出符合的功能，同時顯示所在選單、快捷鍵與目前是否開啟。
   中文介面輸入英文（<code>subtitle</code>、<code>speed</code>）也找得到；沒輸入時先列出最近用過的功能。</li>
-<li><strong>長按 → 暫時加速</strong>：短按照樣快轉，按住超過 0.35 秒變成 2 倍速播放，放開恢復（B 站、YouTube 的習慣）。可在「播放」選單關閉。</li>
+<li><strong>長按 → 暫時加速</strong>：短按照樣快轉，按住超過 0.35 秒變成 2 倍速播放，放開恢復（B 站、YouTube 的習慣）。可在偏好設定 › 播放關閉。</li>
 <li><strong>常用功能</strong>：跳至時間（Ctrl+G，可輸入 <code>1:23:45</code>、<code>90</code>、<code>+30</code>、<code>-10</code>）、書籤（Ctrl+B，每個檔案各自保存，可管理）、
   逐格播放（<code>.</code>／<code>,</code>）、A-B 循環、畫面旋轉／翻轉／縮放、播放完畢後動作（暫停、關閉、睡眠、關機）、睡眠計時、
   開啟 DVD（VIDEO_TS）／藍光（BDMV）／資料夾、壓縮檔（zip／rar／7z／cbz）。</li>
-<li><strong>時間顯示</strong>：點控制列的時間切換「已播放／總長」「已播放／剩餘」「倒數」，也可在「播放 › 時間顯示」選擇。</li>
+<li><strong>時間顯示</strong>：點控制列的時間切換「已播放／總長」「已播放／剩餘」「倒數」，也可在偏好設定 › 播放選擇。</li>
 <li><strong>懸浮控制列</strong>：全螢幕或懸浮模式時，滑鼠移到畫面底部才出現，不會擋住畫面；進度條縮圖顯示在控制列上方。</li>
 <li><strong>跳過片頭片尾</strong>：章節名稱是 OP／ED／片頭／片尾時自動跳過；沒有章節時可「略過 85 秒」。</li>
 <li><strong>滑鼠手勢</strong>：左右拖曳快轉倒轉、上下拖曳調音量；雙擊畫面左右兩側 ±10 秒，雙擊中間全螢幕。</li>
@@ -228,9 +236,9 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 </tbody>
 </table>
 <ul>
-<li>右鍵選單比照 PotPlayer 精簡：開啟／播放／影像／音訊／字幕／播放清單／情境模式、視窗、佈景主題、外觀、偏好設定、檢查更新、說明。語言、檔案關聯、快捷鍵、設定檔、待機畫面、滑鼠滾輪、透明度、介面字型等都移到「偏好設定（F5）」的分頁；用 F1 指令面板搜尋仍然找得到。</li>
-<li>右鍵選單「佈景主題」：最上面切換深色／淺色，下面每個主題只列一次；「主題色」可以換強調色（8 種預設色，或用色彩對話框自訂任何顏色），套用到所有主題。「外觀」放控制列、字型、透明度等選項。</li>
-<li><strong>待機畫面自訂</strong>（右鍵「外觀 → 待機畫面」，或編輯 <code>portable_config\idle.ini</code>，存檔立即生效）：</li>
+<li>右鍵選單比照 PotPlayer 精簡：開啟／播放／視訊／音訊／字幕／播放清單／情境模式／截圖與匯出、視窗、外觀、偏好設定、檢查更新、說明。同類的功能收在子選單裡，例如「音效」「消人聲」「字幕調整」「進階畫面」。語言、檔案關聯、快捷鍵、設定檔、待機畫面、滑鼠滾輪、透明度、介面字型等都移到「偏好設定（F5）」的分頁；用 F1 指令面板搜尋仍然找得到。</li>
+<li>右鍵選單「外觀」：最上面切換深色／淺色，下面每個主題只列一次；「主題色」可以換強調色（8 種預設色，或用色彩對話框自訂任何顏色），套用到所有主題。同一個選單下面是控制列樣式、懸浮控制列和左側工具列。</li>
+<li><strong>待機畫面自訂</strong>（按 F1 搜尋「待機畫面」，或編輯 <code>portable_config\idle.ini</code>，存檔立即生效）：</li>
 <li>LOGO 換成自己的圖片（png／jpg／bmp／gif／ico）、調整大小或不顯示。圖片路徑可用絕對路徑，或相對於 <code>portable_config</code> 的路徑（例如 <code>images\logo.png</code>、<code>~~/images/logo.png</code>），整個資料夾搬到別台電腦也能用。</li>
 <li>標題文字、顏色、字級；版本那行、提示文字可改成自己的文字或不顯示（可用 <code>{app}</code>、<code>{version}</code>、<code>{mpv}</code>）。</li>
 <li>背景色、背景圖片（填滿裁切，可設定變暗程度）；次要文字顏色。附兩張背景圖，自己的圖放進 <code>portable_config\backgrounds\</code> 也會列在「背景圖片」選單。</li>
@@ -304,7 +312,7 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
   <code>shaders\</code> 資料夾裡新增或刪除的著色器會自動出現在「個別著色器」；想要自己的組合，用「編輯自訂組合…」在 <code>shaders\presets.ini</code> 寫一行「名稱 = 檔案1 ; 檔案2」，不用重新編譯。</li>
 <li><strong>補幀 60fps</strong>：一鍵安裝固定相容組合（VapourSynth R73＋Python 3.12.10 embeddable＋MVTools v24），放在 <code>vapoursynth\</code>，不影響系統；最多補到 60fps。</li>
 <li><strong>RIFE AI 補幀</strong>（另外下載，約 30 MB）：用顯示卡（Vulkan）把 24fps 補成 48fps；高階顯示卡用 RIFE 4.26，其他用 4.25 lite；中階顯示卡限 720p 以下，內顯不開放。下載檔固定版本並檢查 SHA-256。</li>
-<li><strong>NVIDIA RTX 影片超解析／RTX HDR</strong>：RTX 顯示卡才會出現，交給驅動放大或轉 HDR，開啟時自動關閉著色器放大與補幀。</li>
+<li><strong>NVIDIA RTX 影片超解析／RTX HDR</strong>：RTX 顯示卡才會出現，交給驅動放大或轉 HDR，開啟時自動關閉著色器放大與補幀；開關會記住，下次播放自動套用。</li>
 <li><strong>快速濾鏡</strong>：降噪、銳化、去方塊、反交錯；<strong>色彩預設</strong>；<strong>裁切黑邊</strong>（含自動偵測）；<strong>3D 影片</strong>；<strong>360°／VR</strong>（拖曳轉視角）。</li>
 <li><strong>影像／音效調整</strong>（F7）：亮度、對比、飽和度、Gamma、色調、10 段等化器。</li>
 </ul>
@@ -357,8 +365,9 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 </ul>
 <h3 id="_13">工具</h3>
 <ul>
-<li><strong>截圖</strong>：截圖到剪貼簿（含字幕）、連拍、縮圖一覽（4×4～6×6）。</li>
+<li><strong>截圖</strong>：控制列的相機按鈕按左鍵截圖（含字幕、影片原始解析度），按右鍵開啟存檔資料夾；另有截圖到剪貼簿（含字幕）、連拍、縮圖一覽（4×4～6×6）。</li>
 <li><strong>片段匯出</strong>：A-B 區段匯出 MP4、GIF、MP3，或整部轉檔；顯示中的字幕可燒進畫面。受保護的串流不提供匯出與投放。</li>
+<li><strong>不完整／受損的影片也能播</strong>：下載到一半（BT 的 <code>.!qB</code>、瀏覽器的 <code>.part</code>）、中間缺一段或被截斷的檔案可以直接播。進度列用紅色標出缺少的區段；播到中間的缺口會跳到下一段並提示跳過多少；後面還沒有資料時停下來等，不會跳到下一集，檔案補齊後自動接著播。檔案開頭或 MP4 索引還沒下載時，會說明不能播的原因。</li>
 <li><strong>媒體資訊</strong>（Ctrl+I）：容器、編碼、色彩、HDR、各音軌字幕；右鍵切換 mpv 統計資訊。</li>
 <li><strong>yt-dlp 版本檢查</strong>：播放網址時發現 yt-dlp 不是最新版會提醒；網址播放失敗且 yt-dlp 太舊（或沒有安裝）時，自動更新後重播一次（可在更新視窗關閉）。</li>
 <li><strong>一鍵更新</strong>：琥珀影音本體（從 GitHub Releases 下載新版，更新完可立即重新啟動並接著播）、mpv（CPU 支援 AVX2 時自動選 v3 版）、yt-dlp、著色器；舊版 libmpv 自動備份，可一鍵還原。啟動時每天最多檢查一次新版，可在更新視窗關閉。</li>
@@ -375,6 +384,7 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
    AI 消人聲、AI 字幕的執行程式與模型，第一次使用該功能時自動下載。</li>
 </ol>
 <p><strong>更新</strong>：使用右鍵選單「檢查更新」，或只把新的 <code>AmberPlayer.exe</code> 換上去。<strong>不要把新版整包解壓覆蓋</strong>，會蓋掉 <code>portable_config\</code> 裡你自己的設定。缺少操作手冊、背景圖片或檔案圖示時，新版啟動後會自動下載補上。</p>
+<p><strong>清理空間與記錄</strong>：右鍵 ›「清除快取、記錄、截圖」，可以分別清除播放快取、AI 快取、續播位置、最近播放、網址記錄和截圖（截圖移到資源回收筒）。</p>
 <p><strong>系統需求</strong>：Windows 10／11 64 位元。</p>
 <ul>
 <li><strong>AI 消人聲</strong>需要 <a href="https://aka.ms/vs/17/release/vc_redist.x64.exe">Microsoft Visual C++ 可轉散發套件</a>（大部分電腦已安裝；缺少時程式會提示並開啟下載頁）。</li>
@@ -385,11 +395,11 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <li>把影片拖進視窗，或按右鍵開啟檔案。</li>
 <li>不知道功能在哪裡？<strong>按 F1 搜尋。</strong></li>
 <li>想要適合動畫／電影的畫質？右鍵「情境模式」，或保持「自動依影片內容選擇」。</li>
-<li>已經有自己的 mpv 設定？右鍵「設定檔」可以改用外部的 mpv 設定資料夾（例如 <code>G:\mpv\portable_config</code>）。</li>
+<li>已經有自己的 mpv 設定？偏好設定 ›「設定檔與資料夾」可以改用外部的 mpv 設定資料夾（例如 <code>G:\mpv\portable_config</code>）。</li>
 </ul>
 <hr />
 <h2 id="_16">預設快捷鍵</h2>
-<p>可在右鍵「快捷鍵設定」或 <code>input.conf</code> 修改。</p>
+<p>可在偏好設定 ›「操作與快捷鍵」或 <code>input.conf</code> 修改。</p>
 <table>
 <thead>
 <tr>

@@ -86,11 +86,18 @@ fn diagnose(path: &str, err: i32, log: &str) -> &'static str {
         if !path.is_empty() && !p.exists() {
             return "missing";
         }
-        if [".part", ".crdownload", ".!ut", ".td", ".tmp", ".download", ".bc!"].iter().any(|e| lower.ends_with(e)) {
-            return "partial";
-        }
         if p.metadata().map(|m| m.len() == 0).unwrap_or(false) {
             return "empty";
+        }
+        // 下載到一半的檔案：說清楚缺的是哪裡
+        if crate::partial::head_missing(p) {
+            return "partial_head";
+        }
+        if crate::partial::mp4_index_missing(p) {
+            return "partial_index";
+        }
+        if [".part", ".crdownload", ".!ut", ".!qb", ".td", ".xltd", ".tmp", ".download", ".downloading", ".bc!"].iter().any(|e| lower.ends_with(e)) {
+            return "partial";
         }
         if has(&["permission denied", "access is denied", "access denied"]) {
             return "denied";

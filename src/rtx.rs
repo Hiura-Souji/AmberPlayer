@@ -4,6 +4,7 @@
 
 use crate::app::mpv;
 use crate::lang::{tr, trf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 const LABEL: &str = "@rtxvpp";
@@ -16,9 +17,25 @@ struct St {
 
 static ST: Mutex<St> = Mutex::new(St { vsr: false, hdr: false });
 static PREV: Mutex<Option<(String, Vec<String>)>> = Mutex::new(None);
+/// 這次執行已經從設定檔讀過上次的開關
+static RESTORED: AtomicBool = AtomicBool::new(false);
+/// 這次執行已經完整套用過（硬體解碼、關掉重複的放大）
+static APPLIED: AtomicBool = AtomicBool::new(false);
 
+/// 目前的開關。開關會記在設定檔裡：這次執行第一次用到時，沿用上次的狀態
 fn st() -> St {
-    *ST.lock().unwrap_or_else(|e| e.into_inner())
+    let mut g = ST.lock().unwrap_or_else(|e| e.into_inner());
+    if !RESTORED.swap(true, Ordering::Relaxed) && available() {
+        g.vsr = crate::appcfg::ext_on("rtx_vsr", false);
+        g.hdr = crate::appcfg::ext_on("rtx_hdr", false);
+    }
+    *g
+}
+
+fn set(s: St) {
+    *ST.lock().unwrap_or_else(|e| e.into_inner()) = s;
+    crate::appcfg::set_ext("rtx_vsr", if s.vsr { "yes" } else { "no" });
+    crate::appcfg::set_ext("rtx_hdr", if s.hdr { "yes" } else { "no" });
 }
 
 pub fn vsr_on() -> bool {
@@ -74,6 +91,7 @@ fn spec(s: St) -> Option<String> {
 
 /// 依目前狀態重新套用（切換開關、換檔案時）
 fn apply(s: St) {
+    APPLIED.store(true, Ordering::Relaxed);
     let m = mpv();
     m.cmd(&["vf", "remove", LABEL]);
     if !s.vsr && !s.hdr {
@@ -107,7 +125,7 @@ pub fn toggle_vsr() {
     }
     let mut s = st();
     s.vsr = !s.vsr;
-    *ST.lock().unwrap_or_else(|e| e.into_inner()) = s;
+    set(s);
     apply(s);
     let msg = if s.vsr { trf("rtx.vsr_on", &[&format!("{:.2}", scale())]) } else { tr("rtx.vsr_off") };
     mpv().cmd(&["show-text", &msg, "5000"]);
@@ -120,7 +138,7 @@ pub fn toggle_hdr() {
     }
     let mut s = st();
     s.hdr = !s.hdr;
-    *ST.lock().unwrap_or_else(|e| e.into_inner()) = s;
+    set(s);
     apply(s);
     mpv().cmd(&["show-text", &tr(if s.hdr { "rtx.hdr_on" } else { "rtx.hdr_off" }), "5000"]);
 }
@@ -129,7 +147,7 @@ pub fn toggle_hdr() {
 pub fn off() {
     let s = st();
     if s.vsr || s.hdr {
-        *ST.lock().unwrap_or_else(|e| e.into_inner()) = St::default();
+        set(St::default());
         apply(St::default());
     }
 }
@@ -137,11 +155,20 @@ pub fn off() {
 /// 換檔案：影片高度不同，重算放大倍率
 pub fn on_file_loaded() {
     let s = st();
-    if s.vsr || s.hdr {
-        let m = mpv();
-        m.cmd(&["vf", "remove", LABEL]);
-        if let Some(v) = spec(s) {
-            m.cmd(&["vf", "add", &v]);
+    if !(s.vsr || s.hdr) {
+        return;
+    }
+    if !APPLIED.load(Ordering::Relaxed) {
+        // 上次開著：這次執行第一次播放時完整套用，並提示一下（不然會以為畫質增強被關掉了）
+        apply(s);
+        if mpv().get_i64("height").unwrap_or(0) > 0 {
+            mpv().cmd(&["show-text", &tr("rtx.restored"), "4000"]);
         }
+        return;
+    }
+    let m = mpv();
+    m.cmd(&["vf", "remove", LABEL]);
+    if let Some(v) = spec(s) {
+        m.cmd(&["vf", "add", &v]);
     }
 }

@@ -182,6 +182,8 @@ const ID_SCENE_MEMC: u32 = 8706;
 const ID_SIDE_BAR: u32 = 8707;
 const ID_MUSIC_PAGE: u32 = 8708;
 const ID_MANUAL: u32 = 8709;
+pub const ID_CLEANUP: u32 = 8890;
+const ID_SHOT_DIR: u32 = 8891;
 /// 背景圖片資料夾裡的圖
 const BG_BASE: u32 = 8900;
 const ID_HW_INFO: u32 = 8697;
@@ -500,13 +502,6 @@ fn build() -> M {
         after.item(AFTER_BASE + i as u32, &tr(k), cur_after == i as u32, true);
     }
     play.sub(&tr("ext.after"), after);
-    let tmm = M::new();
-    let tm_cur = crate::bar::time_mode();
-    for (i, k) in ["tm.elapsed", "tm.remaining", "tm.countdown"].iter().enumerate() {
-        tmm.item(TIMEMODE_BASE + i as u32, &tr(k), tm_cur == i as u32, true);
-    }
-    play.sub(&tr("menu.time_mode"), tmm);
-    play.item(ID_PAUSE_MIN, &tr("ft.pause_min"), crate::feats::pause_minimize_on(), true);
     let tm = M::new();
     let left = crate::extras::timer_left();
     for (i, mins) in crate::extras::TIMER_MINUTES.iter().enumerate() {
@@ -519,7 +514,6 @@ fn build() -> M {
         None => tr("ext.timer"),
     };
     play.sub(&tlabel, tm);
-    play.item(ID_HOLD, &tr("hold.menu"), crate::input::hold_on(), true);
     root.sub(&tr("menu.play"), play);
 
     let vid = M::new();
@@ -591,6 +585,8 @@ fn build() -> M {
     view.sep();
     view.item(ID_VIEW_RESET, &format!("{}\tAlt+BS", tr("ext.view_reset_m")), false, loaded);
     vid.sub(&tr("ext.view"), view);
+    // 比較少用的畫面功能
+    let adv = M::new();
     let vr = M::new();
     let cur_vr = crate::feats::vr_mode();
     vr.item(ID_VR_OFF, &tr("ft.vr_none"), cur_vr.is_none(), true);
@@ -599,7 +595,7 @@ fn build() -> M {
     }
     vr.sep();
     vr.item(0, &tr("ft.vr_hint"), false, false);
-    vid.sub(&tr("ft.vr"), vr);
+    adv.sub(&tr("ft.vr"), vr);
     // 濾鏡（本次播放，要永久生效請到偏好設定的「濾鏡」頁）
     let qf = M::new();
     for (i, (key, on)) in crate::feats::quick_filters().iter().enumerate() {
@@ -608,7 +604,7 @@ fn build() -> M {
     qf.item(ID_DEBAND, &tr("qf.deband"), mp.get_bool("deband"), true);
     qf.sep();
     qf.add(ID_PREFS_FILTER, &tr("qf.prefs"));
-    vid.sub(&tr("qf.menu"), qf);
+    adv.sub(&tr("qf.menu"), qf);
     let colm = M::new();
     let cur_col = crate::more::color_mode();
     colm.item(ID_COL_NORMAL, &tr("mo.col_normal"), cur_col.is_none(), loaded);
@@ -623,36 +619,41 @@ fn build() -> M {
     for (i, (label, _)) in crate::feats::CROP_RATIOS.iter().enumerate() {
         cr.item(CROP_BASE + i as u32, label, false, loaded);
     }
-    vid.sub(&tr("crop.menu"), cr);
+    adv.sub(&tr("crop.menu"), cr);
     let s3 = M::new();
     let cur3 = crate::feats::stereo_mode();
     s3.item(ID_3D_OFF, &tr("s3d.off"), cur3.is_none(), loaded);
     for (i, (k, _)) in crate::feats::STEREO_MODES.iter().enumerate() {
         s3.item(S3D_BASE + i as u32, &tr(k), cur3 == Some(i), loaded);
     }
-    vid.sub(&tr("s3d.menu"), s3);
+    adv.sub(&tr("s3d.menu"), s3);
+    vid.sub(&tr("menu.adv_view"), adv);
     vid.sep();
     vid.add(ID_ADJUST, &format!("{}\tF7", tr("menu.adjust")));
     vid.sep();
-    vid.item(ID_SHOT, &format!("{}\tCtrl+E", tr("menu.shot")), false, loaded);
-    vid.item(ID_SHOT_VIDEO, &tr("menu.shot_video"), false, loaded);
-    vid.item(ID_SHOT_CLIP, &tr("md.shot_clip_m"), false, loaded);
-    vid.item(ID_BURST, &tr("md.burst"), false, loaded);
+    // 截圖與匯出（主選單）
+    let exp = M::new();
+    exp.item(ID_SHOT, &format!("{}\tCtrl+E", tr("menu.shot")), false, loaded);
+    exp.item(ID_SHOT_VIDEO, &tr("menu.shot_video"), false, loaded);
+    exp.item(ID_SHOT_CLIP, &tr("md.shot_clip_m"), false, loaded);
+    exp.item(ID_BURST, &tr("md.burst"), false, loaded);
     let sg = M::new();
     let (gc, gr) = crate::feats::sheet_grid();
     for (i, (c, r)) in crate::feats::SHEET_GRIDS.iter().enumerate() {
         sg.item(SHEET_BASE + i as u32, &format!("{c} × {r}"), (gc, gr) == (*c, *r), loaded && !crate::media::protected());
     }
-    vid.sub(&tr("md.sheet"), sg);
-    vid.sep();
+    exp.sub(&tr("md.sheet"), sg);
+    exp.sep();
+    exp.add(ID_SHOT_DIR, &tr("shot.open_dir"));
+    exp.sep();
     let clip_ok = loaded && !crate::media::protected();
     let has_ab = crate::media::ab_range().is_some();
-    vid.item(ID_CLIP_MP4, &tr(if has_ab { "md.clip_mp4" } else { "md.clip_mp4_need" }), false, clip_ok);
-    vid.item(ID_CLIP_GIF, &tr(if has_ab { "md.clip_gif" } else { "md.clip_gif_need" }), false, clip_ok);
-    vid.item(ID_CONV_MP4, &tr("mo.conv_mp4"), false, clip_ok);
-    vid.item(ID_CONV_MP3, &tr("mo.conv_mp3"), false, clip_ok);
-    vid.item(ID_CLIP_MP3, &tr(if has_ab { "md.clip_mp3" } else { "md.clip_mp3_need" }), false, clip_ok);
-    vid.sep();
+    exp.item(ID_CLIP_MP4, &tr(if has_ab { "md.clip_mp4" } else { "md.clip_mp4_need" }), false, clip_ok);
+    exp.item(ID_CLIP_GIF, &tr(if has_ab { "md.clip_gif" } else { "md.clip_gif_need" }), false, clip_ok);
+    exp.item(ID_CLIP_MP3, &tr(if has_ab { "md.clip_mp3" } else { "md.clip_mp3_need" }), false, clip_ok);
+    exp.sep();
+    exp.item(ID_CONV_MP4, &tr("mo.conv_mp4"), false, clip_ok);
+    exp.item(ID_CONV_MP3, &tr("mo.conv_mp3"), false, clip_ok);
     vid.item(ID_MEDIAINFO, &format!("{}\tCtrl+I", tr("mi.menu")), false, loaded);
     vid.item(ID_STATS, &format!("{}\tI", tr("mi.stats")), false, loaded);
     root.sub(&tr("menu.video"), vid);
@@ -660,23 +661,24 @@ fn build() -> M {
     let aud = M::new();
     let (at, _) = tracks_menu(&tracks, "audio", AID_BASE);
     aud.sub(&tr("menu.atrack"), at);
-    aud.sep();
-    aud.item(ID_MUTE, &format!("{}\tM", tr("menu.mute")), mp.get_bool("mute"), true);
-    aud.add(ID_VOL_UP, &format!("{}\t↑", tr("menu.vol_up")));
-    aud.add(ID_VOL_DN, &format!("{}\t↓", tr("menu.vol_dn")));
-    aud.sep();
-    aud.add(ID_ADELAY_UP, &tr("menu.adelay_up"));
-    aud.add(ID_ADELAY_DN, &tr("menu.adelay_dn"));
-    aud.add(ID_ADELAY_RST, &tr("menu.adelay_rst"));
-    aud.item(ID_PREF_EXT_AUDIO, &tr("menu.pref_ext_audio"), crate::appcfg::get().prefer_external_audio, true);
     let dev = M::new();
     for (i, (_, label, on)) in crate::extras::audio_devices().iter().take(ADEV_MAX).enumerate() {
         dev.item(ADEV_BASE + i as u32, &label.replace('&', "&&"), *on, true);
     }
     aud.sub(&tr("ext.adev"), dev);
+    aud.item(ID_PREF_EXT_AUDIO, &tr("menu.pref_ext_audio"), crate::appcfg::get().prefer_external_audio, true);
     aud.sep();
-    aud.item(ID_AFX_VOICE, &tr("afx.voice"), crate::audiofx::voice_on(), true);
-    aud.item(ID_AFX_NORM, &tr("afx.norm"), crate::audiofx::norm_on(), true);
+    aud.item(ID_MUTE, &format!("{}\tM", tr("menu.mute")), mp.get_bool("mute"), true);
+    aud.add(ID_VOL_UP, &format!("{}\t↑", tr("menu.vol_up")));
+    aud.add(ID_VOL_DN, &format!("{}\t↓", tr("menu.vol_dn")));
+    aud.item(ID_REMEMBER_VOL, &tr("ft.remember_vol"), crate::feats::remember_volume(), true);
+    aud.sep();
+    // 音效
+    let fx = M::new();
+    fx.item(ID_AFX_VOICE, &tr("afx.voice"), crate::audiofx::voice_on(), true);
+    fx.item(ID_AFX_NORM, &tr("afx.norm"), crate::audiofx::norm_on(), true);
+    fx.add(ID_ADJUST, &format!("{}\tF7", tr("menu.eq")));
+    fx.sep();
     let pm = M::new();
     let cur_p = crate::more::pitch();
     for k in (-6..=6).rev() {
@@ -686,17 +688,20 @@ fn build() -> M {
             pm.item(PITCH_BASE + (k + 12) as u32, &format!("{k:+}"), cur_p == k, loaded);
         }
     }
-    aud.sub(&trf("mo.pitch_menu", &[&format!("{cur_p:+}")]), pm);
+    fx.sub(&trf("mo.pitch_menu", &[&format!("{cur_p:+}")]), pm);
     let chm = M::new();
     let cur_ch = crate::more::channel_mode();
     chm.item(ID_CH_NORMAL, &tr("mo.ch_normal"), cur_ch.is_none(), loaded);
     for (i, (k, _)) in crate::more::CHANNEL_MODES.iter().enumerate() {
         chm.item(CH_BASE + i as u32, &tr(k), cur_ch == Some(i), loaded);
     }
-    aud.sub(&tr("mo.ch_menu"), chm);
-    aud.item(ID_REMEMBER_VOL, &tr("ft.remember_vol"), crate::feats::remember_volume(), true);
-    aud.item(ID_KARAOKE, &tr("ft.karaoke"), crate::feats::karaoke_on(), loaded);
-    aud.item(ID_AI_KARAOKE, &tr("ai.menu"), crate::vocal::enabled(), true);
+    fx.sub(&tr("mo.ch_menu"), chm);
+    aud.sub(&tr("menu.afx"), fx);
+    // 消人聲：快速（即時）與 AI 兩種放在一起
+    let voc = M::new();
+    voc.item(ID_KARAOKE, &tr("vocal.fast"), crate::feats::karaoke_on(), loaded);
+    voc.item(ID_AI_KARAOKE, &tr("vocal.ai"), crate::vocal::enabled(), true);
+    voc.sep();
     let aim = M::new();
     if let Some(st) = crate::vocal::status_text() {
         aim.item(ID_AI_STATUS, &st, false, false);
@@ -714,8 +719,13 @@ fn build() -> M {
     aim.sep();
     aim.add(ID_AI_CLEAR, &trf("ai.clear", &[&format!("{:.0}", crate::vocal::cache_mb())]));
     aim.add(ID_AI_DIR, &tr("ai.open_dir"));
-    aud.sub(&tr("ai.settings"), aim);
-    aud.add(ID_ADJUST, &format!("{}\tF7", tr("menu.eq")));
+    voc.sub(&tr("ai.settings"), aim);
+    aud.sub(&tr("menu.vocal"), voc);
+    let ad = M::new();
+    ad.add(ID_ADELAY_UP, &tr("menu.adelay_up"));
+    ad.add(ID_ADELAY_DN, &tr("menu.adelay_dn"));
+    ad.add(ID_ADELAY_RST, &tr("menu.adelay_rst"));
+    aud.sub(&tr("menu.adelay"), ad);
     aud.sep();
     let viz = M::new();
     let page = crate::music::enabled();
@@ -732,7 +742,6 @@ fn build() -> M {
 
     let sub = M::new();
     let (st, _) = tracks_menu(&tracks, "sub", SID_BASE);
-    sub.sub(&tr("menu.strack"), st);
     let s2 = M::new();
     let sec = crate::extras::secondary_sid();
     for t in tracks.as_array() {
@@ -745,10 +754,6 @@ fn build() -> M {
     s2.sep();
     s2.item(ID_SUB2_OFF, &tr("ext.sub2_none"), sec <= 0, true);
     s2.add(ID_SUB2_PREFS, &tr("subdl.sub2_prefs"));
-    sub.sub(&tr("ext.sub2"), s2);
-    sub.add(ID_SUB_OFF, &tr("menu.sub_off"));
-    sub.add(ID_OPEN_SUB, &tr("menu.sub_load"));
-    sub.item(ID_SUBDL, &tr("subdl.menu"), false, loaded);
     // 彈幕
     let dm = M::new();
     dm.item(ID_DM, &tr("dm.show"), crate::danmaku::on(), true);
@@ -778,8 +783,6 @@ fn build() -> M {
     dm.item(ID_DM_HIDE_BOTTOM, &tr("dm.hide_bottom"), crate::danmaku::hide_bottom(), true);
     dm.item(ID_DM_HIDE_COLOR, &tr("dm.hide_color"), crate::danmaku::hide_color(), true);
     dm.add(ID_DM_BLOCK, &tr("dm.block"));
-    sub.sub(&tr("dm.menu"), dm);
-    sub.item(ID_WH, &tr("wh.menu"), crate::aisub::active(), loaded);
     let whm = M::new();
     if let Some(st) = crate::aisub::status_text() {
         whm.item(ID_WH_STATUS, &st, false, false);
@@ -822,16 +825,11 @@ fn build() -> M {
     whm.sep();
     whm.item(ID_WH_SAVE, &tr("wh.save"), false, crate::aisub::active());
     whm.add(ID_WH_DIR, &tr("wh.open_dir"));
-    sub.sub(&tr("wh.settings"), whm);
     let tools = M::new();
     tools.add(ID_SUBFONTS, &tr("sf.menu"));
     tools.add(ID_AUTOSYNC, &tr("as.menu"));
     tools.add(ID_SUBTIME, &tr("st.menu"));
     tools.add(ID_FONTORG, &tr("fo.menu"));
-    sub.sub(&tr("menu.subtools"), tools);
-    sub.item(ID_PREF_EXT_SUB, &tr("menu.pref_ext_sub"), crate::appcfg::get().prefer_external_sub, true);
-    sub.item(ID_SMART_SUB, &tr("ft.smart_sub"), crate::feats::smart_sub_on(), true);
-    sub.item(ID_SUBLIST, &tr("mo.subs_menu"), false, loaded);
     let trm = M::new();
     trm.item(ID_TRANSLATE, &tr("ft.tr_toggle"), crate::feats::translate_on(), true);
     trm.sep();
@@ -839,20 +837,41 @@ fn build() -> M {
     for (i, (code, name)) in crate::feats::TR_LANGS.iter().enumerate() {
         trm.item(TRL_BASE + i as u32, name, tl == *code, true);
     }
-    sub.sub(&tr("ft.tr"), trm);
     let mg = M::new();
     let mm = crate::feats::margin_mode();
     for (i, k) in crate::feats::MARGIN_MODES.iter().enumerate() {
         mg.item(MARGIN_BASE + i as u32, &tr(&format!("ft.margin_m_{k}")), mm == *k, true);
     }
-    sub.sub(&tr("ft.margin"), mg);
-    sub.sep();
+    // 組合：開關與軌道｜載入與搜尋｜調整、AI、工具、彈幕｜選字幕的規則
     sub.item(ID_SUB_VIS, &tr("menu.sub_vis"), mp.get_bool("sub-visibility"), true);
-    sub.add(ID_SDELAY_UP, &tr("menu.sdelay_up"));
-    sub.add(ID_SDELAY_DN, &tr("menu.sdelay_dn"));
-    sub.add(ID_SDELAY_RST, &tr("menu.sdelay_rst"));
-    sub.add(ID_SSCALE_UP, &tr("menu.sscale_up"));
-    sub.add(ID_SSCALE_DN, &tr("menu.sscale_dn"));
+    sub.sub(&tr("menu.strack"), st);
+    sub.sub(&tr("ext.sub2"), s2);
+    sub.sep();
+    sub.add(ID_OPEN_SUB, &tr("menu.sub_load"));
+    sub.item(ID_SUBDL, &tr("subdl.menu"), false, loaded);
+    sub.item(ID_SUBLIST, &tr("mo.subs_menu"), false, loaded);
+    sub.sep();
+    let sadj = M::new();
+    sadj.add(ID_SDELAY_UP, &tr("menu.sdelay_up"));
+    sadj.add(ID_SDELAY_DN, &tr("menu.sdelay_dn"));
+    sadj.add(ID_SDELAY_RST, &tr("menu.sdelay_rst"));
+    sadj.sep();
+    sadj.add(ID_SSCALE_UP, &tr("menu.sscale_up"));
+    sadj.add(ID_SSCALE_DN, &tr("menu.sscale_dn"));
+    sadj.sep();
+    sadj.sub(&tr("ft.margin"), mg);
+    sub.sub(&tr("menu.sub_adjust"), sadj);
+    let sai = M::new();
+    sai.item(ID_WH, &tr("wh.menu"), crate::aisub::active(), loaded);
+    sai.sub(&tr("wh.settings"), whm);
+    sai.sep();
+    sai.sub(&tr("ft.tr"), trm);
+    sub.sub(&tr("menu.sub_ai"), sai);
+    sub.sub(&tr("menu.subtools"), tools);
+    sub.sub(&tr("dm.menu"), dm);
+    sub.sep();
+    sub.item(ID_PREF_EXT_SUB, &tr("menu.pref_ext_sub"), crate::appcfg::get().prefer_external_sub, true);
+    sub.item(ID_SMART_SUB, &tr("ft.smart_sub"), crate::feats::smart_sub_on(), true);
     root.sub(&tr("menu.sub"), sub);
 
     let pl = M::new();
@@ -912,15 +931,28 @@ fn build() -> M {
     }
     scm.add(ID_HW_INFO, &tr("hw.menu_info"));
     root.sub(&trf("sc.menu", &[&cur_sc.label()]), scm);
+    root.sub(&tr("menu.shot_export"), exp);
 
     root.sep();
     root.item(ID_FULL, &format!("{}\tEnter", tr("menu.full")), mp.get_bool("fullscreen"), true);
-    root.item(ID_ONTOP, &format!("{}\tCtrl+T", tr("menu.ontop")), mp.get_bool("ontop"), true);
-    root.item(ID_ONTOP_PLAYING, &tr("ft.ontop_playing"), crate::feats::ontop_playing(), true);
-    root.item(ID_MINI, &format!("{}\tCtrl+M", tr("menu.mini")), app::is_mini(), true);
-    root.add(ID_NEW_WINDOW, &tr("mi.new_window"));
-    root.sep();
-    // 佈景主題：深色／淺色另外切換，每個主題只列一次；主題色可自訂
+    let win = M::new();
+    win.item(ID_ONTOP, &format!("{}\tCtrl+T", tr("menu.ontop")), mp.get_bool("ontop"), true);
+    win.item(ID_ONTOP_PLAYING, &tr("ft.ontop_playing"), crate::feats::ontop_playing(), true);
+    win.item(ID_MINI, &format!("{}\tCtrl+M", tr("menu.mini")), app::is_mini(), true);
+    win.item(ID_BORDERLESS, &tr("menu.borderless"), app::is_borderless(), true);
+    let fm = M::new();
+    let cur_m = crate::feats::fs_monitor_index();
+    fm.item(FSMON_BASE, &tr("ft.fs_auto"), cur_m == 0, true);
+    for (i, mo) in crate::feats::monitors().iter().enumerate().take(15) {
+        let r = mo.rect;
+        let label = format!("{} {}  ({}×{}){}", tr("ft.fs_monitor"), i + 1, r.right - r.left, r.bottom - r.top, if mo.primary { format!("  {}", tr("ft.fs_primary")) } else { String::new() });
+        fm.item(FSMON_BASE + 1 + i as u32, &label, cur_m == i + 1, true);
+    }
+    win.sub(&tr("ft.fs_screen"), fm);
+    win.sep();
+    win.add(ID_NEW_WINDOW, &tr("mi.new_window"));
+    root.sub(&tr("menu.window"), win);
+    // 外觀：佈景主題（深色／淺色另外切換，每個主題只列一次；主題色可自訂）＋控制列、工具列
     let tm = M::new();
     let cur = theme::cur_id();
     let cur_dark = theme::cur().dark;
@@ -974,24 +1006,7 @@ fn build() -> M {
     cm.add(ID_THEME_DIR, &tr("menu.theme_dir"));
     let ctitle = if cur_custom { format!("{}　✓", tr("menu.tg_custom")) } else { tr("menu.tg_custom") };
     tm.sub(&ctitle, cm);
-    root.sub(&tr("menu.themes"), tm);
-
-    let look = M::new();
-    look.item(ID_SHOW_BAR, &tr("menu.show_bar"), crate::appcfg::get().show_bar, true);
-    if crate::side::available() {
-        look.item(ID_SIDE_BAR, &tr("menu.side_bar"), crate::side::wanted(), true);
-    }
-    look.item(ID_BORDERLESS, &tr("menu.borderless"), app::is_borderless(), true);
-    look.item(ID_BAR_FLOAT, &tr("menu.bar_float"), crate::appcfg::get().bar_float, true);
-    let fm = M::new();
-    let cur_m = crate::feats::fs_monitor_index();
-    fm.item(FSMON_BASE, &tr("ft.fs_auto"), cur_m == 0, true);
-    for (i, mo) in crate::feats::monitors().iter().enumerate().take(15) {
-        let r = mo.rect;
-        let label = format!("{} {}  ({}×{}){}", tr("ft.fs_monitor"), i + 1, r.right - r.left, r.bottom - r.top, if mo.primary { format!("  {}", tr("ft.fs_primary")) } else { String::new() });
-        fm.item(FSMON_BASE + 1 + i as u32, &label, cur_m == i + 1, true);
-    }
-    look.sub(&tr("ft.fs_screen"), fm);
+    tm.sep();
     let bs = M::new();
     let cur_bs = crate::bar::bar_style_key();
     for (i, (k, label)) in crate::bar::BAR_STYLES.iter().enumerate() {
@@ -1003,10 +1018,16 @@ fn build() -> M {
         bb.item(BARBTN_BASE + i as u32, &crate::bar::btn_label(*b).replace('&', "&&"), !crate::bar::btn_hidden(*b), *b != crate::bar::Btn::Play);
     }
     bs.sub(&tr("bs.buttons"), bb);
-    look.sub(&tr("bs.menu"), bs);
-    root.sub(&tr("menu.look"), look);
+    tm.sub(&tr("bs.menu"), bs);
+    tm.item(ID_SHOW_BAR, &tr("menu.show_bar"), crate::appcfg::get().show_bar, true);
+    tm.item(ID_BAR_FLOAT, &tr("menu.bar_float"), crate::appcfg::get().bar_float, true);
+    if crate::side::available() {
+        tm.item(ID_SIDE_BAR, &tr("menu.side_bar"), crate::side::wanted(), true);
+    }
+    root.sub(&tr("menu.look"), tm);
     root.sep();
     root.add(ID_SETTINGS, &format!("{}\tF5", tr("menu.settings")));
+    root.add(ID_CLEANUP, &tr("cu.menu"));
     root.add(ID_UPDATE, &tr("menu.update"));
     let hm = M::new();
     if crate::help::manual().is_some() {
@@ -1020,6 +1041,15 @@ fn build() -> M {
     // 指令面板（F1）額外搜尋得到的項目：已移到偏好設定，但用搜尋還是找得到
     if PALETTE_BUILD.with(|c| c.get()) {
         let extra = M::new();
+        let tmm = M::new();
+        let tm_cur = crate::bar::time_mode();
+        for (i, k) in ["tm.elapsed", "tm.remaining", "tm.countdown"].iter().enumerate() {
+            tmm.item(TIMEMODE_BASE + i as u32, &tr(k), tm_cur == i as u32, true);
+        }
+        extra.sub(&tr("menu.time_mode"), tmm);
+        extra.item(ID_PAUSE_MIN, &tr("ft.pause_min"), crate::feats::pause_minimize_on(), true);
+        extra.item(ID_HOLD, &tr("hold.menu"), crate::input::hold_on(), true);
+        extra.add(ID_SUB_OFF, &tr("menu.sub_off"));
         // 待機畫面自訂（portable_config\idle.ini）
         let ic = M::new();
         let icfg = crate::idlecfg::get();
@@ -1369,6 +1399,8 @@ pub fn run(cmd: u32) {
     match cmd {
         ID_PALETTE => crate::palette::open(),
         ID_MANUAL => crate::help::open_manual(),
+        ID_CLEANUP => crate::cleanup::open(),
+        ID_SHOT_DIR => crate::media::open_shot_dir(),
         ID_HELP => crate::help::open(None),
         ID_WELCOME => crate::welcome::open(),
         ID_SCENE_AUTO => crate::scene::toggle_auto(),
@@ -1669,8 +1701,8 @@ pub fn run(cmd: u32) {
         ID_SUB_OFF => m.cmd_str("osd-msg set sid no"),
         ID_DEINT => m.cmd_str("osd-msg cycle deinterlace"),
         ID_HWDEC => m.cmd_str("osd-msg cycle-values hwdec auto-safe no"),
-        ID_SHOT => m.cmd_str("osd-msg screenshot"),
-        ID_SHOT_VIDEO => m.cmd_str("osd-msg screenshot video"),
+        ID_SHOT => crate::media::shot(true),
+        ID_SHOT_VIDEO => crate::media::shot(false),
         ID_FULL => m.cmd(&["cycle", "fullscreen"]),
         ID_ONTOP => m.cmd(&["cycle", "ontop"]),
         ID_SETTINGS => crate::prefs::open(),

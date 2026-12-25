@@ -116,7 +116,32 @@ pub fn burst(n: u32) {
 
 static SHEET: AtomicBool = AtomicBool::new(false);
 
-fn shot_dir() -> String {
+/// 截圖存檔：影片的原始解析度，不受視窗大小影響。subs＝連字幕一起
+pub fn shot(subs: bool) {
+    let m = mpv();
+    if m.get_bool("idle-active") || m.get_str("vid").is_none_or(|v| v == "no") {
+        crate::music::toast_idle(&tr("shot.none"), 2500);
+        osd(&tr("shot.none"));
+        return;
+    }
+    // 存 PNG 要一點時間，放背景做，介面不會頓
+    std::thread::spawn(move || {
+        let _ = std::fs::create_dir_all(shot_dir());
+        let r = mpv().command_ret(&["screenshot", if subs { "subtitles" } else { "video" }]);
+        match r.as_ref().and_then(|n| n.get("filename")).and_then(|n| n.as_str()) {
+            Some(f) => osd(&trf("shot.saved", &[f.rsplit(['/', '\\']).next().unwrap_or(f)])),
+            None => osd(&tr("shot.fail")),
+        }
+    });
+}
+
+pub fn open_shot_dir() {
+    let d = shot_dir().replace('/', "\\");
+    let _ = std::fs::create_dir_all(&d);
+    crate::util::shell_open(&d, None);
+}
+
+pub fn shot_dir() -> String {
     let m = mpv();
     let raw = m.get_str("screenshot-directory").unwrap_or_default();
     let d = if raw.is_empty() { String::new() } else { m.command_ret(&["expand-path", &raw]).and_then(|n| n.as_str().map(|s| s.to_string())).unwrap_or_default() };

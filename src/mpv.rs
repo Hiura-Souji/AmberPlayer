@@ -224,6 +224,8 @@ pub enum Event {
     EndFile,
     FileLoaded,
     VideoReconfig,
+    /// 開始跳轉（由指令觸發；資料缺損造成的時間跳動不會有這個事件）
+    Seek,
     PlaybackRestart,
     Property(String, Node),
     ClientMessage(Vec<String>),
@@ -706,6 +708,7 @@ impl Mpv {
                 }
                 8 => Event::FileLoaded,
                 17 => Event::VideoReconfig,
+                20 => Event::Seek,
                 21 => Event::PlaybackRestart,
                 16 if !ev.data.is_null() => {
                     let m = &*(ev.data as *const RawClientMessage);
