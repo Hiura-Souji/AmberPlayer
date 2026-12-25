@@ -60,6 +60,10 @@ const fn it(key: &'static str, id: &'static str, kind: Kind) -> Item {
 
 const AUTOLOAD: &[(&str, &str)] = &[("no", "pf.al.no"), ("exact", "pf.al.exact"), ("fuzzy", "pf.al.fuzzy"), ("all", "pf.al.all")];
 
+/// 一頁最多放幾項：分頁高 506、每項 62，不能捲動，多的會被視窗下緣切掉（測試會檢查）
+#[cfg(test)]
+const MAX_ROWS: usize = 8;
+
 const PAGES: &[(&str, &[Item])] = &[
     (
         "pf.page.general",
@@ -81,9 +85,7 @@ const PAGES: &[(&str, &[Item])] = &[
             it("loop-playlist", "loop_list", Kind::Check("inf", "no")),
             it("loop-file", "loop_file", Kind::Check("inf", "no")),
             it("hr-seek", "hr_seek", Kind::Choice(&[("default", "pf.hs.default"), ("yes", "pf.hs.yes"), ("no", "pf.hs.no")])),
-            it("app:hold_speed", "hold_speed", Kind::Check("yes", "no")),
             it("app:pause_min", "pause_min", Kind::Check("yes", "no")),
-            it("app:time_mode", "time_mode", Kind::Choice(&[("0", "tm.elapsed"), ("1", "tm.remaining"), ("2", "tm.countdown")])),
             it("screenshot-format", "shot_fmt", Kind::Choice(&[("png", "PNG"), ("jpg", "JPG"), ("webp", "WebP"), ("jxl", "JPEG XL")])),
             it("screenshot-directory", "shot_dir", Kind::Folder),
         ],
@@ -240,7 +242,6 @@ const PAGES: &[(&str, &[Item])] = &[
             it("act:ui_font", "ui_font", Kind::Action(crate::menu::ID_UI_FONT)),
             it("app:ui_scale", "ui_scale", Kind::Choice(&[("90", "90%"), ("100", "100%"), ("110", "110%"), ("125", "125%"), ("150", "150%"), ("175", "175%")])),
             it("app:opacity", "opacity", Kind::Choice(&[("100", "100%"), ("90", "90%"), ("80", "80%"), ("70", "70%"), ("60", "60%"), ("50", "50%")])),
-            it("app:builtin_thumbs", "thumbs", Kind::Check("yes", "no")),
             it("app:use_uosc", "use_uosc", Kind::Check("yes", "no")),
             it(
                 "app:festival_logo",
@@ -268,6 +269,8 @@ const PAGES: &[(&str, &[Item])] = &[
             it("osd-bar", "osd_bar", Kind::Check("yes", "no")),
             it("osd-duration", "osd_dur", Kind::Choice(&[("1000", "pf.sec1"), ("2000", "pf.sec2"), ("3000", "pf.sec3")])),
             it("osd-font", "osd_font", Kind::Font),
+            it("app:time_mode", "time_mode", Kind::Choice(&[("0", "tm.elapsed"), ("1", "tm.remaining"), ("2", "tm.countdown")])),
+            it("app:builtin_thumbs", "thumbs", Kind::Check("yes", "no")),
         ],
     ),
     (
@@ -275,6 +278,7 @@ const PAGES: &[(&str, &[Item])] = &[
         &[
             it("app:wheel_mode", "wheel", Kind::Choice(&[("volume", "mo.wheel_volume"), ("seek", "mo.wheel_seek"), ("none", "mo.wheel_none")])),
             it("app:gestures", "gestures", Kind::Check("yes", "no")),
+            it("app:hold_speed", "hold_speed", Kind::Check("yes", "no")),
             it("act:keys", "keys", Kind::Action(crate::menu::ID_KEYS)),
             it("act:edit_input", "edit_input", Kind::Action(crate::menu::ID_EDIT_INPUT)),
         ],
@@ -362,6 +366,49 @@ thread_local! {
 }
 
 static HWND_PREFS: AtomicIsize = AtomicIsize::new(0);
+/// 版面的放大比例（%）。「介面大小」調大時字會變大，欄位、列高、視窗也要跟著放大，
+/// 不然文字會被切掉；但最多放大到螢幕工作區放得下為止。開啟視窗時決定。
+static ZOOM: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(100);
+
+fn zoom() -> i32 {
+    ZOOM.load(Ordering::Relaxed)
+}
+
+/// 版面尺寸：DPI 縮放再乘上 zoom()
+fn zs(v: i32, dpi: u32) -> i32 {
+    sc(v * zoom() / 100, dpi)
+}
+
+/// 字型：實際大小＝px × zoom()。make_font 會自己乘上「介面大小」，
+/// 放大時先除回來，才不會在視窗放不下、zoom 比介面大小小的時候字比欄位大
+fn zfont(px: i32, dpi: u32, face: &str) -> HFONT {
+    let scale = ui_font().1.max(70);
+    make_font(if scale > 100 { px * zoom() / scale } else { px }, dpi, face)
+}
+
+/// 依「介面大小」和螢幕工作區決定放大比例；回傳工作區（放大時用來把視窗擺在裡面）
+unsafe fn pick_zoom(d: u32, style: u32) -> RECT {
+    let mut mi: MONITORINFO = std::mem::zeroed();
+    mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+    GetMonitorInfoW(MonitorFromWindow(hmain(), MONITOR_DEFAULTTONEAREST), &mut mi);
+    let work = mi.rcWork;
+    let mut z = ui_font().1.clamp(100, 200);
+    if z > 100 {
+        // 視窗外框不跟著放大，先扣掉再算放得下幾 %
+        let mut nc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        AdjustWindowRectExForDpi(&mut nc, style, 0, 0, d);
+        let (ncw, nch) = (nc.right - nc.left, nc.bottom - nc.top);
+        let fit_w = (work.right - work.left - ncw) * 100 / sc(BASE_W, d).max(1);
+        let fit_h = (work.bottom - work.top - nch) * 100 / sc(BASE_H, d).max(1);
+        z = z.min(fit_w).min(fit_h).max(100);
+    }
+    ZOOM.store(z, Ordering::Relaxed);
+    work
+}
+
+/// 偏好設定視窗（100% 時）的內容大小
+const BASE_W: i32 = 840;
+const BASE_H: i32 = 620;
 
 pub fn hwnd() -> HWND {
     HWND_PREFS.load(Ordering::Relaxed) as HWND
@@ -448,10 +495,14 @@ fn open_page(page: usize) {
     }
     unsafe {
         let d = dpi_of(hmain());
-        let s = |v: i32| sc(v, d);
         let style = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
-        let mut rc = RECT { left: 0, top: 0, right: s(840), bottom: s(620) };
+        let work = pick_zoom(d, style);
+        let s = |v: i32| zs(v, d);
+        let mut rc = RECT { left: 0, top: 0, right: s(BASE_W), bottom: s(BASE_H) };
         AdjustWindowRectExForDpi(&mut rc, style, 0, 0, d);
+        // 放大後視窗比較大，直接擺在工作區正中間，不會有一部分跑到螢幕外
+        let (ww, wh) = (rc.right - rc.left, rc.bottom - rc.top);
+        let (wx, wy) = if zoom() > 100 { ((work.left + work.right - ww) / 2, ((work.top + work.bottom - wh) / 2).max(work.top)) } else { (CW_USEDEFAULT, CW_USEDEFAULT) };
         let cls = w(CLASS);
         let title = w(&tr("pf.title"));
         let win = CreateWindowExW(
@@ -459,10 +510,10 @@ fn open_page(page: usize) {
             cls.as_ptr(),
             title.as_ptr(),
             style,
-            CW_USEDEFAULT,
-            CW_USEDEFAULT,
-            rc.right - rc.left,
-            rc.bottom - rc.top,
+            wx,
+            wy,
+            ww,
+            wh,
             hmain(),
             null_mut(),
             GetModuleHandleW(null()),
@@ -473,9 +524,9 @@ fn open_page(page: usize) {
         }
         HWND_PREFS.store(win as isize, Ordering::Relaxed);
         let face = theme::font_face(&theme::cur());
-        let font = make_font(14, d, face);
-        let bold = make_font(20, d, face);
-        let small = make_font(12, d, face);
+        let font = zfont(14, d, face);
+        let bold = zfont(20, d, face);
+        let small = zfont(12, d, face);
         let pages = create_ctrl(
             win,
             "LISTBOX",
@@ -626,15 +677,15 @@ fn build_page(page: usize) {
     };
     // 新的一頁先建在隱藏的容器裡，全部畫好後再一次換上，不會一個一個冒出來
     let d0 = dpi_of(win);
-    let (ox, oy) = (sc(184, d0), sc(56, d0));
+    let (ox, oy) = (zs(184, d0), zs(56, d0));
     let panel = unsafe {
         let p = create_ctrl(win, PAGE_CLASS, "", WS_CLIPCHILDREN, WS_EX_CONTROLPARENT | WS_EX_COMPOSITED, 0, font);
         ShowWindow(p, SW_HIDE);
-        MoveWindow(p, ox, oy, sc(650, d0), sc(506, d0), 0);
+        MoveWindow(p, ox, oy, zs(650, d0), zs(506, d0), 0);
         p
     };
     let d = dpi_of(win);
-    let s = |v: i32| sc(v, d);
+    let s = |v: i32| zs(v, d);
     let mut owned = Vec::new();
     let mut descs = Vec::new();
     let mut rows = Vec::new();
@@ -645,9 +696,9 @@ fn build_page(page: usize) {
         let id = ROW_BASE + i as u32 * 4;
         unsafe {
             let lbl = create_ctrl(panel, "STATIC", &tr(&format!("pf.{}", item.id)), 0x80 | 0x200, 0, 0, font);
-            MoveWindow(lbl, s(196) - ox, y - oy, s(280), s(30), 0);
+            MoveWindow(lbl, s(196) - ox, y - oy, s(280), s(29), 0);
             let desc = create_ctrl(panel, "STATIC", &tr(&format!("pf.{}.d", item.id)), 0x80, 0, 0, small);
-            MoveWindow(desc, s(196) - ox, y + s(30) - oy, s(624), s(28), 0);
+            MoveWindow(desc, s(196) - ox, y + s(29) - oy, s(624), s(33), 0);
             owned.push(lbl);
             owned.push(desc);
             descs.push(desc);
@@ -1054,12 +1105,12 @@ unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                 FrameRect(dc, &r, lb);
                 DeleteObject(lb as _);
                 let d = dpi_of(h);
-                let sw = rect(r.left + sc(8, d), r.top + sc(6, d), r.left + sc(36, d), r.bottom - sc(6, d));
+                let sw = rect(r.left + zs(8, d), r.top + zs(6, d), r.left + zs(36, d), r.bottom - zs(6, d));
                 let b = CreateSolidBrush(c);
                 FillRect(dc, &sw, b);
                 DeleteObject(b as _);
                 FrameRect(dc, &sw, GetStockObject(GRAY_BRUSH) as HBRUSH);
-                let mut tr_ = rect(sw.right + sc(8, d), r.top, r.right - sc(4, d), r.bottom);
+                let mut tr_ = rect(sw.right + zs(8, d), r.top, r.right - zs(4, d), r.bottom);
                 SetBkMode(dc, TRANSPARENT as _);
                 SetTextColor(dc, crate::skin::pal().text);
                 let t: Vec<u16> = color_str(c).encode_utf16().collect();
@@ -1068,7 +1119,7 @@ unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                 }
                 if di.itemState & ODS_FOCUS != 0 {
                     let mut fr = r;
-                    InflateRect(&mut fr, -sc(4, d), -sc(4, d));
+                    InflateRect(&mut fr, -zs(4, d), -zs(4, d));
                     DrawFocusRect(dc, &fr);
                 }
             }
@@ -1118,18 +1169,18 @@ unsafe fn draw_page_item(di: &DRAWITEMSTRUCT) {
     DeleteObject(bg as _);
     let d = dpi_of(di.hwndItem);
     let sel = di.itemState & ODS_SELECTED != 0;
-    let inner = rect(r.left + sc(2, d), r.top + sc(2, d), r.right - sc(2, d), r.bottom - sc(2, d));
+    let inner = rect(r.left + zs(2, d), r.top + zs(2, d), r.right - zs(2, d), r.bottom - zs(2, d));
     if sel {
         if let Some(g) = crate::gfx::G::new(dc) {
-            g.round_rect(&inner, sc(6, d), crate::gfx::argb(pl.sel, 255));
-            let bar = rect(inner.left, inner.top + sc(8, d), inner.left + sc(3, d), inner.bottom - sc(8, d));
-            g.round_rect(&bar, sc(2, d), crate::gfx::argb(pl.accent, 255));
+            g.round_rect(&inner, zs(6, d), crate::gfx::argb(pl.sel, 255));
+            let bar = rect(inner.left, inner.top + zs(8, d), inner.left + zs(3, d), inner.bottom - zs(8, d));
+            g.round_rect(&bar, zs(2, d), crate::gfx::argb(pl.accent, 255));
         }
     }
     let len = SendMessageW(di.hwndItem, LB_GETTEXTLEN, di.itemID as usize, 0);
     let mut buf = vec![0u16; len.max(0) as usize + 1];
     SendMessageW(di.hwndItem, LB_GETTEXT, di.itemID as usize, buf.as_mut_ptr() as isize);
-    let mut tr_ = rect(inner.left + sc(14, d), inner.top, inner.right, inner.bottom);
+    let mut tr_ = rect(inner.left + zs(14, d), inner.top, inner.right, inner.bottom);
     SetBkMode(dc, TRANSPARENT as _);
     SetTextColor(dc, if sel { pl.text } else { pl.dim });
     DrawTextW(dc, buf.as_ptr(), len as i32, &mut tr_, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
@@ -1164,5 +1215,27 @@ fn on_row_command(h: HWND, row: usize, sub: u32) {
             }
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pages_fit_window() {
+        for (key, items) in PAGES {
+            assert!(items.len() <= MAX_ROWS, "{key} 有 {} 項，超過一頁能顯示的 {MAX_ROWS} 項", items.len());
+        }
+    }
+
+    #[test]
+    fn items_are_unique() {
+        let mut seen = std::collections::HashSet::new();
+        for (key, items) in PAGES {
+            for it in items.iter() {
+                assert!(seen.insert(it.key), "{} 重複出現（在 {key}）", it.key);
+            }
+        }
     }
 }
