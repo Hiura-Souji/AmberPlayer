@@ -5,6 +5,10 @@
 <h1 align="center">琥珀影音 Amber Player</h1>
 
 <p align="center">
+  <b>繁體中文</b> ｜ <a href="README.zh-CN.md">简体中文</a> ｜ <a href="README.en.md">English</a> ｜ <a href="README.ja.md">日本語</a>
+</p>
+
+<p align="center">
   以 <b>mpv</b> 為核心、PotPlayer 般好上手的 Windows 影音播放器<br>
   Rust + Win32 原生介面・可攜免安裝・正體中文／简体中文／English／日本語
 </p>
