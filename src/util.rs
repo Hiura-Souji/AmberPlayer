@@ -235,6 +235,7 @@ pub fn pick_folder(owner: HWND, title: &str) -> Option<String> {
             lParam: 0,
             iImage: 0,
         };
+        let _d = crate::app::SysDialog::enter();
         let pidl = SHBrowseForFolderW(&bi);
         if pidl.is_null() {
             return None;
@@ -342,6 +343,7 @@ pub fn open_dialog(owner: HWND, filter: &[&str], title: &str) -> Option<String> 
         ofn.nMaxFile = buf.len() as u32;
         ofn.lpstrTitle = t.as_ptr();
         ofn.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
+        let _d = crate::app::SysDialog::enter();
         if GetOpenFileNameW(&mut ofn) == 0 {
             return None;
         }
@@ -367,6 +369,7 @@ pub fn save_dialog(owner: HWND, filter: &[&str], default_name: &str, ext: &str) 
         ofn.nMaxFile = buf.len() as u32;
         ofn.lpstrDefExt = def_ext.as_ptr();
         ofn.Flags = OFN_EXPLORER | OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
+        let _d = crate::app::SysDialog::enter();
         if GetSaveFileNameW(&mut ofn) == 0 {
             return None;
         }

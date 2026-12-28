@@ -33,6 +33,8 @@ pub enum Btn {
     Loop,
     Shuffle,
     Shot,
+    /// 下載目前播放的網路影片（左鍵影片、右鍵音樂、中鍵下載視窗）
+    Dl,
     Info,
     Mini,
     Chapters,
@@ -239,7 +241,7 @@ pub const BAR_STYLES: &[(&str, &str)] = &[
 
 /// 可以隱藏的按鈕（選單用）
 pub const ALL_BTNS: &[Btn] = &[
-    Btn::Open, Btn::Prev, Btn::Rew, Btn::Back5, Btn::Stop, Btn::Play, Btn::Fwd5, Btn::Ff, Btn::Next, Btn::Chapters, Btn::Info, Btn::Shot, Btn::Sub,
+    Btn::Open, Btn::Prev, Btn::Rew, Btn::Back5, Btn::Stop, Btn::Play, Btn::Fwd5, Btn::Ff, Btn::Next, Btn::Chapters, Btn::Info, Btn::Shot, Btn::Dl, Btn::Sub,
     Btn::Audio, Btn::Speed, Btn::Loop, Btn::Shuffle, Btn::Mute, Btn::List, Btn::Mini, Btn::Settings, Btn::Menu, Btn::Full,
 ];
 
@@ -348,8 +350,31 @@ fn has_chapters() -> bool {
     CHAPTERS.lock().map(|g| g.len() > 1).unwrap_or(false)
 }
 
+/// 目前播的是不是可以下載的網路影片
+static NET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// 換檔時呼叫；回傳有沒有變（有變就要重排控制列）
+pub fn set_net(on: bool) -> bool {
+    NET.swap(on, std::sync::atomic::Ordering::Relaxed) != on
+}
+
+/// 這次排版用的拿掉順序：看網路影片時下載按鈕才有用，留久一點（排在「資訊」之後才拿掉）
+fn drop_order() -> Vec<Btn> {
+    order_for(NET.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+fn order_for(net: bool) -> Vec<Btn> {
+    let mut v = DROP_ORDER.to_vec();
+    if net {
+        v.retain(|b| *b != Btn::Dl);
+        let i = v.iter().position(|b| *b == Btn::Shot).unwrap_or(v.len());
+        v.insert(i, Btn::Dl);
+    }
+    v
+}
+
 /// 版面太窄時依序拿掉的按鈕（越前面越先拿掉）
-const DROP_ORDER: &[Btn] = &[Btn::Chapters, Btn::Shuffle, Btn::Mini, Btn::Loop, Btn::Audio, Btn::Speed, Btn::Info, Btn::Shot, Btn::Sub, Btn::Rew, Btn::Ff, Btn::Menu, Btn::Stop, Btn::Open, Btn::Settings, Btn::List];
+const DROP_ORDER: &[Btn] = &[Btn::Chapters, Btn::Shuffle, Btn::Mini, Btn::Loop, Btn::Dl, Btn::Audio, Btn::Speed, Btn::Info, Btn::Shot, Btn::Sub, Btn::Rew, Btn::Ff, Btn::Menu, Btn::Stop, Btn::Open, Btn::Settings, Btn::List];
 
 /// 從 slots 中拿掉按鈕直到總寬度 ≤ avail
 fn fit(mut left: Vec<Slot>, mut right: Vec<Slot>, avail: i32, dpi: u32) -> (Vec<Slot>, Vec<Slot>) {
@@ -362,7 +387,7 @@ fn fit(mut left: Vec<Slot>, mut right: Vec<Slot>, avail: i32, dpi: u32) -> (Vec<
         right.retain(|s| !matches!(s, Slot::B(b) if h.contains(b) && *b != Btn::Mute) && !(matches!(s, Slot::Vol | Slot::VolText) && h.contains(&Btn::Mute)));
     }
     let total = |l: &Vec<Slot>, r: &Vec<Slot>| l.iter().chain(r.iter()).map(|s| slot_w(*s, dpi)).sum::<i32>();
-    for b in DROP_ORDER {
+    for b in &drop_order() {
         if total(&left, &right) <= avail {
             break;
         }
@@ -405,7 +430,7 @@ fn layout(w: i32, h: i32, dpi: u32) -> Layout {
     let right = vec![
         Slot::B(Btn::Info),
         Slot::B(Btn::Chapters),
-        Slot::B(Btn::Shot),
+        Slot::B(Btn::Shot), Slot::B(Btn::Dl),
         Slot::B(Btn::Sub),
         Slot::B(Btn::Audio),
         Slot::B(Btn::Speed),
@@ -462,7 +487,7 @@ fn layout_compact(panel: RECT, dpi: u32, th_h: i32) -> Layout {
     let left = vec![Slot::B(Btn::Menu), Slot::B(Btn::Prev), Slot::B(Btn::Rew), Slot::B(Btn::Play), Slot::B(Btn::Ff), Slot::B(Btn::Next)];
     let right = vec![
         Slot::B(Btn::Chapters),
-        Slot::B(Btn::Shot),
+        Slot::B(Btn::Shot), Slot::B(Btn::Dl),
         Slot::B(Btn::Sub),
         Slot::B(Btn::Audio),
         Slot::B(Btn::Speed),
@@ -518,7 +543,7 @@ fn layout_wmp(panel: RECT, dpi: u32, th_h: i32) -> Layout {
     let y0 = sy + s(26);
     let y1 = (y0 + s(52)).min(panel.bottom - s(2));
     let center = vec![Slot::B(Btn::Shuffle), Slot::B(Btn::Stop), Slot::B(Btn::Prev), Slot::B(Btn::Rew), Slot::B(Btn::Play), Slot::B(Btn::Ff), Slot::B(Btn::Next), Slot::B(Btn::Loop)];
-    let right = vec![Slot::B(Btn::Chapters), Slot::B(Btn::Info), Slot::B(Btn::Shot), Slot::B(Btn::Sub), Slot::B(Btn::Audio), Slot::B(Btn::Mute), Slot::Vol, Slot::B(Btn::List), Slot::B(Btn::Mini), Slot::B(Btn::Full)];
+    let right = vec![Slot::B(Btn::Chapters), Slot::B(Btn::Info), Slot::B(Btn::Shot), Slot::B(Btn::Dl), Slot::B(Btn::Sub), Slot::B(Btn::Audio), Slot::B(Btn::Mute), Slot::Vol, Slot::B(Btn::List), Slot::B(Btn::Mini), Slot::B(Btn::Full)];
     let cw: i32 = center.iter().map(|x| slot_w(*x, dpi)).sum();
     let (_, right) = fit(Vec::new(), right, (pw / 2 - cw / 2 - pad).max(s(80)), dpi);
     let mut x = px + (pw - cw) / 2;
@@ -555,12 +580,12 @@ fn layout_yt(panel: RECT, dpi: u32, th_h: i32, bili: bool) -> Layout {
     let (left, right) = if bili {
         (
             vec![Slot::B(Btn::Play), Slot::B(Btn::Rew), Slot::B(Btn::Ff), Slot::B(Btn::Next)],
-            vec![Slot::B(Btn::Chapters), Slot::B(Btn::Speed), Slot::B(Btn::Shot), Slot::B(Btn::Sub), Slot::B(Btn::Mute), Slot::Vol, Slot::B(Btn::Settings), Slot::B(Btn::List), Slot::B(Btn::Mini), Slot::B(Btn::Full)],
+            vec![Slot::B(Btn::Chapters), Slot::B(Btn::Speed), Slot::B(Btn::Shot), Slot::B(Btn::Dl), Slot::B(Btn::Sub), Slot::B(Btn::Mute), Slot::Vol, Slot::B(Btn::Settings), Slot::B(Btn::List), Slot::B(Btn::Mini), Slot::B(Btn::Full)],
         )
     } else {
         (
             vec![Slot::B(Btn::Prev), Slot::B(Btn::Rew), Slot::B(Btn::Play), Slot::B(Btn::Ff), Slot::B(Btn::Next), Slot::B(Btn::Mute), Slot::Vol],
-            vec![Slot::B(Btn::Chapters), Slot::B(Btn::Shot), Slot::B(Btn::Sub), Slot::B(Btn::Speed), Slot::B(Btn::Settings), Slot::B(Btn::List), Slot::B(Btn::Mini), Slot::B(Btn::Full)],
+            vec![Slot::B(Btn::Chapters), Slot::B(Btn::Shot), Slot::B(Btn::Dl), Slot::B(Btn::Sub), Slot::B(Btn::Speed), Slot::B(Btn::Settings), Slot::B(Btn::List), Slot::B(Btn::Mini), Slot::B(Btn::Full)],
         )
     };
     let (left, right) = fit(left, right, pw - pad * 2 - s(120), dpi);
@@ -606,7 +631,7 @@ fn layout_modern(panel: RECT, dpi: u32, th_h: i32) -> Layout {
     // 左右兩側各自用中間以外的空間
     let side = (pw - cw) / 2 - pad - s(4);
     let left = fit_side(vec![Slot::B(Btn::Audio), Slot::B(Btn::Sub), Slot::B(Btn::Mute), Slot::Vol], side, dpi);
-    let right = fit_side([Btn::Chapters, Btn::Shot, Btn::Info, Btn::List, Btn::Settings, Btn::Full].into_iter().map(Slot::B).collect(), side, dpi);
+    let right = fit_side([Btn::Chapters, Btn::Shot, Btn::Dl, Btn::Info, Btn::List, Btn::Settings, Btn::Full].into_iter().map(Slot::B).collect(), side, dpi);
     let mut x = px + (pw - cw) / 2;
     for sl in &center {
         let wd = slot_w(*sl, dpi);
@@ -661,7 +686,7 @@ fn layout_pot(panel: RECT, dpi: u32, th_h: i32) -> Layout {
             Slot::B(Btn::Chapters),
             Slot::B(Btn::Sub),
             Slot::B(Btn::Audio),
-            Slot::B(Btn::Shot),
+            Slot::B(Btn::Shot), Slot::B(Btn::Dl),
             Slot::B(Btn::Speed),
             Slot::B(Btn::Loop),
             Slot::B(Btn::Info),
@@ -706,7 +731,7 @@ fn fit_side(mut v: Vec<Slot>, avail: i32, dpi: u32) -> Vec<Slot> {
         v.retain(|s| *s != Slot::B(Btn::Mute));
     }
     let total = |v: &Vec<Slot>| v.iter().map(|s| slot_w(*s, dpi)).sum::<i32>();
-    for b in DROP_ORDER {
+    for b in &drop_order() {
         if total(&v) <= avail {
             break;
         }
@@ -758,11 +783,12 @@ fn layout_iina(panel: RECT, dpi: u32, th_h: i32, full: bool) -> Layout {
         place(&mut l, sl, rect(lx, y0, lx + wd, y1), vth);
         lx += wd;
     }
-    // 右邊：字幕、音軌、速度、循環、隨機、清單、設定、全螢幕
+    // 右邊：下載、字幕、音軌、速度、循環、隨機、清單、設定、全螢幕
+    // （下載放右邊：左邊有音量滑桿，視窗不夠寬時它會第一個被擠掉）
     let right_b: Vec<Btn> = if full {
-        vec![Btn::Sub, Btn::Audio, Btn::Speed, Btn::Loop, Btn::Shuffle, Btn::List, Btn::Settings, Btn::Full]
+        vec![Btn::Dl, Btn::Sub, Btn::Audio, Btn::Speed, Btn::Loop, Btn::Shuffle, Btn::List, Btn::Settings, Btn::Full]
     } else {
-        vec![Btn::Shot, Btn::Settings, Btn::List, Btn::Full]
+        vec![Btn::Shot, Btn::Dl, Btn::Settings, Btn::List, Btn::Full]
     };
     let right = fit_side(right_b.into_iter().map(Slot::B).collect(), side, dpi);
     let mut rx = panel.right - pad + s(6);
@@ -809,7 +835,7 @@ fn layout_acg(panel: RECT, dpi: u32, th_h: i32, rad: i32) -> Layout {
         place(&mut l, *sl, r, th_h);
         x += wd;
     }
-    let right = [Btn::Chapters, Btn::Info, Btn::Shot, Btn::Sub, Btn::Audio, Btn::Speed, Btn::Mute].into_iter().map(Slot::B).chain([Slot::Vol, Slot::VolText]).chain([Btn::List, Btn::Settings, Btn::Mini, Btn::Full].into_iter().map(Slot::B)).collect();
+    let right = [Btn::Chapters, Btn::Info, Btn::Shot, Btn::Dl, Btn::Sub, Btn::Audio, Btn::Speed, Btn::Mute].into_iter().map(Slot::B).chain([Slot::Vol, Slot::VolText]).chain([Btn::List, Btn::Settings, Btn::Mini, Btn::Full].into_iter().map(Slot::B)).collect();
     let mut rx = panel.right - pad + s(6);
     for sl in fit_side(right, rx - x - s(2), dpi).into_iter().rev() {
         let wd = slot_w(sl, dpi);
@@ -1166,6 +1192,7 @@ unsafe fn paint(h: HWND) {
                     Btn::Loop => "\u{E8EE}",
                     Btn::Shuffle => "\u{E8B1}",
                     Btn::Shot => "\u{E722}",
+                    Btn::Dl => "\u{E896}",
                     Btn::Info => "\u{E946}",
                     Btn::Mini => "\u{E8A7}",
                     Btn::Chapters => "\u{E8FD}",
@@ -1344,7 +1371,9 @@ fn press_btn(b: Btn) {
         Btn::Speed => menu::show_speed(),
         Btn::Loop => {
             // 不循環 → 單曲循環 → 清單循環 → 不循環
-            let (lf, ll) = STATE.with(|s| s.try_borrow().map(|s| (s.loop_file, s.loop_list)).unwrap_or((false, false)));
+            // 直接問 mpv 現在的值（不靠畫面用的快取，連按也不會亂）
+            let on = |k: &str| m.get_str(k).is_some_and(|v| v != "no");
+            let (lf, ll) = (on("loop-file"), on("loop-playlist"));
             let (nf, nl, key) = match (lf, ll) {
                 (false, false) => ("inf", "no", "bar.loop_file"),
                 (true, _) => ("no", "inf", "bar.loop_list"),
@@ -1361,6 +1390,7 @@ fn press_btn(b: Btn) {
             m.cmd(&["show-text", &crate::lang::tr(if on { "bar.shuffle_on" } else { "bar.shuffle_off" })]);
         }
         Btn::Shot => crate::media::shot(true),
+        Btn::Dl => crate::dl::quick(true),
         Btn::Info => crate::feats::show_media_info(),
         Btn::Chapters => menu::show_chapters(),
         Btn::Rew => m.cmd_str("osd-msg-bar seek -10"),
@@ -1447,6 +1477,7 @@ fn tip_key(b: Btn) -> &'static str {
         Btn::Loop => "bar.tip.loop",
         Btn::Shuffle => "bar.tip.shuffle",
         Btn::Shot => "bar.tip.shot",
+        Btn::Dl => "bar.tip.dl",
         Btn::Info => "bar.tip.info",
         Btn::Mini => "bar.tip.mini",
         Btn::Chapters => "bar.tip.chapters",
@@ -1584,7 +1615,16 @@ unsafe extern "system" fn bar_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
             match STATE.with(|s| s.try_borrow().map(|s| s.bar.hover).unwrap_or(Elem::None)) {
                 Elem::Btn(Btn::Info) => crate::feats::toggle_stats(),
                 Elem::Btn(Btn::Shot) => crate::media::open_shot_dir(),
+                // 下載按鈕：右鍵只下載聲音
+                Elem::Btn(Btn::Dl) => crate::dl::quick(false),
                 _ => menu::show_context(),
+            }
+            0
+        }
+        WM_MBUTTONUP => {
+            // 下載按鈕按中鍵：開啟下載視窗（進度和設定）
+            if STATE.with(|s| s.try_borrow().map(|s| s.bar.hover == Elem::Btn(Btn::Dl)).unwrap_or(false)) {
+                crate::dl::open();
             }
             0
         }
@@ -1617,4 +1657,22 @@ unsafe fn text_w(dc: HDC, s: &str) -> i32 {
     let mut sz: SIZE = std::mem::zeroed();
     GetTextExtentPoint32W(dc, v.as_ptr(), v.len() as i32, &mut sz);
     sz.cx
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn download_button_stays_longer_for_network_video() {
+        let pos = |v: &[Btn], b: Btn| v.iter().position(|x| *x == b).unwrap();
+        // 本機影片：下載按鈕很早就讓位
+        let local = order_for(false);
+        assert!(pos(&local, Btn::Dl) < pos(&local, Btn::Audio));
+        // 網路影片：音軌、速度、資訊都先拿掉，才輪到下載
+        let net = order_for(true);
+        assert!(pos(&net, Btn::Dl) > pos(&net, Btn::Info));
+        assert!(pos(&net, Btn::Dl) < pos(&net, Btn::Shot));
+        assert_eq!(net.len(), local.len());
+    }
 }

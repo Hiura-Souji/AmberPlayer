@@ -1,10 +1,11 @@
-//! 巴哈姆特動畫瘋：解析網址的集數放進播放清單，用會員帳號取得官方串流網址在琥珀影音播放。
+//! 巴哈姆特動畫瘋：解析網址的集數放進播放清單，取得官方串流網址在琥珀影音播放。
 //! 遵守動畫瘋服務條款：
-//!   - 不規避廣告：非付費會員必須在官方網站觀看廣告，這裡只支援付費會員（無廣告）帳號。
+//!   - 不規避廣告：付費會員（無廣告）直接播放；訪客和免費會員要先在內建瀏覽器的官方播放頁看完廣告（bahaad.rs），
+//!     官方頁面拿到正片位址後才接回來播，畫質也和官方給的一樣（訪客 360p）。
 //!   - 不提供下載：不寫出任何影片檔，播放動畫瘋時阻止 mpv 的錄製功能（stream-record）。
 //!   - 速度上限比照官方播放器：最高 2 倍速。
 //!
-//! 流程參考網頁版播放器：getdeviceid → token → unlock／checklock → videoStart → m3u8。
+//! 付費會員的流程參考網頁版播放器：getdeviceid → token → unlock／checklock → videoStart → video_src。
 
 use crate::app::{self, hmain, mpv};
 use crate::http::{self, Jar, UA};
@@ -62,12 +63,36 @@ fn load_account() -> Account {
     a
 }
 
+/// 無痕播放期間登入的帳號：只放在記憶體，關閉無痕播放或結束程式就沒了，不會動到已儲存的帳號
+static PRIVATE_ACC: Mutex<Option<Account>> = Mutex::new(None);
+
 fn account() -> Account {
+    account_for(crate::recent::private())
+}
+
+fn account_for(private: bool) -> Account {
+    if private {
+        return PRIVATE_ACC.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default();
+    }
     let mut g = ACCOUNT.lock().unwrap_or_else(|e| e.into_inner());
     g.get_or_insert_with(load_account).clone()
 }
 
 fn save_account(a: &Account) {
+    save_account_for(crate::recent::private(), a);
+}
+
+/// 進出無痕播放時：無痕期間登入的帳號丟掉
+pub fn clear_private() {
+    *PRIVATE_ACC.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    EXPIRED.store(false, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn save_account_for(private: bool, a: &Account) {
+    if private {
+        *PRIVATE_ACC.lock().unwrap_or_else(|e| e.into_inner()) = Some(a.clone());
+        return;
+    }
     let text = format!("user={}\npass={}\ncookie={}\ndevice={}\n", a.user, a.pass, a.cookie, a.device);
     if let Some(enc) = crate::secure::protect(text.as_bytes()) {
         let _ = std::fs::write(store_path(), enc);
@@ -75,9 +100,12 @@ fn save_account(a: &Account) {
     *ACCOUNT.lock().unwrap_or_else(|e| e.into_inner()) = Some(a.clone());
 }
 
+fn has_login(cookie: &str) -> bool {
+    cookie.contains("BAHARUNE=") || cookie.contains("BAHAENUR=")
+}
+
 pub fn logged_in() -> bool {
-    let c = account().cookie;
-    c.contains("BAHARUNE=") || c.contains("BAHAENUR=")
+    has_login(&account().cookie)
 }
 
 // ───────────── 小工具 ─────────────
@@ -161,7 +189,8 @@ fn api_headers(sn: &str) -> Vec<String> {
 fn req(method: &str, url: &str, headers: &[String], body: Option<&[u8]>, jar: &mut Jar) -> Result<http::Resp, String> {
     let before = jar.map.clone();
     let r = http::request(method, url, headers, body, jar);
-    if jar.map != before {
+    // 訪客沒有要保存的登入憑證
+    if jar.map != before && logged_in() {
         let mut acc = account();
         let mut stored = Jar::parse_header(&acc.cookie);
         for (k, v) in &jar.map {
@@ -419,6 +448,63 @@ fn resolve_inner(sn: &str) -> Result<(String, Jar), ResolveError> {
     Ok((src, jar))
 }
 
+/// 從 video_src.php 的回應取出正片的播放位址；伺服器回錯誤（例如還沒看廣告）時是 None
+pub fn main_src_of(body: &str) -> Option<String> {
+    if body.contains("\"error\"") {
+        return None;
+    }
+    let src = pick_main_src(body).or_else(|| json_str(body, "playlist")).or_else(|| json_str(body, "src"))?;
+    Some(if src.starts_with("//") { format!("https:{src}") } else { src }).filter(|s| s.starts_with("http"))
+}
+
+/// 訪客／免費會員看完廣告後，官方頁面拿到的正片位址（集數, 位址, 什麼時候拿到的）
+static GUEST_SRC: Mutex<Option<(String, String, std::time::Instant)>> = Mutex::new(None);
+
+fn take_guest_src(sn: &str) -> Option<String> {
+    let mut g = GUEST_SRC.lock().unwrap_or_else(|e| e.into_inner());
+    // 位址裡的授權有時效，放太久的不用
+    match g.take() {
+        Some((s, src, at)) if s == sn && at.elapsed().as_secs() < 120 => Some(src),
+        _ => None,
+    }
+}
+
+/// 主執行緒：開官方播放頁讓使用者看廣告，拿到正片位址後回到清單裡的這一集開始播
+fn start_guest_ad() {
+    let page = LAST_PAGE.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let Some(sn) = sn_of(&page) else { return };
+    let name = title_for(&page).unwrap_or_default();
+    let title = if name.is_empty() { tr("baha.ad_title") } else { format!("{name}｜{}", tr("baha.ad_title")) };
+    mpv().cmd(&["show-text", &tr("baha.ad_wait"), "6000"]);
+    let sn2 = sn.clone();
+    let r = crate::bahaad::open(
+        &sn,
+        &title,
+        &account().cookie,
+        Box::new(move |src| {
+            let m = mpv();
+            let Some(src) = src else {
+                m.cmd(&["show-text", &tr("baha.ad_closed"), "4000"]);
+                return;
+            };
+            *GUEST_SRC.lock().unwrap_or_else(|e| e.into_inner()) = Some((sn2.clone(), src, std::time::Instant::now()));
+            let n = m.get_i64("playlist-count").unwrap_or(0);
+            let idx = (0..n).find(|i| m.get_str(&format!("playlist/{i}/filename")).and_then(|f| sn_of(&f)).as_deref() == Some(sn2.as_str()));
+            match idx {
+                Some(i) => m.cmd(&["playlist-play-index", &i.to_string()]),
+                None => m.cmd(&["loadfile", &page_url(&sn2)]),
+            }
+        }),
+    );
+    if let Err(e) = r {
+        // 內建瀏覽器開不起來（沒有 WebView2）：照舊請使用者到官方網站看
+        trace(&format!("廣告視窗開不起來：{e}"));
+        if msgbox(hmain(), &tr("baha.not_vip"), MB_YESNO | MB_ICONINFORMATION) == IDYES {
+            shell_open(&page, None);
+        }
+    }
+}
+
 /// 動畫瘋的串流網址（bahamut.akamaized.net 等）
 pub fn is_stream_url(u: &str) -> bool {
     let l = u.to_ascii_lowercase();
@@ -529,11 +615,8 @@ pub fn register_hook() {
 pub fn open(url: &str, append: bool) {
     trace(&format!("open {url} append={append}"));
     let Some(sn) = sn_of(url) else { return };
-    if !logged_in() {
-        account_dialog(true);
-        return;
-    }
-    mpv().cmd(&["show-text", &tr("baha.loading"), "3000"]);
+    // 沒登入（或無痕播放）也能播：以訪客身分，每一集先在官方播放頁看廣告
+    mpv().cmd(&["show-text", &tr(if logged_in() { "baha.loading" } else { "baha.guest_hint" }), if logged_in() { "3000" } else { "7000" }]);
     let hwnd = hmain() as isize;
     std::thread::spawn(move || {
         let mut jar = Jar::parse_header(&account().cookie);
@@ -711,7 +794,11 @@ pub fn on_load(id: u64) {
         if let Some(t) = &title {
             let _ = m.set_prop("file-local-options/force-media-title", t);
         }
-        match resolve(&sn) {
+        let got = match take_guest_src(&sn) {
+            Some(src) => Ok((src, Jar::parse_header(""))),
+            None => resolve(&sn),
+        };
+        match got {
             Ok((src, jar)) => {
                 let _ = jar;
                 let headers = format!("Origin: {ANI},Referer: {}", page_url(&sn));
@@ -727,16 +814,21 @@ pub fn on_load(id: u64) {
             }
             Err(e) => {
                 m.hook_continue(id);
-                // 沒辦法播放：停止，避免一直跳到下一集
-                m.cmd(&["stop"]);
+                // 帳號登入過但已經失效：請使用者重新登入；沒有帳號（訪客、無痕）和免費會員：先看廣告
                 let kind = match e {
-                    ResolveError::NotLoggedIn => 1,
-                    ResolveError::NotVip => 2,
+                    ResolveError::NotLoggedIn if logged_in() => 1,
+                    ResolveError::NotLoggedIn | ResolveError::NotVip => 3,
                     ResolveError::Other(s) => {
                         m.cmd(&["show-text", &trf("baha.error", &[&s]), "6000"]);
                         0
                     }
                 };
+                // 沒辦法馬上播：先停下來，避免一直跳到下一集；要看廣告的保留清單，看完從這一集接著播
+                if kind == 3 {
+                    m.cmd(&["stop", "keep-playlist"]);
+                } else {
+                    m.cmd(&["stop"]);
+                }
                 if kind != 0 {
                     unsafe {
                         PostMessageW(hwnd as HWND, app::WM_APP_BAHAMUT, kind, 0);
@@ -758,6 +850,7 @@ pub fn on_notice(kind: usize) {
                 shell_open(&sn_url, None);
             }
         }
+        3 => start_guest_ad(),
         _ => {}
     }
 }
@@ -822,13 +915,19 @@ pub fn register(hinst: HINSTANCE) {
 }
 
 fn status_text() -> String {
-    if logged_in() && EXPIRED.load(std::sync::atomic::Ordering::Relaxed) {
+    let s = if logged_in() && EXPIRED.load(std::sync::atomic::Ordering::Relaxed) {
         tr("baha.status_expired")
     } else if logged_in() {
         let user = Jar::parse_header(&account().cookie).map.get("BAHAID").cloned().unwrap_or_default();
         if user.is_empty() { tr("baha.status_in_noname") } else { trf("baha.status_in", &[&user]) }
     } else {
         tr("baha.status_out")
+    };
+    // 無痕播放中登入的不會保存，先講清楚
+    if crate::recent::private() {
+        format!("{s}\n{}", tr("pv.login_temp"))
+    } else {
+        s
     }
 }
 
@@ -946,5 +1045,42 @@ unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             0
         }
         _ => DefWindowProcW(h, msg, wp, lp),
+    }
+}
+
+#[cfg(test)]
+mod guest_tests {
+    use super::*;
+
+    #[test]
+    fn private_login_stays_in_memory() {
+        let saved = account_for(false);
+        let a = Account { cookie: "BAHARUNE=x; BAHAID=me".into(), ..Default::default() };
+        save_account_for(true, &a);
+        // 無痕期間登入的帳號拿得到，但已儲存的帳號沒被動到
+        assert_eq!(account_for(true).cookie, a.cookie);
+        assert_eq!(account_for(false).cookie, saved.cookie);
+        clear_private();
+        assert!(account_for(true).cookie.is_empty());
+    }
+
+    #[test]
+    fn main_src_from_video_src_response() {
+        // 還沒看廣告：伺服器回錯誤，不能當成有位址
+        assert_eq!(main_src_of(r#"{"error":{"code":1015,"message":"need ad"}}"#), None);
+        let ok = r#"{"data":{"deviceid":"abc","srcUseCases":[{"deviceType":1,"src":{"playlist":"//bahamut.akamaized.net/x/playlist_basic.m3u8?hdnts=1","thumbnail":"t"}}]}}"#;
+        assert_eq!(main_src_of(ok).as_deref(), Some("https://bahamut.akamaized.net/x/playlist_basic.m3u8?hdnts=1"));
+        assert_eq!(main_src_of("{}"), None);
+    }
+
+    #[test]
+    fn guest_src_is_for_one_episode_and_expires() {
+        *GUEST_SRC.lock().unwrap() = Some(("100".into(), "https://x/a.m3u8".into(), std::time::Instant::now()));
+        // 別集拿不到，而且拿過就沒了
+        assert_eq!(take_guest_src("101"), None);
+        assert_eq!(take_guest_src("100"), None);
+        *GUEST_SRC.lock().unwrap() = Some(("100".into(), "https://x/a.m3u8".into(), std::time::Instant::now()));
+        assert_eq!(take_guest_src("100").as_deref(), Some("https://x/a.m3u8"));
+        assert_eq!(take_guest_src("100"), None);
     }
 }

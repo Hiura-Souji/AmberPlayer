@@ -1,8 +1,11 @@
-//! 內建 HTTP 伺服器：手機網頁遙控器，以及投放到電視（DLNA）時提供本機檔案串流。
+//! 內建 HTTP 伺服器：手機網頁遙控器，以及投放到電視（DLNA／Chromecast）時提供本機檔案串流。
 //! 遙控器網址帶隨機金鑰；投放的檔案用每次不同的隨機路徑，只開放目前投放的那一個檔案。
+//! 電視不能直接播的檔案由 cast.rs 用 FFmpeg 邊轉邊送（/tx/…）。
 
 use crate::app::{hmain, mpv};
 use crate::appcfg;
+use crate::cast::{self, Plan};
+use crate::gcast;
 use crate::lang::{tr, trf};
 use crate::upnp::{self, Server};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
@@ -17,8 +20,6 @@ static RUNNING: AtomicBool = AtomicBool::new(false);
 static PORT: AtomicU16 = AtomicU16::new(0);
 /// （隨機路徑, 本機檔案）
 static SHARED: Mutex<Option<(String, String)>> = Mutex::new(None);
-static RENDERERS: Mutex<Vec<Server>> = Mutex::new(Vec::new());
-static CURRENT: Mutex<Option<Server>> = Mutex::new(None);
 
 fn osd(s: &str) {
     mpv().cmd(&["show-text", s, "4000"]);
@@ -233,6 +234,10 @@ fn handle(mut s: TcpStream) -> std::io::Result<()> {
         }
         return respond(&mut s, "404 Not Found", "text/plain", b"not found");
     }
+    // 轉檔中的串流
+    if let Some(rest) = req.path.strip_prefix("/tx/") {
+        return cast::serve(&mut s, rest, req.method == "HEAD");
+    }
     let k = req.query.iter().find(|(k, _)| k == "k").map(|(_, v)| v.clone()).unwrap_or_default();
     if !remote_on() || k != token() {
         return respond(&mut s, "403 Forbidden", "text/plain; charset=utf-8", "Amber Player: 403".as_bytes());
@@ -342,7 +347,7 @@ fn serve_file(s: &mut TcpStream, req: &Req, path: &str) -> std::io::Result<()> {
     let n = if len == 0 { 0 } else { end - start + 1 };
     let status = if req.range.is_some() { "206 Partial Content" } else { "200 OK" };
     let mut head = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {}\r\nContent-Length: {n}\r\nAccept-Ranges: bytes\r\n\
+        "HTTP/1.1 {status}\r\nContent-Type: {}\r\nContent-Length: {n}\r\nAccept-Ranges: bytes\r\nAccess-Control-Allow-Origin: *\r\n\
          transferMode.dlna.org: Streaming\r\ncontentFeatures.dlna.org: DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000\r\nConnection: close\r\n",
         mime_of(path)
     );
@@ -369,7 +374,70 @@ fn serve_file(s: &mut TcpStream, req: &Req, path: &str) -> std::io::Result<()> {
     Ok(())
 }
 
-// ───────────── 投放到電視（DLNA） ─────────────
+// ───────────── 投放到電視（DLNA／Chromecast） ─────────────
+
+/// 投放對象
+#[derive(Clone)]
+pub enum Target {
+    Dlna(Server),
+    Cast(gcast::Device),
+}
+
+impl Target {
+    fn name(&self) -> &str {
+        match self {
+            Target::Dlna(r) => &r.name,
+            Target::Cast(d) => &d.name,
+        }
+    }
+    /// 選單上的文字（同一台電視常常兩種都有，標出來好分辨）
+    fn label(&self) -> String {
+        match self {
+            Target::Dlna(r) => format!("{}　DLNA", r.name),
+            Target::Cast(d) => format!("{}　Chromecast", d.name),
+        }
+    }
+    fn caps(&self) -> cast::Caps {
+        match self {
+            Target::Dlna(r) => cast::Caps { kind: cast::Kind::Dlna, rich: false, sink: r.sink.clone() },
+            Target::Cast(d) => cast::Caps { kind: cast::Kind::Chromecast, rich: d.rich(), sink: String::new() },
+        }
+    }
+    fn same(&self, o: &Target) -> bool {
+        match (self, o) {
+            (Target::Dlna(a), Target::Dlna(b)) => a.control == b.control,
+            (Target::Cast(a), Target::Cast(b)) => a.addr == b.addr,
+            _ => false,
+        }
+    }
+}
+
+/// 目前的投放
+#[derive(Clone)]
+struct Session {
+    target: Target,
+    plan: Plan,
+    /// 投放的是哪個檔案（mpv 的 path）
+    path: String,
+}
+
+static RENDERERS: Mutex<Vec<Target>> = Mutex::new(Vec::new());
+static CURRENT: Mutex<Option<Session>> = Mutex::new(None);
+
+fn current() -> Option<Session> {
+    CURRENT.lock().ok().and_then(|g| g.clone())
+}
+
+/// 連到某個位址時，這台電腦會用哪個 IP
+fn lan_ip_for(ip: std::net::IpAddr) -> String {
+    UdpSocket::bind("0.0.0.0:0")
+        .and_then(|s| {
+            s.connect((ip, 9))?;
+            s.local_addr()
+        })
+        .map(|a| a.ip().to_string())
+        .unwrap_or_else(|_| lan_ip())
+}
 
 /// 開始搜尋電視；找到後在主執行緒顯示選單
 pub fn cast_menu() {
@@ -384,7 +452,11 @@ pub fn cast_menu() {
     }
     osd(&tr("cast.searching"));
     std::thread::spawn(|| {
-        let list = upnp::discover_renderers();
+        // DLNA 和 Chromecast 一起找，各等 3 秒
+        let ip = lan_ip();
+        let gc = std::thread::spawn(move || gcast::discover(&ip));
+        let mut list: Vec<Target> = upnp::discover_renderers().into_iter().map(Target::Dlna).collect();
+        list.extend(gc.join().unwrap_or_default().into_iter().map(Target::Cast));
         if let Ok(mut g) = RENDERERS.lock() {
             *g = list;
         }
@@ -406,7 +478,7 @@ pub fn on_renderers() {
     unsafe {
         let menu = CreatePopupMenu();
         for (i, r) in list.iter().enumerate().take(50) {
-            AppendMenuW(menu, MF_STRING, (CAST_BASE + i as u32) as usize, crate::util::w(&r.name.replace('&', "&&")).as_ptr());
+            AppendMenuW(menu, MF_STRING, (CAST_BASE + i as u32) as usize, crate::util::w(&r.label().replace('&', "&&")).as_ptr());
         }
         let mut pt = std::mem::zeroed();
         GetCursorPos(&mut pt);
@@ -421,58 +493,195 @@ pub fn on_renderers() {
     }
 }
 
-fn cast_to(r: Server) {
+/// 轉檔方式的簡短說明（顯示在畫面上）
+fn how(plan: Plan) -> String {
+    match plan {
+        Plan::Direct => String::new(),
+        Plan::Remux { audio: false } => tr("cast.how_remux"),
+        Plan::Remux { audio: true } => tr("cast.how_audio"),
+        Plan::Full => tr("cast.how_full"),
+    }
+}
+
+fn playing_text(name: &str, plan: Plan) -> String {
+    if plan == Plan::Direct {
+        trf("cast.playing", &[name])
+    } else {
+        trf("cast.playing_tx", &[name, &how(plan)])
+    }
+}
+
+/// 需要轉檔卻沒有 FFmpeg：問要不要下載。回傳接下來要用的方式；None 表示這次先不投放
+fn without_ffmpeg() -> Option<Plan> {
+    if crate::dl::ffmpeg_busy() {
+        osd(&tr("cast.ff_later"));
+        return None;
+    }
+    let r = unsafe { MessageBoxW(hmain(), crate::util::w(&tr("cast.need_ffmpeg")).as_ptr(), crate::util::w(&tr("cast.menu")).as_ptr(), MB_YESNOCANCEL | MB_ICONQUESTION) };
+    match r {
+        IDYES => {
+            crate::dl::install_ffmpeg_async();
+            crate::dl::open();
+            osd(&tr("cast.ff_later"));
+            None
+        }
+        IDNO => Some(Plan::Direct),
+        _ => None,
+    }
+}
+
+fn cast_to(t: Target) {
     let m = mpv();
     let Some(path) = m.get_str("path") else { return };
+    if crate::media::protected() {
+        osd(&tr("cast.protected"));
+        return;
+    }
     let title = m.get_str("media-title").unwrap_or_default();
     let pos = m.get_f64("time-pos").unwrap_or(0.0);
     let is_url = path.contains("://");
-    let (url, mime) = if is_url {
+    let caps = t.caps();
+    let mut info = cast::probe(&path);
+    if matches!(&t, Target::Cast(d) if d.audio_only()) {
+        // 音箱：只送聲音
+        info.vcodec.clear();
+        info.sub = None;
+    }
+    let mut plan = Plan::Direct;
+    if is_url {
         let ext = crate::util::file_ext(path.split('?').next().unwrap_or(&path));
         let direct = path.starts_with("http") && ["mp4", "m4v", "mkv", "webm", "mp3", "m3u8", "ts", "flac", "m4a", "mov"].contains(&ext.as_str());
         if !direct {
             osd(&tr("cast.url_unsupported"));
             return;
         }
-        (path.clone(), if ext == "m3u8" { "application/vnd.apple.mpegurl" } else { mime_of(&path) })
     } else {
-        let port = match start() {
+        plan = cast::plan(&caps, &cast::mode(), cast::burn(), &info);
+        if plan != Plan::Direct && !cast::has_ffmpeg() {
+            match without_ffmpeg() {
+                Some(p) => plan = p,
+                None => return,
+            }
+        }
+    }
+    let port = if is_url {
+        0
+    } else {
+        match start() {
             Ok(p) => p,
             Err(e) => {
                 osd(&trf("rm.fail", &[&e]));
                 return;
             }
+        }
+    };
+    let name = t.name().to_string();
+    osd(&trf("cast.sending", &[&name]));
+    // 同一台 Chromecast 已經連著：換影片就好，不用重新連線
+    let reuse = matches!(&t, Target::Cast(_)) && gcast::connected() && current().is_some_and(|s| s.target.same(&t));
+    if let Ok(mut g) = CURRENT.lock() {
+        *g = Some(Session { target: t.clone(), plan, path: path.clone() });
+    }
+    std::thread::spawn(move || {
+        let ip = match &t {
+            Target::Cast(d) => lan_ip_for(d.addr.ip()),
+            Target::Dlna(_) => lan_ip(),
         };
         let key = rand_hex(16);
-        let name = std::path::Path::new(&path).file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "media".into());
-        if let Ok(mut g) = SHARED.lock() {
-            *g = Some((key.clone(), path.clone()));
-        }
-        (format!("http://{}:{port}/media/{key}/{}", lan_ip(), crate::http::url_encode(&name)), mime_of(&path))
-    };
-    osd(&trf("cast.sending", &[&r.name]));
-    std::thread::spawn(move || {
-        let meta = upnp::didl_for(&title, &url, mime);
-        let _ = upnp::av_action(&r, "Stop", &[]);
-        let res = upnp::av_action(&r, "SetAVTransportURI", &[("CurrentURI", &url), ("CurrentURIMetaData", &meta)]).and_then(|_| upnp::av_action(&r, "Play", &[("Speed", "1")]));
-        match res {
-            Ok(_) => {
-                mpv().cmd(&["set", "pause", "yes"]);
-                mpv().cmd(&["show-text", &trf("cast.playing", &[&r.name]), "4000"]);
-                // 從目前位置接著播（部分電視不支援，失敗就從頭）
-                if pos > 5.0 {
-                    std::thread::sleep(std::time::Duration::from_secs(3));
-                    let t = crate::util::fmt_time(pos);
-                    let t = if t.matches(':').count() == 1 { format!("0:{t}") } else { t };
-                    let _ = upnp::av_action(&r, "Seek", &[("Unit", "REL_TIME"), ("Target", &t)]);
-                }
-                if let Ok(mut g) = CURRENT.lock() {
-                    *g = Some(r);
+        // （網址, MIME, 電視端要不要再跳到目前位置）
+        let (url, mime, seek) = if is_url {
+            let ext = crate::util::file_ext(path.split('?').next().unwrap_or(&path));
+            cast::clear();
+            (path.clone(), if ext == "m3u8" { "application/vnd.apple.mpegurl" } else { mime_of(&path) }, pos)
+        } else if plan == Plan::Direct {
+            let file = std::path::Path::new(&path).file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "media".into());
+            cast::clear();
+            if let Ok(mut g) = SHARED.lock() {
+                *g = Some((key.clone(), path.clone()));
+            }
+            (format!("http://{ip}:{port}/media/{key}/{}", crate::http::url_encode(&file)), mime_of(&path), pos)
+        } else {
+            let (enc, zscale) = cast::ability();
+            let job = cast::Job { key, input: path.clone(), start: if pos > 5.0 { pos } else { 0.0 }, plan, kind: caps.kind, info, cap: cast::cap(), enc, zscale };
+            let mime = job.mime();
+            if let Ok(mut g) = SHARED.lock() {
+                *g = None;
+            }
+            (format!("http://{ip}:{port}{}", cast::set_job(job)), mime, 0.0)
+        };
+        match t {
+            Target::Dlna(r) => {
+                let meta = if plan == Plan::Direct { upnp::didl_for(&title, &url, mime) } else { upnp::didl_with(&title, &url, mime, cast::DLNA_FEATURES) };
+                let _ = upnp::av_action(&r, "Stop", &[]);
+                let res = upnp::av_action(&r, "SetAVTransportURI", &[("CurrentURI", &url), ("CurrentURIMetaData", &meta)]).and_then(|_| upnp::av_action(&r, "Play", &[("Speed", "1")]));
+                match res {
+                    Ok(_) => {
+                        mpv().cmd(&["set", "pause", "yes"]);
+                        mpv().cmd(&["show-text", &playing_text(&r.name, plan), "4000"]);
+                        // 從目前位置接著播（部分電視不支援，失敗就從頭）
+                        if seek > 5.0 {
+                            std::thread::sleep(std::time::Duration::from_secs(3));
+                            let _ = upnp::av_action(&r, "Seek", &[("Unit", "REL_TIME"), ("Target", &rel_time(seek))]);
+                        }
+                    }
+                    Err(e) => {
+                        cast_ended();
+                        mpv().cmd(&["show-text", &trf("cast.fail", &[&e]), "6000"]);
+                    }
                 }
             }
-            Err(e) => mpv().cmd(&["show-text", &trf("cast.fail", &[&e]), "6000"]),
+            Target::Cast(d) => {
+                let media = gcast::Media { url, mime: mime.to_string(), title, start: if seek > 5.0 { seek } else { 0.0 } };
+                if reuse && gcast::send(gcast::Cmd::Load(media.clone())) {
+                    mpv().cmd(&["set", "pause", "yes"]);
+                    mpv().cmd(&["show-text", &playing_text(&d.name, plan), "4000"]);
+                } else {
+                    gcast::start(d, media, on_gcast);
+                }
+            }
         }
     });
+}
+
+/// AVTransport 的時間格式（H:MM:SS）
+fn rel_time(pos: f64) -> String {
+    let t = crate::util::fmt_time(pos);
+    if t.matches(':').count() == 1 {
+        format!("0:{t}")
+    } else {
+        t
+    }
+}
+
+/// 投放結束：收掉分享的檔案和轉檔
+fn cast_ended() {
+    if let Ok(mut g) = CURRENT.lock() {
+        *g = None;
+    }
+    if let Ok(mut g) = SHARED.lock() {
+        *g = None;
+    }
+    cast::clear();
+}
+
+/// Chromecast 的狀態變化（在它的執行緒裡呼叫）
+fn on_gcast(e: gcast::Event) {
+    match e {
+        gcast::Event::Playing => {
+            if let Some(s) = current() {
+                mpv().cmd(&["set", "pause", "yes"]);
+                mpv().cmd(&["show-text", &playing_text(s.target.name(), s.plan), "4000"]);
+            }
+        }
+        gcast::Event::Ended => {
+            cast_ended();
+            mpv().cmd(&["show-text", &tr("cast.ended"), "3000"]);
+        }
+        gcast::Event::Failed(e) => {
+            cast_ended();
+            mpv().cmd(&["show-text", &trf("cast.fail", &[&e]), "6000"]);
+        }
+    }
 }
 
 pub fn casting() -> bool {
@@ -481,22 +690,59 @@ pub fn casting() -> bool {
 
 /// 電視端控制：Play／Pause／Stop
 pub fn cast_control(action: &str) {
-    let Some(r) = CURRENT.lock().ok().and_then(|g| g.clone()) else { return };
-    let a = action.to_string();
-    std::thread::spawn(move || {
-        let res = if a == "Play" { upnp::av_action(&r, "Play", &[("Speed", "1")]) } else { upnp::av_action(&r, &a, &[]) };
-        if let Err(e) = res {
-            mpv().cmd(&["show-text", &trf("cast.fail", &[&e]), "4000"]);
+    let Some(s) = current() else { return };
+    match s.target {
+        Target::Dlna(r) => {
+            let a = action.to_string();
+            std::thread::spawn(move || {
+                let res = if a == "Play" { upnp::av_action(&r, "Play", &[("Speed", "1")]) } else { upnp::av_action(&r, &a, &[]) };
+                if let Err(e) = res {
+                    mpv().cmd(&["show-text", &trf("cast.fail", &[&e]), "4000"]);
+                }
+            });
         }
-        if a == "Stop" {
-            if let Ok(mut g) = CURRENT.lock() {
-                *g = None;
-            }
-            if let Ok(mut g) = SHARED.lock() {
-                *g = None;
-            }
+        Target::Cast(_) => {
+            gcast::send(match action {
+                "Play" => gcast::Cmd::Play,
+                "Pause" => gcast::Cmd::Pause,
+                _ => gcast::Cmd::Stop,
+            });
         }
-    });
+    }
+    if action == "Stop" {
+        cast_ended();
+    }
+}
+
+/// 讓電視跳到播放器目前的位置（播放器裡換了檔案就改投新的）
+pub fn cast_sync() {
+    let Some(s) = current() else { return };
+    let m = mpv();
+    let pos = m.get_f64("time-pos").unwrap_or(0.0);
+    if s.plan != Plan::Direct || m.get_str("path").as_deref() != Some(s.path.as_str()) {
+        // 轉檔的串流不能跳轉：從新的位置重新送
+        cast_to(s.target);
+        return;
+    }
+    osd(&trf("cast.synced", &[&crate::util::fmt_time(pos)]));
+    match s.target {
+        Target::Dlna(r) => {
+            std::thread::spawn(move || {
+                if let Err(e) = upnp::av_action(&r, "Seek", &[("Unit", "REL_TIME"), ("Target", &rel_time(pos))]) {
+                    mpv().cmd(&["show-text", &trf("cast.fail", &[&e]), "4000"]);
+                }
+            });
+        }
+        Target::Cast(_) => {
+            gcast::send(gcast::Cmd::Seek(pos));
+        }
+    }
+}
+
+/// 程式結束：停掉轉檔
+pub fn shutdown() {
+    gcast::send(gcast::Cmd::Stop);
+    cast::clear();
 }
 
 // ───────────── 手機遙控網頁 ─────────────

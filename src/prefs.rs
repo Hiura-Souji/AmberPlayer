@@ -64,6 +64,10 @@ const AUTOLOAD: &[(&str, &str)] = &[("no", "pf.al.no"), ("exact", "pf.al.exact")
 #[cfg(test)]
 const MAX_ROWS: usize = 8;
 
+/// 左邊分頁清單的高度、每個分頁名稱的高度：清單不能捲動，分頁太多會看不到最後幾個（測試會檢查）
+const NAV_AREA: i32 = 548;
+const NAV_H: i32 = 30;
+
 const PAGES: &[(&str, &[Item])] = &[
     (
         "pf.page.general",
@@ -293,6 +297,35 @@ const PAGES: &[(&str, &[Item])] = &[
             it("app:proxy", "proxy", Kind::Text),
             it("rtsp-transport", "rtsp_transport", Kind::Choice(&[("tcp", "TCP"), ("udp", "UDP"), ("http", "HTTP"), ("lavf", "pf.auto")])),
             it("app:live_lowlat", "live_lowlat", Kind::Check("yes", "no")),
+        ],
+    ),
+    (
+        "pf.page.dl",
+        &[
+            it("app:dl_parallel", "dl_parallel", Kind::Choice(&[("1", "1"), ("2", "2"), ("3", "3"), ("4", "4")])),
+            it(
+                "app:dl_name",
+                "dl_name",
+                Kind::Choice(&[("list", "dl.name_list"), ("list_idx", "dl.name_list_idx"), ("title", "dl.name_title"), ("title_id", "dl.name_title_id"), ("uploader", "dl.name_uploader"), ("uploader_date", "dl.name_uploader_date")]),
+            ),
+            it("app:dl_subs", "dl_subs", Kind::Check("yes", "no")),
+            it("app:dl_sub_langs", "dl_sub_langs", Kind::Text),
+            it("app:dl_sub_auto", "dl_sub_auto", Kind::Check("yes", "no")),
+            it("app:dl_sub_embed", "dl_sub_embed", Kind::Check("yes", "no")),
+            it("app:dl_sub_fmt", "dl_sub_fmt", Kind::Choice(&[("srt", "SRT"), ("ass", "ASS"), ("vtt", "VTT")])),
+        ],
+    ),
+    (
+        "pf.page.dl2",
+        &[
+            it("app:dl_embed_thumb", "dl_embed_thumb", Kind::Check("yes", "no")),
+            it("app:dl_embed_meta", "dl_embed_meta", Kind::Check("yes", "no")),
+            it("app:dl_sponsor", "dl_sponsor", Kind::Choice(&[("off", "dl.sp_off"), ("mark", "dl.sp_mark"), ("remove", "dl.sp_remove")])),
+            it("app:dl_no_playlist", "dl_no_playlist", Kind::Check("yes", "no")),
+            it("app:dl_archive", "dl_archive", Kind::Check("yes", "no")),
+            it("app:dl_frag", "dl_frag", Kind::Choice(&[("1", "1"), ("2", "2"), ("4", "4"), ("8", "8")])),
+            it("app:dl_rate", "dl_rate", Kind::Text),
+            it("app:dl_extra", "dl_extra", Kind::Text),
         ],
     ),
     (
@@ -536,8 +569,8 @@ fn open_page(page: usize) {
             IDC_PAGES,
             font,
         );
-        MoveWindow(pages, s(12), s(12), s(160), s(548), 0);
-        SendMessageW(pages, LB_SETITEMHEIGHT, 0, s(34) as isize);
+        MoveWindow(pages, s(12), s(12), s(160), s(NAV_AREA), 0);
+        SendMessageW(pages, LB_SETITEMHEIGHT, 0, s(NAV_H) as isize);
         for (k, _) in PAGES {
             let t = w(&tr(k));
             SendMessageW(pages, LB_ADDSTRING, 0, t.as_ptr() as isize);
@@ -595,6 +628,9 @@ fn resolve(key: &str) -> String {
 fn app_value(key: &str) -> String {
     let c = appcfg::get();
     let yn = |b: bool| if b { "yes" } else { "no" }.to_string();
+    if key.starts_with("dl_") {
+        return appcfg::ext(key, crate::dl::default_of(key));
+    }
     match key {
         "single_instance" => yn(c.single_instance),
         "show_bar" => yn(c.show_bar),
@@ -884,6 +920,7 @@ fn apply_page() {
     for (name, v, _) in &changes {
         if let Some(k) = name.strip_prefix("app:") {
             match k {
+                k if k.starts_with("dl_") => appcfg::set_ext(k, v.trim()),
                 "single_instance" => appcfg::update(|c| c.single_instance = v == "yes"),
                 "prefer_external_sub" => appcfg::update(|c| c.prefer_external_sub = v == "yes"),
                 "prefer_external_audio" => appcfg::update(|c| c.prefer_external_audio = v == "yes"),
@@ -1227,6 +1264,11 @@ mod tests {
         for (key, items) in PAGES {
             assert!(items.len() <= MAX_ROWS, "{key} 有 {} 項，超過一頁能顯示的 {MAX_ROWS} 項", items.len());
         }
+    }
+
+    #[test]
+    fn page_list_fits_window() {
+        assert!(PAGES.len() as i32 * NAV_H <= NAV_AREA, "分頁有 {} 個，左邊的清單放不下", PAGES.len());
     }
 
     #[test]

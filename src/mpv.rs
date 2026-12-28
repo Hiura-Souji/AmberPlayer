@@ -144,6 +144,18 @@ impl Node {
         }
     }
 
+    /// 循環這類「no／inf／次數」的選項是不是開著：no、false、0 以外都算開
+    /// （mpv 回報時 no 是旗標 false，inf 是字串，次數是整數，三種都會出現）
+    pub fn is_on(&self) -> bool {
+        match self {
+            Node::Flag(b) => *b,
+            Node::Str(s) => s != "no" && s != "0",
+            Node::Int(n) => *n != 0,
+            Node::Double(f) => *f != 0.0,
+            _ => false,
+        }
+    }
+
     pub fn as_bool(&self) -> Option<bool> {
         match self {
             Node::Flag(b) => Some(*b),
@@ -835,5 +847,23 @@ struct HGuard<'a> {
 impl Drop for HGuard<'_> {
     fn drop(&mut self) {
         self.n.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Node;
+
+    #[test]
+    fn loop_values() {
+        // 「inf」以前被當成關閉，控制列的循環按鈕因此永遠停在單曲循環
+        assert!(Node::Str("inf".into()).is_on());
+        assert!(Node::Str("yes".into()).is_on());
+        assert!(Node::Flag(true).is_on());
+        assert!(Node::Int(3).is_on());
+        assert!(!Node::Str("no".into()).is_on());
+        assert!(!Node::Flag(false).is_on());
+        assert!(!Node::Int(0).is_on());
+        assert!(!Node::None.is_on());
     }
 }

@@ -12,9 +12,9 @@ OUT = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else HERE.parents[1] / "A
 WORK = HERE / "_build"
 VER = re.search(r'^version = "(.+?)"', (HERE.parents[1] / "Cargo.toml").read_text(encoding="utf8"), re.M).group(1)
 ORDER = [
-    ("開始使用", "index install first layout"), ("播放", "play navigate playlist"), ("外觀", "theme acg custom"),
+    ("開始使用", "index install first layout"), ("播放", "play navigate playlist library private"), ("外觀", "theme acg custom"),
     ("畫質", "scene shader picture hw"), ("聲音", "audio music karaoke"), ("字幕", "sub sub2 danmaku aisub subtools"),
-    ("網路", "url bahamut lan rtsp"), ("工具", "shot"), ("設定", "prefs keys files"), ("說明", "faq about"),
+    ("網路", "url download bahamut lan cast rtsp"), ("工具", "shot"), ("設定", "prefs keys files"), ("說明", "faq about"),
 ]
 ICON = {"開始使用": "▶", "播放": "⏯", "外觀": "◐", "畫質": "✦", "聲音": "♪", "字幕": "字", "網路": "◎", "工具": "✂", "設定": "⚙", "說明": "？"}
 DESC = {"播放": "控制、跳轉、清單", "外觀": "主題、背景圖、控制列", "畫質": "情境模式、放大、補幀", "聲音": "歌詞、音效、消人聲",

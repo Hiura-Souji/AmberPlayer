@@ -187,6 +187,8 @@ pub fn skin_control(h: HWND) {
                 if !header.is_null() {
                     allow_dark(header, p.dark);
                     SetWindowTheme(header, theme_name("DarkMode_ItemsView", "ItemsView").as_ptr(), null());
+                    // 欄位標題的字系統一律畫成黑色，深色主題下幾乎看不到：改用主題的文字顏色
+                    SetWindowSubclass(h, Some(list_proc), 2, 0);
                 }
             }
             _ => {}
@@ -320,6 +322,75 @@ pub fn handle(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
             _ => None,
         }
     }
+}
+
+/// 清單：欄位標題自己畫（標題列是清單的子視窗，它的自繪通知送到清單這裡）。
+/// 系統畫的標題文字一律是黑色，深色主題下幾乎看不到；自己畫的話各版 Windows 看起來也一致
+unsafe extern "system" fn list_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT {
+    if msg == WM_NOTIFY && lp != 0 {
+        let hdr = &*(lp as *const NMHDR);
+        if hdr.code == NM_CUSTOMDRAW && hdr.hwndFrom == SendMessageW(h, LVM_GETHEADER, 0, 0) as HWND {
+            let cd = &*(lp as *const NMCUSTOMDRAW);
+            match cd.dwDrawStage {
+                CDDS_PREPAINT => return (CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT) as LRESULT,
+                CDDS_POSTPAINT => {
+                    // 最後一欄右邊剩下的空白也補上同樣的底色（舊版 Windows 那裡會是白的）
+                    let p = pal();
+                    let n = SendMessageW(hdr.hwndFrom, HDM_GETITEMCOUNT, 0, 0);
+                    let mut last: RECT = std::mem::zeroed();
+                    if n > 0 {
+                        SendMessageW(hdr.hwndFrom, HDM_GETITEMRECT, (n - 1) as usize, &mut last as *mut _ as isize);
+                    }
+                    let mut rc: RECT = std::mem::zeroed();
+                    GetClientRect(hdr.hwndFrom, &mut rc);
+                    if last.right < rc.right {
+                        let br = CreateSolidBrush(mix(p.ctl, p.text, 0.08));
+                        FillRect(cd.hdc, &RECT { left: last.right, top: rc.top, right: rc.right, bottom: rc.bottom }, br);
+                        DeleteObject(br);
+                        let line = CreateSolidBrush(mix(p.ctl, p.text, 0.22));
+                        FillRect(cd.hdc, &RECT { left: last.right, top: rc.bottom - 1, right: rc.right, bottom: rc.bottom }, line);
+                        DeleteObject(line);
+                    }
+                    return CDRF_DODEFAULT as LRESULT;
+                }
+                CDDS_ITEMPREPAINT => {
+                    let p = pal();
+                    let mut buf = [0u16; 128];
+                    let mut it: HDITEMW = std::mem::zeroed();
+                    it.mask = HDI_TEXT | HDI_FORMAT;
+                    it.pszText = buf.as_mut_ptr();
+                    it.cchTextMax = buf.len() as i32;
+                    SendMessageW(hdr.hwndFrom, HDM_GETITEMW, cd.dwItemSpec, &mut it as *mut _ as isize);
+                    let n = buf.iter().position(|c| *c == 0).unwrap_or(buf.len());
+                    let pressed = cd.uItemState & CDIS_SELECTED != 0;
+                    let bg = mix(p.ctl, p.text, if pressed { 0.16 } else { 0.08 });
+                    let br = CreateSolidBrush(bg);
+                    FillRect(cd.hdc, &cd.rc, br);
+                    DeleteObject(br);
+                    // 欄與欄之間、標題和內容之間各一條細線
+                    let line = CreateSolidBrush(mix(p.ctl, p.text, 0.22));
+                    FillRect(cd.hdc, &RECT { left: cd.rc.right - 1, top: cd.rc.top + 3, right: cd.rc.right, bottom: cd.rc.bottom - 3 }, line);
+                    FillRect(cd.hdc, &RECT { left: cd.rc.left, top: cd.rc.bottom - 1, right: cd.rc.right, bottom: cd.rc.bottom }, line);
+                    DeleteObject(line);
+                    let pad = (cd.rc.bottom - cd.rc.top) / 3;
+                    let mut r = RECT { left: cd.rc.left + pad, top: cd.rc.top, right: cd.rc.right - pad, bottom: cd.rc.bottom };
+                    let align = if it.fmt & HDF_RIGHT != 0 {
+                        DT_RIGHT
+                    } else if it.fmt & HDF_CENTER != 0 {
+                        DT_CENTER
+                    } else {
+                        DT_LEFT
+                    };
+                    SetBkMode(cd.hdc, TRANSPARENT as _);
+                    SetTextColor(cd.hdc, p.text);
+                    DrawTextW(cd.hdc, buf.as_ptr(), n as i32, &mut r, align | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+                    return CDRF_SKIPDEFAULT as LRESULT;
+                }
+                _ => {}
+            }
+        }
+    }
+    DefSubclassProc(h, msg, wp, lp)
 }
 
 /// 勾選框／選項鈕／群組框：框用系統主題畫，文字用主題色

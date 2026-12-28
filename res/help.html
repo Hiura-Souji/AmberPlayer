@@ -52,22 +52,23 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <a class="l2" href="#_3">功能說明</a>
 <a class="l3" href="#_4">播放與操作</a>
 <a class="l3" href="#_5">播放清單</a>
-<a class="l3" href="#_6">外觀與主題</a>
-<a class="l3" href="#_7">情境模式（一鍵套餐）</a>
-<a class="l3" href="#_8">硬體自動調整</a>
-<a class="l3" href="#_9">畫質</a>
-<a class="l3" href="#_10">聲音</a>
-<a class="l3" href="#_11">字幕</a>
-<a class="l3" href="#_12">網路</a>
-<a class="l3" href="#_13">工具</a>
-<a class="l2" href="#_14">下載與安裝</a>
-<a class="l3" href="#_15">第一次使用</a>
-<a class="l2" href="#_16">預設快捷鍵</a>
-<a class="l2" href="#_17">資料夾配置</a>
-<a class="l2" href="#_18">常見問題</a>
-<a class="l2" href="#_19">致謝</a>
-<a class="l2" href="#_20">授權</a>
-<a class="l2" href="#_21">作者</a>
+<a class="l3" href="#_6">媒體櫃</a>
+<a class="l3" href="#_7">外觀與主題</a>
+<a class="l3" href="#_8">情境模式（一鍵套餐）</a>
+<a class="l3" href="#_9">硬體自動調整</a>
+<a class="l3" href="#_10">畫質</a>
+<a class="l3" href="#_11">聲音</a>
+<a class="l3" href="#_12">字幕</a>
+<a class="l3" href="#_13">網路</a>
+<a class="l3" href="#_14">工具</a>
+<a class="l2" href="#_15">下載與安裝</a>
+<a class="l3" href="#_16">第一次使用</a>
+<a class="l2" href="#_17">預設快捷鍵</a>
+<a class="l2" href="#_18">資料夾配置</a>
+<a class="l2" href="#_19">常見問題</a>
+<a class="l2" href="#_20">致謝</a>
+<a class="l2" href="#_21">授權</a>
+<a class="l2" href="#_22">作者</a>
 </nav>
 <main id="doc">
 <h2 id="_1">簡介</h2>
@@ -118,7 +119,19 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 </tr>
 <tr>
 <td>🎵 <strong>音樂播放頁</strong></td>
-<td>大封面、同步歌詞（<code>.lrc</code> 或內嵌歌詞，支援雙語），點歌詞就跳到那一句</td>
+<td>大封面、同步歌詞（<code>.lrc</code> 或內嵌歌詞，支援雙語），點歌詞就跳到那一句；有逐字時間的歌詞會像卡拉 OK 一樣逐字跑色</td>
+</tr>
+<tr>
+<td>⬇️ <strong>下載網路影音</strong></td>
+<td>貼上網址就能把影片或音樂存到電腦：排隊同時下載、選畫質與格式、轉 MP3、字幕、播放清單（yt-dlp）</td>
+</tr>
+<tr>
+<td>🗂️ <strong>媒體櫃</strong></td>
+<td>把影片資料夾整理成電影、影集的牆面，自動併集數，記得看到哪裡，一鍵接著看下一集</td>
+</tr>
+<tr>
+<td>🕶️ <strong>無痕播放</strong></td>
+<td>像瀏覽器的無痕視窗：不留最近播放、網址和續播位置，也不使用已儲存的登入資料</td>
 </tr>
 <tr>
 <td>✨ <strong>畫質增強與補幀</strong></td>
@@ -145,8 +158,12 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <td>YouTube、B 站等網址直接播（yt-dlp）、網路攝影機 RTSP／RTMP／SRT、DLNA、IPTV、區網資料夾、手機遙控</td>
 </tr>
 <tr>
+<td>📺 <strong>投放到電視</strong></td>
+<td>投放到 DLNA 電視或 Chromecast，播不了的格式自動轉檔，字幕燒進畫面一起帶過去</td>
+</tr>
+<tr>
 <td>📖 <strong>圖文操作手冊</strong></td>
-<td>32 頁附截圖，有目錄、索引和搜尋：右鍵 › 說明 › 操作手冊</td>
+<td>36 頁附截圖，有目錄、索引和搜尋：右鍵 › 說明 › 操作手冊</td>
 </tr>
 <tr>
 <td>📦 <strong>可攜免安裝</strong></td>
@@ -181,7 +198,14 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <li><strong>我的清單</strong>：可存多份播放清單（<code>.m3u8</code>），一鍵開啟。</li>
 <li>網路影片的分 P、合集、YouTube 播放清單自動展開。</li>
 </ul>
-<h3 id="_6">外觀與主題</h3>
+<h3 id="_6">媒體櫃</h3>
+<ul>
+<li>«右鍵 › 媒體櫃»：加入放影片的資料夾，整理成一格一格的牆面，縮圖自動產生。</li>
+<li>同資料夾的好幾集併成一格影集（季資料夾也會併在一起），點進去是集數；單獨的影片是電影。</li>
+<li>記得每一部看到哪裡：電影從上次的地方接著看，影集自動挑下一集；「繼續觀看」列出看到一半的。</li>
+<li>片名取自資料夾和檔名，支援 Kodi 的 <code>poster.jpg</code>、<code>movie.nfo</code>／<code>tvshow.nfo</code>。不連網。</li>
+</ul>
+<h3 id="_7">外觀與主題</h3>
 <p>不只換顏色，<strong>控制列版型、待機畫面、圓角、字型</strong>都會跟著變。深色／淺色在選單最上面切換，套用到每個主題：</p>
 <table>
 <thead>
@@ -249,10 +273,11 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <li><strong>節慶標誌</strong>：跨年／元旦、春節、元宵、情人節、端午、中秋、萬聖節、聖誕節期間，待機畫面的標誌會換成節慶版（戴聖誕帽、掛燈籠、綁著粽子……）。每種主題的標誌各畫了一套，位置和平常完全一樣。在「偏好設定 › 外觀 › 節慶標誌」可以選自動、不顯示，或固定顯示某一個；自訂或隱藏了 LOGO 時不會顯示。</li>
 <li><strong>控制列樣式可單獨選擇</strong>，也可勾選要顯示哪些按鈕；視窗模式控制列拉滿整個寬度，全螢幕的浮動面板限制最大寬度。</li>
 <li><strong>自訂主題</strong>：在 <code>portable_config\themes\</code> 放 <code>.ini</code>，可用 <code>base=iina</code> 以內建主題為底只改部分顏色（見「範例主題.ini」）。加上 <code>glass=yes</code> 就有磨砂效果，<code>bg_image=</code> 可自帶背景圖。</li>
-<li><strong>音樂播放頁</strong>：播音樂時顯示大封面、曲名和同步歌詞（同名 <code>.lrc</code> 或內嵌歌詞，點歌詞可跳轉），背景是模糊的封面。ACG 磨砂主題預設開啟，其他主題在「音訊 › 音樂模式」打開。</li>
+<li><strong>音樂播放頁</strong>：播音樂時顯示大封面、曲名和同步歌詞（同名 <code>.lrc</code> 或內嵌歌詞，點歌詞可跳轉），背景是模糊的封面。ACG 磨砂主題預設開啟，其他主題在「音訊 › 音樂模式」打開。
+  歌詞檔有逐字時間（增強型 LRC，<code>&lt;00:12.30&gt;字</code> 或 <code>字[00:12.30]</code>）時，正在唱的那句會逐字跑色；一般歌詞也可以在「歌詞跑色」改成每句估算著跑，或關掉。</li>
 <li>對話框、選單、捲軸都套用主題配色；介面字型、字型大小、視窗透明度可調。</li>
 </ul>
-<h3 id="_7">情境模式（一鍵套餐）</h3>
+<h3 id="_8">情境模式（一鍵套餐）</h3>
 <p>右鍵 › 情境模式，或按 F1 搜尋模式名稱：</p>
 <table>
 <thead>
@@ -300,7 +325,7 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <li>2160p 以上的影片不套用放大著色器。</li>
 <li>需要另外下載的元件（著色器、補幀）只有已安裝才會套用；切換模式不會疊加，也不會改掉你自己的設定。</li>
 </ul>
-<h3 id="_8">硬體自動調整</h3>
+<h3 id="_9">硬體自動調整</h3>
 <p>右鍵 › 情境模式 › 硬體資訊與建議：</p>
 <ul>
 <li>啟動時偵測<strong>顯示卡</strong>（廠牌、獨顯／內顯、顯示記憶體）、<strong>HDR 螢幕</strong>、<strong>更新率</strong>、<strong>預設聲音裝置</strong>（聲道數、藍牙、HDMI）、<strong>電池</strong>。</li>
@@ -310,7 +335,7 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
   說明原因並可一鍵套用建議值。</li>
 <li>提醒藍牙耳機的「免持」低音質模式、藍牙延遲、內建顯示卡開著重度著色器等常見問題。</li>
 </ul>
-<h3 id="_9">畫質</h3>
+<h3 id="_10">畫質</h3>
 <ul>
 <li><strong>畫質增強（著色器）</strong>：中文命名的預設組合（ArtCNN 動畫放大、Anime4K、ESRGAN、FSRCNNX、NNEDI3、自適應銳化、QCOM），
   選單上標示建議的顯示卡等級（例如「約 RTX 3060 以上」「內顯可用」）；也可個別勾選任何 <code>.glsl</code>；缺少的檔案在「檢查更新」一鍵下載（來源：mpv_PlayKit）。
@@ -321,7 +346,7 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <li><strong>快速濾鏡</strong>：降噪、銳化、去方塊、反交錯；<strong>色彩預設</strong>；<strong>裁切黑邊</strong>（含自動偵測）；<strong>3D 影片</strong>；<strong>360°／VR</strong>（拖曳轉視角）。</li>
 <li><strong>影像／音效調整</strong>（F7）：亮度、對比、飽和度、Gamma、色調、10 段等化器。</li>
 </ul>
-<h3 id="_10">聲音</h3>
+<h3 id="_11">聲音</h3>
 <ul>
 <li><strong>AI 消人聲（卡拉 OK）</strong>：使用 UVR MDX-Net 模型（Inst HQ3 或保留和聲的 KARA 2）。</li>
 <li>第一次使用時自動下載執行環境（約 15 MB）與模型（51～64 MB）。</li>
@@ -332,7 +357,7 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <li><strong>音調（升降 Key）</strong>、<strong>聲道工具</strong>（左右互換、單聲道、只聽左／右）、<strong>記住音量</strong>、音訊裝置切換。</li>
 <li><strong>音樂模式</strong>：純音訊顯示頻譜、波形等視覺效果，有封面時顯示封面，同名 <code>.lrc</code> 歌詞自動載入。</li>
 </ul>
-<h3 id="_11">字幕</h3>
+<h3 id="_12">字幕</h3>
 <ul>
 <li><strong>智慧選擇字幕</strong>：依語言與標題判斷，繁中雙語 &gt; 繁中 &gt; 簡中雙語 &gt; 簡中 &gt; 日 &gt; 英，外掛字幕優先。</li>
 <li><strong>字幕清單</strong>：列出所有台詞，可搜尋，點一下跳過去；MKV 內嵌字幕直接讀檔，幾乎瞬間完成。</li>
@@ -356,19 +381,28 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <li>可設定「沒有字幕的影片自動產生」，也能把結果存成影片旁的 <code>.srt</code>。</li>
 <li>執行程式與模型都在第一次使用時才下載，不使用就不佔空間。受保護的串流（動畫瘋等）不提供。</li>
 </ul>
-<h3 id="_12">網路</h3>
+<h3 id="_13">網路</h3>
 <ul>
 <li><strong>開啟網址</strong>（Ctrl+U）或直接 <strong>Ctrl+V 貼上</strong>：YouTube、B 站等交給 yt-dlp；B 站、抖音的分享文字會自動取出網址。</li>
 <li><strong>影音網站登入</strong>：內建無痕瀏覽器在官方頁面登入，只保存 Cookie（B 站、愛奇藝、優酷等）。</li>
 <li><strong>YouTube 登入</strong>：可直接讀取瀏覽器（建議 Firefox）的 Cookie、匯入 cookies.txt，或用內建視窗登入 Google，用來看年齡限制、會員影片，或通過「確認你不是機器人」。建議使用小號。</li>
-<li><strong>巴哈姆特動畫瘋</strong>：付費會員帳號登入後，整季集數自動放進播放清單。
-  遵守服務條款：非付費會員須在官方網站看廣告，本程式不略過廣告、不提供下載、最高 2 倍速。</li>
-<li><strong>DLNA</strong>：瀏覽區網媒體伺服器（NAS、Plex、Jellyfin…），也能把本機檔案<strong>投放到電視</strong>。</li>
+<li><strong>巴哈姆特動畫瘋</strong>：貼上網址就能看，整季集數自動放進播放清單。付費會員登入後直接播放；訪客和免費會員每一集先在跳出的官方播放頁看完廣告，正片再接回琥珀影音。
+  遵守服務條款：不略過廣告、不提供下載、最高 2 倍速。</li>
+<li><strong>下載網路影音</strong>（«右鍵 › 網路／區網 › 下載網路影音»）：貼上網址（一行一個，播放清單也可以）就能下載，功能比照 YTDL-GUI。</li>
+<li>排隊同時下載，顯示進度、速度、剩餘時間；可停止、重試；下載好的按兩下直接播放。</li>
+<li>控制列的下載按鈕：左鍵照設定下載正在看的影片，右鍵只下載聲音，中鍵開啟下載視窗。</li>
+<li>影片：畫質、MKV／MP4／WebM、偏好編碼；音樂：MP3／M4A／Opus／FLAC／WAV，嵌入封面與歌曲資訊。</li>
+<li>字幕、檔名規則、SponsorBlock、限速、清單範圍、額外參數等在 «偏好設定 › 下載／下載進階»。</li>
+<li>需要合併或轉檔時使用 FFmpeg，沒有的話第一次會詢問並自動下載（約 120 MB）。</li>
+<li>巴哈姆特動畫瘋不提供下載。</li>
+<li><strong>無痕播放</strong>（«最近播放 › 無痕播放»）：不記錄最近播放、開過的網址、續播位置，也不使用已儲存的登入資料（Cookie）和動畫瘋帳號；無痕中另外登入的只用到關閉無痕為止，不會保存。標題列會顯示「無痕」。</li>
+<li><strong>DLNA</strong>：瀏覽區網媒體伺服器（NAS、Plex、Jellyfin…）。</li>
+<li><strong>投放到電視</strong>：把正在看的本機影片丟到 DLNA 電視或 Chromecast（含 Google TV、內建 Chromecast 的電視）。電視播不了的格式會自動轉檔，能不重新編碼就不重新編碼；顯示中的字幕會燒進畫面。轉檔用 FFmpeg，沒有時會自動下載。</li>
 <li><strong>網路攝影機／監視器</strong>：直接開 <code>rtsp://帳號:密碼@IP:554/路徑</code>（也支援 rtsps、rtmp、srt、udp）。預設低延遲、斷線自動重連（最多 5 次），密碼不會出現在標題和清單；連不上會說明原因（帳密錯、路徑錯、傳輸方式）。RTSP 傳輸方式（TCP／UDP）在偏好設定 › 網路串流。網址捷徑（.url）、檔案捷徑（.lnk）拖進來也能播；「檔案關聯」可以把 rtsp://、rtmp:// 等網址交給琥珀影音開啟。</li>
 <li><strong>IPTV</strong>：m3u 頻道清單依分組列在選單。<strong>區網常用資料夾</strong>：一鍵播放 <code>\\NAS\Video</code>。</li>
 <li><strong>手機遙控</strong>：手機掃 QR Code 開網頁遙控器，網址帶隨機金鑰。</li>
 </ul>
-<h3 id="_13">工具</h3>
+<h3 id="_14">工具</h3>
 <ul>
 <li><strong>截圖</strong>：控制列的相機按鈕按左鍵截圖（含字幕、影片原始解析度），按右鍵開啟存檔資料夾；另有截圖到剪貼簿（含字幕）、連拍、縮圖一覽（4×4～6×6）。</li>
 <li><strong>片段匯出</strong>：A-B 區段匯出 MP4、GIF、MP3，或整部轉檔；顯示中的字幕可燒進畫面。受保護的串流不提供匯出與投放。</li>
@@ -381,7 +415,7 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <li><strong>快捷鍵設定</strong>：雙擊功能後按新按鍵，立即生效並寫回 <code>input.conf</code>。任何選單指令都能綁快捷鍵（<code>script-message rs-cmd &lt;編號&gt;</code>）。</li>
 </ul>
 <hr />
-<h2 id="_14">下載與安裝</h2>
+<h2 id="_15">下載與安裝</h2>
 <ol>
 <li>到 <a href="https://github.com/Hiura-Souji/AmberPlayer/releases">Releases</a> 下載最新版壓縮檔，解壓到任何資料夾（例如 <code>D:\AmberPlayer</code>）。</li>
 <li>執行 <code>AmberPlayer.exe</code> 就能直接使用。壓縮檔已附上調整好的預設設定（<code>portable_config\</code>）：畫面提示與字幕使用霞鶩文楷、淡黃色字幕、繁中＋日文雙語字幕優先、常用的畫質著色器等，一般使用者不需要再設定。</li>
@@ -395,7 +429,7 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <li><strong>AI 消人聲</strong>需要 <a href="https://aka.ms/vs/17/release/vc_redist.x64.exe">Microsoft Visual C++ 可轉散發套件</a>（大部分電腦已安裝；缺少時程式會提示並開啟下載頁）。</li>
 <li><strong>影音網站登入、動畫瘋</strong>需要 WebView2 執行階段（Windows 11 內建）。</li>
 </ul>
-<h3 id="_15">第一次使用</h3>
+<h3 id="_16">第一次使用</h3>
 <ul>
 <li>把影片拖進視窗，或按右鍵開啟檔案。</li>
 <li>不知道功能在哪裡？<strong>按 F1 搜尋。</strong></li>
@@ -403,7 +437,7 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <li>已經有自己的 mpv 設定？偏好設定 ›「設定檔與資料夾」可以改用外部的 mpv 設定資料夾（例如 <code>G:\mpv\portable_config</code>）。</li>
 </ul>
 <hr />
-<h2 id="_16">預設快捷鍵</h2>
+<h2 id="_17">預設快捷鍵</h2>
 <p>可在偏好設定 ›「操作與快捷鍵」或 <code>input.conf</code> 修改。</p>
 <table>
 <thead>
@@ -508,7 +542,7 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 </tbody>
 </table>
 <p><code>input.conf</code> 沒有定義的按鍵仍使用 mpv 預設值。</p>
-<h2 id="_17">資料夾配置</h2>
+<h2 id="_18">資料夾配置</h2>
 <pre><code>AmberPlayer\
 ├─ AmberPlayer.exe
 ├─ AmberPlayer.chm        ← 圖文操作手冊
@@ -533,7 +567,7 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
    ├─ scripts\            ← mpv 的 lua／js 腳本（附 stats_plus：按 i 顯示更詳細的統計資訊）
    └─ _cache\             ← 著色器快取、續播位置
 </code></pre>
-<h2 id="_18">常見問題</h2>
+<h2 id="_19">常見問題</h2>
 <p><strong>播放時卡頓？</strong>
 右鍵 › 情境模式 › 硬體資訊與建議，看看是否有「可能不適合這台電腦的設定」；或切到「省電」模式確認是不是特效太重。</p>
 <p><strong>藍牙耳機聲音很差或斷斷續續？</strong>
@@ -547,7 +581,7 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <p><strong>不喜歡預設的字幕樣式？</strong>
 按 F5「偏好設定」調整，或編輯 <code>portable_config\mpv.conf</code> 裡 <code>sub-font</code>、<code>sub-color</code> 等設定；刪掉 <code>mpv.conf</code> 會恢復成預設值。</p>
 <hr />
-<h2 id="_19">致謝</h2>
+<h2 id="_20">致謝</h2>
 <p>琥珀影音建立在許多優秀的開源專案上，各元件依其原本的授權條款使用：</p>
 <ul>
 <li><a href="https://mpv.io/">mpv</a> / libmpv、<a href="https://ffmpeg.org/">FFmpeg</a>、<a href="https://code.videolan.org/videolan/libplacebo">libplacebo</a></li>
@@ -562,11 +596,11 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <li>字型：<a href="https://github.com/lxgw/LxgwWenkaiTC">霞鶩文楷 TC</a>、<a href="https://github.com/justfont/open-huninn-font">jf open 粉圓</a>、<a href="https://github.com/notofonts">Noto</a></li>
 <li>介面靈感：PotPlayer、IINA、ModernX、Windows 媒體播放器</li>
 </ul>
-<h2 id="_20">授權</h2>
+<h2 id="_21">授權</h2>
 <p>琥珀影音以 <a href="https://github.com/Hiura-Souji/AmberPlayer/blob/main/LICENSE">GNU General Public License v3.0</a>（GPL-3.0）或更新版本授權。
 你可以自由使用、修改與散佈，但散佈修改版時必須同樣以 GPL-3.0 公開原始碼。</p>
 <p>隨附的第三方元件（libmpv、FFmpeg、字型、著色器等）與使用時才下載的元件（yt-dlp、ONNX Runtime、AI 模型等）依各自的授權條款散佈，詳見 <a href="THIRD_PARTY_NOTICES.md">第三方元件與授權</a>。其中 Ani4Kv2／AniSD 著色器的模型權重為 CC BY-NC 4.0，禁止商業使用。</p>
-<h2 id="_21">作者</h2>
+<h2 id="_22">作者</h2>
 <p><strong>格雷資訊</strong> · <a href="https://grayfree.tw">grayfree.tw</a> · GitHub <a href="https://github.com/Hiura-Souji">@Hiura-Souji</a></p>
 <p>如果這個播放器對你有幫助，歡迎<a href="https://portaly.cc/grayfree/support">贊助支持</a> ☕</p>
 <p id="none">找不到相關說明。可以換個關鍵字，或回到播放器按 F1 搜尋功能。</p>

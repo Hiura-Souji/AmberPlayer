@@ -189,7 +189,7 @@ fn ext_of(name: &str) -> String {
 }
 
 /// 從檔名取集數（E05、第5話、- 05、[05]）
-fn ep_num(name: &str) -> Option<u32> {
+pub(crate) fn ep_num(name: &str) -> Option<u32> {
     let n = name.to_ascii_lowercase();
     let b = n.as_bytes();
     let digits_at = |i: usize| -> Option<(u32, usize)> {

@@ -10,7 +10,7 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "amber-player"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "bzip2",
  "embed-resource",
@@ -18,6 +18,7 @@ dependencies = [
  "miniz_oxide",
  "quick-xml",
  "rustfft",
+ "schannel",
  "webview2-com",
  "windows",
  "windows-core",
@@ -219,6 +220,12 @@ dependencies = [
  "strength_reduce",
  "transpose",
 ]
+
+[[package]]
+name = "schannel"
+version = "0.1.31"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9d6a5ee0111f29595ffb95fc780133e0761a4482075b081b45b35a75aa526078"
 
 [[package]]
 name = "semver"

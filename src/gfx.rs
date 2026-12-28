@@ -124,6 +124,41 @@ fn image_mem(data: &'static [u8]) -> Option<(*mut GpImage, u32, u32)> {
     })
 }
 
+/// 把圖片檔等比例縮進 w×h 的點陣（BGRX、由上到下），四周空的地方填 bg；媒體櫃的海報用，可以在背景執行緒呼叫
+pub fn render_image_fit(path: &str, w: i32, h: i32, bg: COLORREF) -> Option<Vec<u32>> {
+    use windows_sys::Win32::Graphics::Gdi::*;
+    if w <= 0 || h <= 0 {
+        return None;
+    }
+    unsafe {
+        let mut bi: BITMAPINFO = std::mem::zeroed();
+        bi.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+        bi.bmiHeader.biWidth = w;
+        bi.bmiHeader.biHeight = -h;
+        bi.bmiHeader.biPlanes = 1;
+        bi.bmiHeader.biBitCount = 32;
+        let mut bits: *mut core::ffi::c_void = null_mut();
+        let dc = CreateCompatibleDC(null_mut());
+        let bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
+        if bmp.is_null() || bits.is_null() {
+            DeleteDC(dc);
+            return None;
+        }
+        let old = SelectObject(dc, bmp as _);
+        let r = RECT { left: 0, top: 0, right: w, bottom: h };
+        let b = CreateSolidBrush(bg);
+        FillRect(dc, &r, b);
+        DeleteObject(b as _);
+        let ok = G::new(dc).is_some_and(|g| g.image_fit(path, &r));
+        GdiFlush();
+        let px = ok.then(|| std::slice::from_raw_parts(bits as *const u32, (w * h) as usize).iter().map(|p| p & 0x00FF_FFFF).collect());
+        SelectObject(dc, old);
+        DeleteObject(bmp as _);
+        DeleteDC(dc);
+        px
+    }
+}
+
 /// 內嵌圖片的大小（讀不到回傳 None）
 pub fn mem_size(data: &'static [u8]) -> Option<(u32, u32)> {
     image_mem(data).map(|(_, w, h)| (w, h))

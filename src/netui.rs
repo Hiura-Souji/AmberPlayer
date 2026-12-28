@@ -130,6 +130,9 @@ pub fn clear_history() {
 }
 
 fn save_history(urls: &[String]) {
+    if crate::recent::private() {
+        return;
+    }
     let mut h = history();
     for u in urls.iter().rev() {
         h.retain(|x| x != u);

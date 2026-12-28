@@ -1,6 +1,6 @@
 [package]
 name = "amber-player"
-version = "0.1.14"
+version = "0.1.15"
 edition = "2021"
 description = "琥珀影音 Amber Player：Rust + libmpv 影音播放器"
 build = "build.rs"
@@ -20,6 +20,7 @@ windows-core = "0.61"
 rustfft = "6"
 miniz_oxide = "0.8"
 bzip2 = "0.6"
+schannel = "0.1.31"
 
 [dependencies.windows-sys]
 version = "0.61"

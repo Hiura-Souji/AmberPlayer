@@ -239,6 +239,9 @@ pub fn run() {
         crate::more::register(hinst);
         crate::keys::register(hinst);
         crate::subdl::register(hinst);
+        crate::dl::register(hinst);
+        crate::bahaad::register(hinst);
+        crate::libui::register(hinst);
         crate::subfonts::register(hinst);
         crate::subtime::register(hinst);
         crate::fontorg::register(hinst);
@@ -390,6 +393,9 @@ pub fn run() {
         step("observe");
         let _ = MPV.set(m);
         let m = mpv();
+        if let Some(cp) = m.get_str("sub-codepage").and_then(|v| modern_codepage(&v)) {
+            let _ = m.set_prop("sub-codepage", &cp);
+        }
         for (i, p) in ["time-pos", "duration", "pause", "volume", "mute", "media-title", "fullscreen", "ontop", "idle-active", "playlist", "border", "window-scale", "window-maximized", "window-minimized", "speed", "loop-file", "loop-playlist", "stream-record", "audio-params", "eof-reached", "chapter", "sub-text", "chapter-list"]
             .iter()
             .enumerate()
@@ -449,6 +455,9 @@ pub fn run() {
         // 第一次執行：歡迎設定（語言、外觀、自動調整、檔案關聯）
         crate::welcome::maybe_show();
         crate::update::startup_check();
+        if crate::recent::private() {
+            crate::recent::apply_private();
+        }
         crate::update::ensure_files();
 
         if !args.is_empty() {
@@ -492,7 +501,7 @@ pub fn run() {
             if !j.is_null() && IsDialogMessageW(j, &msg) != 0 {
                 continue;
             }
-            for dlg in [crate::extras::jump_hwnd(), crate::update::hwnd(), crate::keys::hwnd(), crate::subdl::hwnd(), crate::subfonts::hwnd(), crate::subtime::hwnd(), crate::fontorg::hwnd(), crate::feats::text_hwnd(), crate::more::list_hwnd(), crate::more::input_hwnd(), crate::welcome::hwnd(), crate::cleanup::hwnd()] {
+            for dlg in [crate::extras::jump_hwnd(), crate::update::hwnd(), crate::keys::hwnd(), crate::subdl::hwnd(), crate::subfonts::hwnd(), crate::subtime::hwnd(), crate::fontorg::hwnd(), crate::feats::text_hwnd(), crate::more::list_hwnd(), crate::more::input_hwnd(), crate::welcome::hwnd(), crate::cleanup::hwnd(), crate::dl::hwnd()] {
                 if !dlg.is_null() && IsDialogMessageW(dlg, &msg) != 0 {
                     continue 'msgloop;
                 }
@@ -1185,6 +1194,10 @@ fn parse_fit(s: &str, ww: f64, wh: f64) -> Option<(f64, f64)> {
     }
 }
 
+pub fn refresh_title() {
+    update_title();
+}
+
 fn update_title() {
     let (idle, title) = with_state(|s| (s.idle, s.title.clone()));
     let custom = CUSTOM_TITLE
@@ -1198,6 +1211,8 @@ fn update_title() {
         None if idle || title.is_empty() => app_name(),
         None => format!("{title} - {}", app_name()),
     };
+    // 無痕播放時在標題列提醒
+    let t = if crate::recent::private() { format!("{t}　［{}］", tr("pv.tag")) } else { t };
     set_text(hmain(), &t);
     unsafe {
         InvalidateRect(hvideo(), null(), 1);
@@ -1252,7 +1267,53 @@ fn startup_check() {
     }
 }
 
+/// 每秒一次的執行緒計時器：只要主執行緒還在處理訊息就會被叫到。
+/// 媒體櫃、下載視窗的右鍵選單或確認視窗開著時，跑的是它們自己的訊息迴圈、主視窗收不到訊息，
+/// 沒有這個的話放著超過 4 秒就會被誤記成卡住
+unsafe extern "system" fn beat_timer(_: HWND, _: u32, _: usize, _: u32) {
+    HEARTBEAT.store(windows_sys::Win32::System::SystemInformation::GetTickCount().max(1), Ordering::Relaxed);
+}
+
+/// 舊版 mpv 的字幕編碼寫法（utf8:big5、enca:…）新版不認得，非 UTF-8 的字幕會整個變亂碼。
+/// 回傳現在該用的值；本來就是新寫法時回 None
+pub fn modern_codepage(v: &str) -> Option<String> {
+    let low = v.trim().to_ascii_lowercase();
+    let (head, tail) = low.split_once(':')?;
+    let tail = tail.rsplit(':').next().unwrap_or("");
+    Some(
+        match (head, tail) {
+            // 琥珀影音舊版的預設值：交給自動判斷（Big5、GBK、日文都認得）
+            ("utf8" | "utf-8", "big5" | "cp950") => "auto",
+            ("utf8" | "utf-8", "gbk" | "gb2312") => "cp936",
+            ("utf8" | "utf-8", x) if !x.is_empty() => x,
+            _ => "auto",
+        }
+        .to_string(),
+    )
+}
+
+/// 系統的開檔／存檔／選資料夾視窗開著的期間。它自己常常會整個停住好幾秒（網路磁碟、休眠中的硬碟、
+/// 預覽窗格在讀檔）；hang.log 裡註明這一點，才分得出是系統視窗慢還是琥珀影音卡住
+pub struct SysDialog;
+static SYS_DIALOGS: AtomicU32 = AtomicU32::new(0);
+
+impl SysDialog {
+    pub fn enter() -> Self {
+        SYS_DIALOGS.fetch_add(1, Ordering::Relaxed);
+        SysDialog
+    }
+}
+
+impl Drop for SysDialog {
+    fn drop(&mut self) {
+        SYS_DIALOGS.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
 fn start_watchdog() {
+    unsafe {
+        SetTimer(null_mut(), 0, 1000, Some(beat_timer));
+    }
     std::thread::spawn(|| {
         let mut logged = 0u32;
         let mut ticks = 0;
@@ -1269,12 +1330,13 @@ fn start_watchdog() {
             if hb != 0 && !modal_idle && now.wrapping_sub(hb) > 4000 && logged != hb.wrapping_add(STEP.lock().map(|g| g.len() as u32).unwrap_or(0)) {
                 logged = hb.wrapping_add(STEP.lock().map(|g| g.len() as u32).unwrap_or(0));
                 let txt = format!(
-                    "Amber Player {} 主執行緒卡住 {} 秒\r\n最後的視窗訊息：0x{:04X}\r\n最後步驟：{}\r\n最後的 mpv 屬性：{}\r\n",
+                    "Amber Player {} 主執行緒卡住 {} 秒\r\n最後的視窗訊息：0x{:04X}\r\n最後步驟：{}\r\n最後的 mpv 屬性：{}\r\n{}",
                     env!("CARGO_PKG_VERSION"),
                     now.wrapping_sub(hb) / 1000,
                     LAST_MSG.load(Ordering::Relaxed),
                     STEP.lock().map(|g| *g).unwrap_or("?"),
-                    PROP.lock().map(|g| g.clone()).unwrap_or_default()
+                    PROP.lock().map(|g| g.clone()).unwrap_or_default(),
+                    if SYS_DIALOGS.load(Ordering::Relaxed) > 0 { "當時系統的開檔／存檔視窗開著（多半是那個視窗自己在等磁碟或預覽）\r\n" } else { "" }
                 );
                 let _ = std::fs::write(exe_dir().join("hang.log"), txt);
             }
@@ -1327,14 +1389,14 @@ fn on_prop(name: &str, v: Node) {
             }
         }
         "audio-params" => crate::audiofx::on_channels(v.get("channel-count").and_then(|n| n.as_i64()).unwrap_or(0)),
-        "loop-file" => with_state(|s| s.loop_file = !matches!(v.as_str(), Some("no")) && v.as_bool() != Some(false)),
+        "loop-file" => with_state(|s| s.loop_file = v.is_on()),
         "chapter" => crate::feats::on_chapter(),
         "chapter-list" => bar::set_chapters(&v),
         "sub-text" => {
             crate::feats::on_sub_text(v.as_str().unwrap_or(""));
             crate::music::on_sub_text(v.as_str().unwrap_or(""));
         }
-        "loop-playlist" => with_state(|s| s.loop_list = !matches!(v.as_str(), Some("no")) && v.as_bool() != Some(false)),
+        "loop-playlist" => with_state(|s| s.loop_list = v.is_on()),
         "media-title" => {
             with_state(|s| s.title = crate::live::mask(v.as_str().unwrap_or("")));
             update_title();
@@ -1346,6 +1408,9 @@ fn on_prop(name: &str, v: Node) {
                 crate::idle::hide_tip();
             } else {
                 crate::music::on_idle();
+                if bar::set_net(false) {
+                    layout();
+                }
             }
             crate::feats::on_pause_changed();
             sync_mpv_child_visibility(idle);
@@ -1384,6 +1449,9 @@ fn on_prop(name: &str, v: Node) {
         crate::music::tick();
     }
     let (t, d, p, i) = STATE.with(|s| s.try_borrow().map(|s| (s.time, s.duration, s.paused, s.idle)).unwrap_or((0.0, 0.0, false, true)));
+    if name == "time-pos" {
+        crate::library::tick(t, d);
+    }
     crate::taskbar::set_paused(p || i);
     crate::taskbar::set_progress(t, d, p, i);
     invalidate_bar();
@@ -1497,6 +1565,12 @@ fn handle_mpv_events() {
                 crate::loadlog::timed("feats::on_file_loaded", crate::feats::on_file_loaded);
                 crate::loadlog::timed("partial::on_file_loaded", crate::partial::on_file_loaded);
                 crate::loadlog::timed("music::on_file_loaded", crate::music::on_file_loaded);
+                crate::library::on_file_loaded();
+                // 網路影片（受保護的串流除外）才把下載按鈕留在控制列上久一點
+                let net = mpv().get_str("path").is_some_and(|p| p.contains("://")) && !crate::media::protected();
+                if bar::set_net(net) {
+                    layout();
+                }
                 crate::loadlog::timed("vocal::on_file_loaded", crate::vocal::on_file_loaded);
                 crate::loadlog::timed("aisub::on_file_loaded", crate::aisub::on_file_loaded);
                 crate::loadlog::timed("danmaku::on_file_loaded", crate::danmaku::on_file_loaded);
@@ -1512,6 +1586,8 @@ fn handle_mpv_events() {
                 }
             }
             Event::EndFile => {
+                let (t, d) = with_state(|s| (s.time, s.duration));
+                crate::library::flush(t, d);
                 if mpv().last_end_file().0 != 5 {
                     crate::loadlog::finish("結束（沒有出現畫面）");
                 }
@@ -1915,6 +1991,13 @@ unsafe fn keep_aspect(edge: u32, r: &mut RECT) {
 }
 
 pub fn request_close() {
+    // 還有下載在跑：結束程式會中斷，先問一下
+    if crate::dl::busy() && !with_state(|s| s.closing) {
+        let ok = unsafe { MessageBoxW(hmain(), w(&tr("dl.quit_ask")).as_ptr(), w(&app_name()).as_ptr(), MB_YESNO | MB_ICONQUESTION) } == IDYES;
+        if !ok {
+            return;
+        }
+    }
     let first = with_state(|s| !std::mem::replace(&mut s.closing, true));
     if first && mpv().alive() {
         if !arm_force_quit() {
@@ -2192,6 +2275,7 @@ pub fn file_dialog(filter: &[&str], multi: bool) -> Vec<String> {
         if multi {
             ofn.Flags |= OFN_ALLOWMULTISELECT;
         }
+        let _d = SysDialog::enter();
         if GetOpenFileNameW(&mut ofn) == 0 {
             return Vec::new();
         }
@@ -2608,6 +2692,11 @@ unsafe extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             0
         }
         WM_DESTROY => {
+            let (t, d) = with_state(|s| (s.time, s.duration));
+            crate::library::flush(t, d);
+            crate::dl::shutdown();
+            crate::remote::shutdown();
+            crate::recent::cleanup_private();
             crate::sites::cleanup();
             crate::subfonts::cleanup();
             crate::aisub::shutdown();
@@ -2817,5 +2906,24 @@ fn merge_old_cache(cfg: &std::path::Path) {
             }
         }
         let _ = std::fs::remove_dir(&src);
+    }
+}
+
+#[cfg(test)]
+mod codepage_tests {
+    use super::modern_codepage;
+
+    #[test]
+    fn old_codepage_syntax() {
+        // 舊版預設值：新版 mpv 會報「Error opening iconv」，Big5 字幕整個亂碼
+        assert_eq!(modern_codepage("utf8:big5").as_deref(), Some("auto"));
+        assert_eq!(modern_codepage("UTF-8:CP950").as_deref(), Some("auto"));
+        assert_eq!(modern_codepage("utf8:gbk").as_deref(), Some("cp936"));
+        assert_eq!(modern_codepage("utf8:shift_jis").as_deref(), Some("shift_jis"));
+        assert_eq!(modern_codepage("enca:zh:cp950").as_deref(), Some("auto"));
+        // 現在的寫法不動
+        assert_eq!(modern_codepage("auto"), None);
+        assert_eq!(modern_codepage("cp950"), None);
+        assert_eq!(modern_codepage("+cp936"), None);
     }
 }

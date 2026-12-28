@@ -39,8 +39,22 @@ fn store_path() -> PathBuf {
     config_dir().join("sites.dat")
 }
 
-/// （網站代碼, Netscape 格式的 Cookie 行）
+/// 無痕播放期間登入的資料：只放在記憶體，關閉無痕播放或結束程式就沒了，不會動到已儲存的登入資料
+static PRIVATE: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+
 fn load() -> Vec<(String, String)> {
+    load_for(crate::recent::private())
+}
+
+fn save(all: &[(String, String)]) {
+    save_for(crate::recent::private(), all);
+}
+
+/// （網站代碼, Netscape 格式的 Cookie 行）
+fn load_for(private: bool) -> Vec<(String, String)> {
+    if private {
+        return PRIVATE.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    }
     let Some(plain) = std::fs::read(store_path()).ok().and_then(|d| crate::secure::unprotect(&d)) else { return Vec::new() };
     String::from_utf8_lossy(&plain)
         .lines()
@@ -48,7 +62,11 @@ fn load() -> Vec<(String, String)> {
         .collect()
 }
 
-fn save(all: &[(String, String)]) {
+fn save_for(private: bool, all: &[(String, String)]) {
+    if private {
+        *PRIVATE.lock().unwrap_or_else(|e| e.into_inner()) = all.to_vec();
+        return;
+    }
     let text: String = all.iter().map(|(k, v)| format!("{k} {v}\n")).collect();
     if let Some(enc) = crate::secure::protect(text.as_bytes()) {
         let _ = std::fs::write(store_path(), enc);
@@ -89,6 +107,12 @@ pub fn write_cookie_file() -> bool {
 
 /// mpv 初始化前：有登入資料就讓 yt-dlp 使用
 pub fn init_options(m: &crate::mpv::Mpv) {
+    if crate::recent::private() {
+        // 無痕播放：不使用任何登入資料
+        let _ = std::fs::remove_file(cookie_file());
+        crate::update::apply_js_runtime(m, false);
+        return;
+    }
     if write_cookie_file() {
         let _ = m.set_option("ytdl-raw-options-append", &format!("cookies={}", cookie_file().display()));
         FILE_SET.store(true, Ordering::Relaxed);
@@ -109,6 +133,24 @@ fn refresh_runtime() {
 
 pub fn cleanup() {
     let _ = std::fs::remove_file(cookie_file());
+}
+
+/// 切換無痕播放：進出都先把 yt-dlp 用的登入資料拿掉、無痕期間登入的丟掉；關閉無痕時再放回已儲存的
+pub fn apply_private(on: bool) {
+    let m = mpv();
+    PRIVATE.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    for k in ["cookies", "cookies-from-browser"] {
+        m.cmd(&["change-list", "ytdl-raw-options", "remove", k]);
+    }
+    FILE_SET.store(false, Ordering::Relaxed);
+    let _ = std::fs::remove_file(cookie_file());
+    if !on {
+        refresh_runtime();
+        let b = browser();
+        if !b.is_empty() {
+            m.cmd(&["change-list", "ytdl-raw-options", "append", &format!("cookies-from-browser={b}")]);
+        }
+    }
 }
 
 pub fn login(idx: usize) {
@@ -135,7 +177,10 @@ pub fn login(idx: usize) {
             all.extend(cookies.iter().map(|c| (key.to_string(), netscape(c))));
             save(&all);
             refresh_runtime();
-            mpv().cmd(&["show-text", &trf("site.saved", &[&tr(SITES.iter().find(|s| s.key == key).map(|s| s.name).unwrap_or(""))])]);
+            let name = tr(SITES.iter().find(|s| s.key == key).map(|s| s.name).unwrap_or(""));
+            // 無痕播放中登入的不會保存
+            let msg = if crate::recent::private() { format!("{name}：{}", tr("pv.login_temp")) } else { trf("site.saved", &[&name]) };
+            mpv().cmd(&["show-text", &msg, "5000"]);
         }),
     );
     if let Err(e) = res {
@@ -189,6 +234,9 @@ pub fn set_browser(b: &str) {
     m.cmd(&["change-list", "ytdl-raw-options", "remove", "cookies-from-browser"]);
     if b.is_empty() {
         m.cmd(&["show-text", &tr("site.yt_browser_off")]);
+    } else if crate::recent::private() {
+        // 無痕播放中不讀瀏覽器裡的登入資料；設定記下來，關閉無痕後生效
+        m.cmd(&["show-text", &tr("pv.browser_later"), "4000"]);
     } else {
         m.cmd(&["change-list", "ytdl-raw-options", "add", &format!("cookies-from-browser={b}")]);
         let name = BROWSERS.iter().find(|(k, _)| *k == b).map(|(_, n)| *n).unwrap_or(b);
@@ -269,5 +317,22 @@ mod tests {
         assert_eq!(v.len(), 2);
         assert!(v[0].ends_with("abc"));
         assert!(v[1].starts_with("#HttpOnly_"));
+    }
+}
+
+#[cfg(test)]
+mod private_tests {
+    use super::*;
+
+    #[test]
+    fn private_logins_stay_in_memory() {
+        let saved = load_for(false);
+        let mine = vec![("youtube".to_string(), ".youtube.com\tTRUE\t/\tTRUE\t0\tLOGIN_INFO\tx".to_string())];
+        save_for(true, &mine);
+        // 無痕期間登入的拿得到，已儲存的沒被動到
+        assert_eq!(load_for(true), mine);
+        assert_eq!(load_for(false), saved);
+        PRIVATE.lock().unwrap().clear();
+        assert!(load_for(true).is_empty());
     }
 }

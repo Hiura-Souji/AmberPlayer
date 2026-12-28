@@ -25,6 +25,8 @@ enum Req {
     Load { path: String, w: i64, h: i64 },
     Thumb { time: f64, x: i64, y: i64 },
     Clear,
+    /// 主畫面換成網路影片、圖片或停止播放：把隱藏實例開著的檔案放掉
+    Unload,
     Quit,
 }
 
@@ -138,7 +140,7 @@ fn client_loop(c: Mpv) {
                     if !inf.disabled {
                         send(Req::Load { path: m.path.clone(), w: inf.w, h: inf.h });
                     } else {
-                        send(Req::Clear);
+                        send(Req::Unload);
                     }
                     last = key;
                 }
@@ -195,6 +197,34 @@ pub fn new_instance() -> Option<Mpv> {
     Some(m)
 }
 
+/// 媒體櫃用：從影片抓一格畫面（跳到大約 15% 的地方，片頭常常是黑的），回傳（寬, 高, BGRX 點陣, 影片長度）
+pub fn grab_frame(m: &Mpv, path: &str) -> Option<(usize, usize, Vec<u32>, f64)> {
+    m.command(&["loadfile", path, "replace"]).ok()?;
+    if !wait_for(m, |e| matches!(e, Event::FileLoaded), Duration::from_secs(10)) {
+        return None;
+    }
+    let dur = m.get_f64("duration").unwrap_or(0.0);
+    let t = (dur * 0.15).clamp(0.5, 300.0);
+    m.command(&["seek", &format!("{t:.3}"), "absolute+keyframes"]).ok()?;
+    if !wait_for(m, |e| matches!(e, Event::PlaybackRestart), Duration::from_secs(5)) {
+        return None;
+    }
+    let shot = m.command_ret(&["screenshot-raw", "video", "bgra"])?;
+    let num = |k: &str| shot.get(k).and_then(|n| n.as_i64()).filter(|v| *v > 0).map(|v| v as usize);
+    let (w, h, stride) = (num("w")?, num("h")?, num("stride")?);
+    let Some(Node::Bytes(data)) = shot.get("data") else { return None };
+    if stride < w * 4 || data.len() < stride * (h - 1) + w * 4 {
+        return None;
+    }
+    let mut px = Vec::with_capacity(w * h);
+    for y in 0..h {
+        let row = &data[y * stride..y * stride + w * 4];
+        px.extend(row.chunks_exact(4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], 0])));
+    }
+    let _ = m.command(&["stop"]);
+    Some((w, h, px, dur))
+}
+
 /// 等待指定事件（逾時回傳 false）
 fn wait_for(m: &Mpv, want: fn(&Event) -> bool, timeout: Duration) -> bool {
     let end = Instant::now() + timeout;
@@ -232,6 +262,15 @@ fn worker(rx: Receiver<Req>) {
                 Req::Clear => {
                     thumb = None;
                     let _ = mpv().command(&["overlay-remove", &OVERLAY_ID.to_string()]);
+                }
+                Req::Unload => {
+                    thumb = None;
+                    ready = false;
+                    let _ = mpv().command(&["overlay-remove", &OVERLAY_ID.to_string()]);
+                    // 不放掉的話，上一部影片的檔案會一直被佔用：不能改名、搬移，下載也蓋不過去
+                    if let Some(m) = inst.as_ref() {
+                        let _ = m.command(&["stop"]);
+                    }
                 }
                 Req::Load { path, w, h } => {
                     if inst.is_none() {

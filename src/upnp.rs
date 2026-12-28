@@ -14,6 +14,8 @@ pub struct Server {
     pub control: String,
     /// ContentDirectory 的 serviceType（SOAPACTION 要用）
     pub service: String,
+    /// 投放用：電視自己列出能收的格式（ConnectionManager 的 Sink），查不到就是空的
+    pub sink: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -398,7 +400,34 @@ fn describe_for(location: &str, want: &str) -> Option<Server> {
     let xml = http("GET", location, &[], "").ok()?;
     let (name, service, ctrl, base) = parse_description_for(&xml, want)?;
     let base = base.filter(|b| b.starts_with("http")).unwrap_or_else(|| location.to_string());
-    Some(Server { name: if name.is_empty() { location.to_string() } else { name }, control: resolve(&base, &ctrl), service })
+    let mut sink = String::new();
+    if want == "AVTransport" {
+        if let Some((_, cm_service, cm_ctrl, _)) = parse_description_for(&xml, "ConnectionManager") {
+            sink = sink_protocols(&resolve(&base, &cm_ctrl), &cm_service);
+        }
+    }
+    Some(Server { name: if name.is_empty() { location.to_string() } else { name }, control: resolve(&base, &ctrl), service, sink })
+}
+
+/// 問電視能收哪些格式（GetProtocolInfo 的 Sink）；問不到回空字串
+fn sink_protocols(control: &str, service: &str) -> String {
+    let body = format!(
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\
+         <s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\">\
+         <s:Body><u:GetProtocolInfo xmlns:u=\"{service}\"></u:GetProtocolInfo></s:Body></s:Envelope>"
+    );
+    let soap = format!("\"{service}#GetProtocolInfo\"");
+    http("POST", control, &[("Content-Type", "text/xml; charset=\"utf-8\""), ("SOAPACTION", &soap)], &body).map(|x| parse_sink(&x)).unwrap_or_default()
+}
+
+/// 從 GetProtocolInfo 的回應取出 Sink 內容（小寫）
+pub fn parse_sink(xml: &str) -> String {
+    let lower = xml.to_ascii_lowercase();
+    let Some(a) = lower.find("<sink") else { return String::new() };
+    let Some(open) = lower[a..].find('>') else { return String::new() };
+    let start = a + open + 1;
+    let Some(len) = lower[start..].find("</sink>") else { return String::new() };
+    lower[start..start + len].trim().to_string()
 }
 
 fn xml_escape(s: &str) -> String {
@@ -423,11 +452,16 @@ pub fn av_action(r: &Server, action: &str, args: &[(&str, &str)]) -> Result<Stri
 
 /// 投放用的 DIDL-Lite 中繼資料
 pub fn didl_for(title: &str, url: &str, mime: &str) -> String {
+    didl_with(title, url, mime, "*")
+}
+
+/// features：protocolInfo 的第四欄（直接播用 "*"，轉檔串流要標明不能跳轉）
+pub fn didl_with(title: &str, url: &str, mime: &str, features: &str) -> String {
     let kind = if mime.starts_with("audio") { "object.item.audioItem.musicTrack" } else { "object.item.videoItem" };
     format!(
         "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\">\
          <item id=\"1\" parentID=\"0\" restricted=\"1\"><dc:title>{}</dc:title><upnp:class>{kind}</upnp:class>\
-         <res protocolInfo=\"http-get:*:{mime}:*\">{}</res></item></DIDL-Lite>",
+         <res protocolInfo=\"http-get:*:{mime}:{features}\">{}</res></item></DIDL-Lite>",
         xml_escape(title),
         xml_escape(url)
     )

@@ -56,7 +56,7 @@ fn display_name(p: &str, title: &str) -> String {
 
 /// 記錄一筆；本機檔案的標題不存（顯示檔名就好），網址才存 media-title
 pub fn add(p: &str, title: &str) {
-    if p.is_empty() || is_temp_list(p) {
+    if p.is_empty() || is_temp_list(p) || private() {
         return;
     }
     let title = if p.contains("://") { title.replace(['|', '\r', '\n'], " ") } else { String::new() };
@@ -82,4 +82,60 @@ pub fn clear() {
 /// DLNA 用的暫存清單不記錄
 fn is_temp_list(p: &str) -> bool {
     std::path::Path::new(p).file_name().is_some_and(|n| n.to_string_lossy().starts_with("amber-dlna-")) || p.contains("amber-pl-")
+}
+
+// ───────────── 無痕播放 ─────────────
+// 開啟時像瀏覽器的無痕視窗：不記最近播放、開過的網址和續播位置，也不使用已儲存的網站登入資料（Cookie）和動畫瘋帳號。
+// 無痕期間可以另外登入，但只放在記憶體，關閉無痕或結束程式就登出，不會保存。
+// 設定會記住（下次啟動還是無痕），標題列會顯示「無痕」提醒。
+
+/// 無痕時續播位置寫到這裡，關閉無痕或結束程式時整個刪掉
+const PRIVATE_DIR: &str = "~~/_cache/watch_later_private";
+/// 開啟無痕前的設定（續播、續播資料夾、mpv 自己的 Cookie），關閉時還原
+static SAVED: Mutex<Option<[String; 3]>> = Mutex::new(None);
+const KEYS: [&str; 3] = ["save-position-on-quit", "watch-later-dir", "cookies"];
+
+pub fn private() -> bool {
+    crate::appcfg::ext_on("private_mode", false)
+}
+
+fn wipe_private_dir() {
+    let _ = std::fs::remove_dir_all(config_dir().join("_cache").join("watch_later_private"));
+}
+
+/// 把無痕的狀態套到 mpv 和網站登入資料上（啟動時、切換時）
+pub fn apply_private() {
+    let m = crate::app::mpv();
+    let mut saved = SAVED.lock().unwrap_or_else(|e| e.into_inner());
+    if private() {
+        if saved.is_none() {
+            *saved = Some(KEYS.map(|k| m.get_str(&format!("options/{k}")).unwrap_or_default()));
+        }
+        wipe_private_dir();
+        for (k, v) in KEYS.iter().zip(["no", PRIVATE_DIR, "no"]) {
+            let _ = m.set_prop(&format!("options/{k}"), v);
+        }
+    } else if let Some(old) = saved.take() {
+        for (k, v) in KEYS.iter().zip(&old) {
+            let _ = m.set_prop(&format!("options/{k}"), v);
+        }
+        wipe_private_dir();
+    }
+    crate::sites::apply_private(private());
+    crate::bahamut::clear_private();
+}
+
+pub fn toggle_private() {
+    let on = !private();
+    crate::appcfg::set_ext("private_mode", if on { "yes" } else { "no" });
+    apply_private();
+    crate::app::refresh_title();
+    crate::app::mpv().cmd(&["show-text", &crate::lang::tr(if on { "pv.on" } else { "pv.off" }), "4000"]);
+}
+
+/// 結束程式時：無痕期間寫下的東西不留
+pub fn cleanup_private() {
+    if private() {
+        wipe_private_dir();
+    }
 }

@@ -182,8 +182,18 @@ const ID_SCENE_MEMC: u32 = 8706;
 const ID_SIDE_BAR: u32 = 8707;
 const ID_MUSIC_PAGE: u32 = 8708;
 const ID_MANUAL: u32 = 8709;
+/// 歌詞跑色：逐字、每句估算、關閉
+const LYRIC_FILL_BASE: u32 = 8687;
+const LYRIC_FILL: [&str; 3] = ["word", "line", "off"];
 pub const ID_CLEANUP: u32 = 8890;
 const ID_SHOT_DIR: u32 = 8891;
+const ID_DL: u32 = 8892;
+const ID_PRIVATE: u32 = 8893;
+const ID_LIBRARY: u32 = 8894;
+const ID_CAST_SYNC: u32 = 8659;
+const CAST_TX_BASE: u32 = 8660;
+const ID_CAST_BURN: u32 = 8663;
+const CAST_Q_BASE: u32 = 8664;
 /// 背景圖片資料夾裡的圖
 const BG_BASE: u32 = 8900;
 const ID_HW_INFO: u32 = 8697;
@@ -361,14 +371,16 @@ fn build() -> M {
         rec.add(RECENT_BASE + i as u32, &format!("{key}{}", name.replace('&', "&&")));
     }
     rec.sep();
+    rec.item(ID_PRIVATE, &tr("menu.private"), crate::recent::private(), true);
     rec.item(ID_RECENT_CLEAR, &tr("menu.recent_clear"), false, !recent.is_empty());
     root.sub(&tr("menu.recent"), rec);
+    root.add(ID_LIBRARY, &tr("menu.library"));
     let net = M::new();
     net.add(ID_OPEN_URL_DLG, &format!("{}\tCtrl+U", tr("menu.open_url_dlg")));
     net.add(ID_OPEN_URL, &tr("menu.open_url"));
+    net.add(ID_DL, &tr("menu.dl"));
     net.add(ID_DLNA, &tr("menu.dlna"));
-    net.add(ID_BAHAMUT, &tr("menu.bahamut"));
-    // 影音網站登入（給 yt-dlp 用）：已登入的打勾，點一下可登出
+    // 影音網站登入：已登入的打勾。動畫瘋也放在這裡（點了開帳號視窗），其他網站是給 yt-dlp 用的、點一下可登出
     let sites = M::new();
     // YouTube：內建視窗登入、直接讀瀏覽器的 Cookie、匯入 cookies.txt 三選一（可並用）
     let yt = M::new();
@@ -388,6 +400,8 @@ fn build() -> M {
     }
     sites.sub(&tr("site.youtube"), yt);
     sites.sep();
+    let baha_on = crate::bahamut::logged_in();
+    sites.item(ID_BAHAMUT, &if baha_on { tr("baha.menu_on") } else { trf("site.menu_in", &[&tr("baha.title")]) }, baha_on, true);
     for (i, s) in crate::sites::SITES.iter().enumerate().filter(|(_, s)| s.key != "youtube") {
         let on = crate::sites::logged_in(s.key);
         let label = if on { trf("site.menu_out", &[&tr(s.name)]) } else { trf("site.menu_in", &[&tr(s.name)]) };
@@ -400,7 +414,20 @@ fn build() -> M {
     let casting = crate::remote::casting();
     cast.item(ID_CAST_PLAY, &tr("cast.play"), false, casting);
     cast.item(ID_CAST_PAUSE, &tr("cast.pause"), false, casting);
+    cast.item(ID_CAST_SYNC, &tr("cast.sync"), false, casting);
     cast.item(ID_CAST_STOP, &tr("cast.stop"), false, casting);
+    cast.sep();
+    let tx = M::new();
+    for (i, k) in crate::cast::MODES.iter().enumerate() {
+        tx.item(CAST_TX_BASE + i as u32, &tr(&format!("cast.tx_{k}")), crate::cast::mode() == *k, true);
+    }
+    cast.sub(&tr("cast.tx"), tx);
+    let q = M::new();
+    for (i, h) in crate::cast::CAPS.iter().enumerate() {
+        q.item(CAST_Q_BASE + i as u32, &tr(&format!("cast.q_{h}")), crate::cast::cap() == *h, true);
+    }
+    cast.sub(&tr("cast.q"), q);
+    cast.item(ID_CAST_BURN, &tr("cast.burn"), crate::cast::burn(), true);
     net.sub(&tr("cast.menu"), cast);
     let rm = M::new();
     rm.item(ID_REMOTE, &tr("rm.toggle"), crate::remote::remote_on(), true);
@@ -730,6 +757,11 @@ fn build() -> M {
     let viz = M::new();
     let page = crate::music::enabled();
     viz.item(ID_MUSIC_PAGE, &tr("mu.page"), page, true);
+    let lf = M::new();
+    for (i, k) in LYRIC_FILL.iter().enumerate() {
+        lf.item(LYRIC_FILL_BASE + i as u32, &tr(&format!("mu.fill_{k}")), crate::music::fill_mode() == *k, true);
+    }
+    viz.sub(&tr("mu.fill"), lf);
     viz.sep();
     let vm = if page { "off".to_string() } else { crate::feats::viz_mode() };
     for (i, (k, _)) in crate::feats::VIZ.iter().enumerate() {
@@ -1401,10 +1433,14 @@ pub fn run(cmd: u32) {
         ID_MANUAL => crate::help::open_manual(),
         ID_CLEANUP => crate::cleanup::open(),
         ID_SHOT_DIR => crate::media::open_shot_dir(),
+        ID_DL => crate::dl::open(),
+        ID_PRIVATE => crate::recent::toggle_private(),
+        ID_LIBRARY => crate::libui::open(),
         ID_HELP => crate::help::open(None),
         ID_WELCOME => crate::welcome::open(),
         ID_SCENE_AUTO => crate::scene::toggle_auto(),
         ID_MUSIC_PAGE => crate::music::set_enabled(!crate::music::enabled()),
+        x if (LYRIC_FILL_BASE..LYRIC_FILL_BASE + 3).contains(&x) => crate::music::set_fill_mode(LYRIC_FILL[(x - LYRIC_FILL_BASE) as usize]),
         ID_SIDE_BAR => crate::side::toggle_wanted(),
         ID_SCENE_MEMC => crate::scene::toggle_memc_opt(),
         ID_HW_INFO => crate::hw::show_info(),
@@ -1529,6 +1565,10 @@ pub fn run(cmd: u32) {
         ID_CAST_PLAY => crate::remote::cast_control("Play"),
         ID_CAST_PAUSE => crate::remote::cast_control("Pause"),
         ID_CAST_STOP => crate::remote::cast_control("Stop"),
+        ID_CAST_SYNC => crate::remote::cast_sync(),
+        ID_CAST_BURN => crate::cast::toggle_burn(),
+        x if (CAST_TX_BASE..CAST_TX_BASE + 3).contains(&x) => crate::cast::set_mode(crate::cast::MODES[(x - CAST_TX_BASE) as usize]),
+        x if (CAST_Q_BASE..CAST_Q_BASE + 3).contains(&x) => crate::cast::set_cap(crate::cast::CAPS[(x - CAST_Q_BASE) as usize]),
         ID_REMOTE => crate::remote::toggle_remote(),
         ID_REMOTE_URL => crate::remote::show_url(),
         ID_REMOTE_TOKEN => crate::remote::new_token(),
