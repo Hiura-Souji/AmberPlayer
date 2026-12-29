@@ -57,6 +57,7 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <a class="l3" href="#_8">情境模式（一鍵套餐）</a>
 <a class="l3" href="#_9">硬體自動調整</a>
 <a class="l3" href="#_10">畫質</a>
+<a class="l3" href="#hdr">HDR、杜比視界與家庭劇院</a>
 <a class="l3" href="#_11">聲音</a>
 <a class="l3" href="#_12">字幕</a>
 <a class="l3" href="#_13">網路</a>
@@ -138,6 +139,10 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <td>ArtCNN、Anime4K 等著色器，RIFE AI 補幀，NVIDIA RTX 影片超解析／RTX HDR</td>
 </tr>
 <tr>
+<td>🎞️ <strong>HDR、杜比視界與家庭劇院</strong></td>
+<td>杜比視界（含雙層 FEL）與 HDR 直接輸出或轉成 SDR、開播規格角標、音訊原碼直通（自動偵測擴大機支援的格式）、DVD／藍光原盤選單、螢幕更新率跟隨影片</td>
+</tr>
+<tr>
 <td>🧩 <strong>不完整的影片也能播</strong></td>
 <td>下載到一半、缺一段或受損的檔案直接播；進度列標出缺少的區段，自動跳過缺口，後面還沒下載時停下來等</td>
 </tr>
@@ -163,7 +168,7 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 </tr>
 <tr>
 <td>📖 <strong>圖文操作手冊</strong></td>
-<td>36 頁附截圖，有目錄、索引和搜尋：右鍵 › 說明 › 操作手冊</td>
+<td>37 頁附截圖，有目錄、索引和搜尋：右鍵 › 說明 › 操作手冊。有正體中文、简体中文、English、日本語四種，會開啟和介面語言相同的那一本</td>
 </tr>
 <tr>
 <td>📦 <strong>可攜免安裝</strong></td>
@@ -180,7 +185,7 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <li><strong>長按 → 暫時加速</strong>：短按照樣快轉，按住超過 0.35 秒變成 2 倍速播放，放開恢復（B 站、YouTube 的習慣）。可在偏好設定 › 操作與快捷鍵關閉。</li>
 <li><strong>常用功能</strong>：跳至時間（Ctrl+G，可輸入 <code>1:23:45</code>、<code>90</code>、<code>+30</code>、<code>-10</code>）、書籤（Ctrl+B，每個檔案各自保存，可管理）、
   逐格播放（<code>.</code>／<code>,</code>）、A-B 循環、畫面旋轉／翻轉／縮放、播放完畢後動作（暫停、關閉、睡眠、關機）、睡眠計時、
-  開啟 DVD（VIDEO_TS）／藍光（BDMV）／資料夾、壓縮檔（zip／rar／7z／cbz）。</li>
+  開啟 DVD（VIDEO_TS）／藍光（BDMV）／資料夾、壓縮檔（zip／rar／7z／cbz）、在檔案總管中顯示目前檔案。</li>
 <li><strong>時間顯示</strong>：點控制列的時間切換「已播放／總長」「已播放／剩餘」「倒數」，也可在偏好設定 › 畫面提示（OSD）選擇。</li>
 <li><strong>懸浮控制列</strong>：全螢幕或懸浮模式時，滑鼠移到畫面底部才出現，不會擋住畫面；進度條縮圖顯示在控制列上方。</li>
 <li><strong>跳過片頭片尾</strong>：章節名稱是 OP／ED／片頭／片尾時自動跳過；沒有章節時可「略過 85 秒」。</li>
@@ -264,14 +269,14 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 </tbody>
 </table>
 <ul>
-<li>右鍵選單比照 PotPlayer 精簡：開啟／播放／視訊／音訊／字幕／播放清單／情境模式／截圖與匯出、視窗、外觀、偏好設定、檢查更新、說明。同類的功能收在子選單裡，例如「音效」「消人聲」「字幕調整」「進階畫面」。語言、檔案關聯、快捷鍵、設定檔、待機畫面、滑鼠滾輪、透明度、介面字型等都移到「偏好設定（F5）」的分頁；用 F1 指令面板搜尋仍然找得到。</li>
-<li>右鍵選單「外觀」：最上面切換深色／淺色，下面每個主題只列一次；「主題色」可以換強調色（8 種預設色，或用色彩對話框自訂任何顏色），套用到所有主題。同一個選單下面是控制列樣式、懸浮控制列和左側工具列。</li>
+<li>右鍵選單比照 PotPlayer 精簡：開啟／播放／視訊／音訊／字幕／播放清單／情境模式／截圖與匯出、視窗、外觀、偏好設定、說明（檢查更新、清除快取也在這裡）。同類的功能收在子選單裡，例如「音效」「消人聲」「字幕調整」「進階畫面」。語言、檔案關聯、快捷鍵、設定檔、待機畫面、滑鼠滾輪、透明度、介面字型等都移到「偏好設定（F5）」的分頁；用 F1 指令面板搜尋仍然找得到。</li>
+<li>右鍵選單「外觀」：最上面切換深色／淺色，主題收在「佈景主題」子選單，每個主題只列一次；「主題色」可以換強調色（8 種預設色，或用色彩對話框自訂任何顏色），套用到所有主題。同一個選單下面是控制列樣式、懸浮控制列和左側工具列。</li>
 <li><strong>待機畫面自訂</strong>（按 F1 搜尋「待機畫面」，或編輯 <code>portable_config\idle.ini</code>，存檔立即生效）：</li>
 <li>LOGO 換成自己的圖片（png／jpg／bmp／gif／ico）、調整大小或不顯示。圖片路徑可用絕對路徑，或相對於 <code>portable_config</code> 的路徑（例如 <code>images\logo.png</code>、<code>~~/images/logo.png</code>），整個資料夾搬到別台電腦也能用。</li>
 <li>標題文字、顏色、字級；版本那行、提示文字可改成自己的文字或不顯示（可用 <code>{app}</code>、<code>{version}</code>、<code>{mpv}</code>）。</li>
 <li>背景色、背景圖片（填滿裁切，可設定變暗程度）；次要文字顏色。附兩張背景圖，自己的圖放進 <code>portable_config\backgrounds\</code> 也會列在「背景圖片」選單。</li>
 <li><strong>節慶標誌</strong>：跨年／元旦、春節、元宵、情人節、端午、中秋、萬聖節、聖誕節期間，待機畫面的標誌會換成節慶版（戴聖誕帽、掛燈籠、綁著粽子……）。每種主題的標誌各畫了一套，位置和平常完全一樣。在「偏好設定 › 外觀 › 節慶標誌」可以選自動、不顯示，或固定顯示某一個；自訂或隱藏了 LOGO 時不會顯示。</li>
-<li><strong>控制列樣式可單獨選擇</strong>，也可勾選要顯示哪些按鈕；視窗模式控制列拉滿整個寬度，全螢幕的浮動面板限制最大寬度。</li>
+<li><strong>控制列樣式可單獨選擇</strong>，也可在 «外觀 › 自訂控制列按鈕» 勾選要顯示哪些按鈕，沒顯示的按鈕收在控制列的「⋯」裡，點開一樣能用；視窗模式控制列拉滿整個寬度，全螢幕的浮動面板限制最大寬度。</li>
 <li><strong>自訂主題</strong>：在 <code>portable_config\themes\</code> 放 <code>.ini</code>，可用 <code>base=iina</code> 以內建主題為底只改部分顏色（見「範例主題.ini」）。加上 <code>glass=yes</code> 就有磨砂效果，<code>bg_image=</code> 可自帶背景圖。</li>
 <li><strong>音樂播放頁</strong>：播音樂時顯示大封面、曲名和同步歌詞（同名 <code>.lrc</code> 或內嵌歌詞，點歌詞可跳轉），背景是模糊的封面。ACG 磨砂主題預設開啟，其他主題在「音訊 › 音樂模式」打開。
   歌詞檔有逐字時間（增強型 LRC，<code>&lt;00:12.30&gt;字</code> 或 <code>字[00:12.30]</code>）時，正在唱的那句會逐字跑色；一般歌詞也可以在「歌詞跑色」改成每句估算著跑，或關掉。</li>
@@ -343,8 +348,21 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <li><strong>補幀 60fps</strong>：一鍵安裝固定相容組合（VapourSynth R73＋Python 3.12.10 embeddable＋MVTools v24），放在 <code>vapoursynth\</code>，不影響系統；最多補到 60fps。</li>
 <li><strong>RIFE AI 補幀</strong>（另外下載，約 30 MB）：用顯示卡（Vulkan）把 24fps 補成 48fps；高階顯示卡用 RIFE 4.26，其他用 4.25 lite；中階顯示卡限 720p 以下，內顯不開放。下載檔固定版本並檢查 SHA-256。</li>
 <li><strong>NVIDIA RTX 影片超解析／RTX HDR</strong>：RTX 顯示卡才會出現，交給驅動放大或轉 HDR，開啟時自動關閉著色器放大與補幀；開關會記住，下次播放自動套用。</li>
-<li><strong>快速濾鏡</strong>：降噪、銳化、去方塊、反交錯；<strong>色彩預設</strong>；<strong>裁切黑邊</strong>（含自動偵測）；<strong>3D 影片</strong>；<strong>360°／VR</strong>（拖曳轉視角）。</li>
+<li><strong>快速濾鏡</strong>：降噪、銳化、去方塊、去交錯；<strong>色彩預設</strong>；<strong>裁切黑邊</strong>（含自動偵測）；<strong>3D 影片</strong>；<strong>360°／VR</strong>（拖曳轉視角）。</li>
 <li><strong>影像／音效調整</strong>（F7）：亮度、對比、飽和度、Gamma、色調、10 段等化器。</li>
+</ul>
+<h3 id="hdr">HDR、杜比視界與家庭劇院</h3>
+<ul>
+<li><strong>開播規格角標</strong>：開始播放時右上角顯示幾秒。畫面是 Dolby Vision（含 Profile）、HDR10+、HDR10、HLG 還是 SDR，HDR 片實際是「HDR 輸出」還是「轉成 SDR」；
+  聲音是 Dolby Atmos、TrueHD、DTS:X、AAC 等哪一種、幾聲道，是原碼直通還是電腦解碼。可選每部影片都顯示、只在 HDR 或環繞聲時顯示，或關閉。</li>
+<li><strong>來源資訊列</strong>：懸浮控制列出現時，左下角多一排小標籤：硬解或軟解、解析度、HDR 或 SDR、編碼、幀率、音訊格式、碼率，線上影片再加下載速度。可以關閉。</li>
+<li><strong>HDR 與杜比視界設定頁</strong>（«偏好設定 › HDR 與杜比視界»）：輸出方式（自動／一律 HDR／一律轉 SDR）、螢幕峰值亮度、色調映射、逐場景亮度偵測、文字字幕與圖形字幕的亮度。</li>
+<li><strong>雙層杜比視界（Profile 7 FEL）</strong>：mpv 0.42 以上的核心搭配 gpu-next 會把增強層合成進畫面，不需要另外設定。</li>
+<li><strong>音訊原碼直通</strong>：選「自動」會先問音訊裝置支援哪些格式，擴大機、soundbar 或電視吃得下的才直通，其餘由電腦解碼；也可以手動選 AC3＋DTS 或全部。預設關閉。</li>
+<li><strong>螢幕更新率跟隨影片</strong>（預設關閉）：播放時把更新率換成影片幀率的整數倍，例如 24 fps 換到 120 或 144 Hz，停止播放後還原。</li>
+<li><strong>HDR 沒用上時提醒</strong>：螢幕開著 HDR 卻被設定轉成 SDR，或螢幕支援 HDR 但 Windows 沒開時，畫面上提示一次。另有實驗性的「自動開啟 Windows HDR」（預設關閉）。</li>
+<li><strong>DVD／藍光原盤選單</strong>：開啟光碟資料夾或 ISO 時先進入光碟自己的選單，用滑鼠或方向鍵選擇；播放中可從 «播放 › 光碟選單» 回主選單。
+  需要 mpv 0.42 以上的核心；藍光的互動選單（BD-J）需要電腦有 Java，開不起來時自動改成直接播放正片。</li>
 </ul>
 <h3 id="_11">聲音</h3>
 <ul>
@@ -392,7 +410,7 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <li>排隊同時下載，顯示進度、速度、剩餘時間；可停止、重試；下載好的按兩下直接播放。</li>
 <li>控制列的下載按鈕：左鍵照設定下載正在看的影片，右鍵只下載聲音，中鍵開啟下載視窗。</li>
 <li>影片：畫質、MKV／MP4／WebM、偏好編碼；音樂：MP3／M4A／Opus／FLAC／WAV，嵌入封面與歌曲資訊。</li>
-<li>字幕、檔名規則、SponsorBlock、限速、清單範圍、額外參數等在 «偏好設定 › 下載／下載進階»。</li>
+<li>字幕、檔名規則、SponsorBlock、限速、清單範圍、額外參數等在 «偏好設定 › 下載（一般）／下載進階»。</li>
 <li>需要合併或轉檔時使用 FFmpeg，沒有的話第一次會詢問並自動下載（約 120 MB）。</li>
 <li>巴哈姆特動畫瘋不提供下載。</li>
 <li><strong>無痕播放</strong>（«最近播放 › 無痕播放»）：不記錄最近播放、開過的網址、續播位置，也不使用已儲存的登入資料（Cookie）和動畫瘋帳號；無痕中另外登入的只用到關閉無痕為止，不會保存。標題列會顯示「無痕」。</li>
@@ -419,11 +437,11 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <ol>
 <li>到 <a href="https://github.com/Hiura-Souji/AmberPlayer/releases">Releases</a> 下載最新版壓縮檔，解壓到任何資料夾（例如 <code>D:\AmberPlayer</code>）。</li>
 <li>執行 <code>AmberPlayer.exe</code> 就能直接使用。壓縮檔已附上調整好的預設設定（<code>portable_config\</code>）：畫面提示與字幕使用霞鶩文楷、淡黃色字幕、繁中＋日文雙語字幕優先、常用的畫質著色器等，一般使用者不需要再設定。</li>
-<li>需要時在右鍵選單「檢查更新」下載 yt-dlp（網路影片）、著色器（畫質增強）、VapourSynth（補幀）。
+<li>需要時在 «右鍵 › 說明 › 檢查更新» 下載 yt-dlp（網路影片）、著色器（畫質增強）、VapourSynth（補幀）。
    AI 消人聲、AI 字幕的執行程式與模型，第一次使用該功能時自動下載。</li>
 </ol>
-<p><strong>更新</strong>：使用右鍵選單「檢查更新」，或只把新的 <code>AmberPlayer.exe</code> 換上去。<strong>不要把新版整包解壓覆蓋</strong>，會蓋掉 <code>portable_config\</code> 裡你自己的設定。缺少操作手冊、背景圖片或檔案圖示時，新版啟動後會自動下載補上。</p>
-<p><strong>清理空間與記錄</strong>：右鍵 ›「清除快取、記錄、截圖」，可以分別清除播放快取、AI 快取、續播位置、最近播放、網址記錄和截圖（截圖移到資源回收筒）。</p>
+<p><strong>更新</strong>：使用 «右鍵 › 說明 › 檢查更新»，或只把新的 <code>AmberPlayer.exe</code> 換上去。<strong>不要把新版整包解壓覆蓋</strong>，會蓋掉 <code>portable_config\</code> 裡你自己的設定。缺少操作手冊、背景圖片或檔案圖示時，新版啟動後會自動下載補上。</p>
+<p><strong>清理空間與記錄</strong>：«右鍵 › 說明 › 清除快取、記錄、截圖»，可以分別清除播放快取、AI 快取、續播位置、最近播放、網址記錄和截圖（截圖移到資源回收筒）。</p>
 <p><strong>系統需求</strong>：Windows 10／11 64 位元。</p>
 <ul>
 <li><strong>AI 消人聲</strong>需要 <a href="https://aka.ms/vs/17/release/vc_redist.x64.exe">Microsoft Visual C++ 可轉散發套件</a>（大部分電腦已安裝；缺少時程式會提示並開啟下載頁）。</li>
@@ -545,7 +563,8 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <h2 id="_18">資料夾配置</h2>
 <pre><code>AmberPlayer\
 ├─ AmberPlayer.exe
-├─ AmberPlayer.chm        ← 圖文操作手冊
+├─ AmberPlayer.chm        ← 圖文操作手冊（正體中文）
+├─ AmberPlayer.*.chm      ← 其他語言的操作手冊（zh-CN、en、ja）
 ├─ libmpv-2.dll           ← mpv 核心（「檢查更新」可更新）
 ├─ yt-dlp\                ← 選用：網路影片（「檢查更新」自動下載）
 ├─ vapoursynth\           ← 選用：補幀（「安裝 VapourSynth」自動建立）

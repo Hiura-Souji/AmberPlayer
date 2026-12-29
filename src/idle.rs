@@ -366,7 +366,7 @@ fn label(it: Item, recent: &[(String, String)]) -> (String, String) {
         Item::Url => ("\u{E774}".into(), format!("{}\tCtrl+U", tr("idle.url"))),
         Item::Dlna => ("\u{E968}".into(), tr("idle.dlna")),
         Item::ClearRecent => (String::new(), tr("idle.clear_recent")),
-        Item::Resume => ("\u{E768}".into(), format!("{}{}", tr("idle.resume"), recent.first().map(|(_, n)| n.as_str()).unwrap_or(""))),
+        Item::Resume => ("\u{E768}".into(), join_label(&tr("idle.resume"), recent.first().map(|(_, n)| n.as_str()).unwrap_or(""))),
         Item::Recent(i) => recent.get(i).map(|(p, n)| (n.clone(), p.clone())).unwrap_or_default(),
         Item::Logo => ("\u{E768}".into(), tr("idle.open")),
         Item::Menu => ("\u{E700}".into(), tr("idle.menu")),
@@ -1269,11 +1269,30 @@ unsafe fn paint_style(dc: HDC, rc: &RECT, dpi: u32, l: &Lay, recent: &[(String, 
             }
             SelectObject(dc, f_small as _);
             let hint = match recent.first() {
-                Some((_, n)) => format!("{}{}", tr("idle.resume"), n),
+                Some((_, n)) => join_label(&tr("idle.resume"), n),
                 None => crate::idlecfg::hint(&tr("idle.drop_hint")),
             };
             text(dc, &hint, &l.hint, th.idle_dim, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
         }
     }
     SelectObject(dc, old);
+}
+
+/// 「繼續播放：片名」這類「標籤＋內容」。語言檔的值前後空白會被去掉，
+/// 所以英文的「Resume:」後面要自己補一個空格（中文、日文用全形冒號，不用補）
+fn join_label(label: &str, name: &str) -> String {
+    if label.ends_with(':') {
+        format!("{label} {name}")
+    } else {
+        format!("{label}{name}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn label_gets_a_space_after_ascii_colon() {
+        assert_eq!(super::join_label("Resume:", "Movie"), "Resume: Movie");
+        assert_eq!(super::join_label("繼續播放：", "電影"), "繼續播放：電影");
+    }
 }

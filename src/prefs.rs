@@ -60,15 +60,21 @@ const fn it(key: &'static str, id: &'static str, kind: Kind) -> Item {
 
 const AUTOLOAD: &[(&str, &str)] = &[("no", "pf.al.no"), ("exact", "pf.al.exact"), ("fuzzy", "pf.al.fuzzy"), ("all", "pf.al.all")];
 
-/// 一頁最多放幾項：分頁高 506、每項 62，不能捲動，多的會被視窗下緣切掉（測試會檢查）
+/// 一頁不用捲動能放幾項：分頁高 506、每項 62。超過的分頁會出現垂直捲軸（滾輪也能捲）
+const VISIBLE_ROWS: usize = 8;
+/// 一頁最多放幾項（測試會檢查）：再多就該拆成兩頁
 #[cfg(test)]
-const MAX_ROWS: usize = 8;
+const MAX_ROWS: usize = 12;
 
 /// 左邊分頁清單的高度、每個分頁名稱的高度：清單不能捲動，分頁太多會看不到最後幾個（測試會檢查）
 const NAV_AREA: i32 = 548;
-const NAV_H: i32 = 30;
+const NAV_H: i32 = 26;
+/// 每個項目「名稱」那一行的高度；說明文字緊接在它下面（而且疊在右邊控制項的上層）。
+/// 右邊有邊框的控制項（按鈕、顏色鈕）高度不能超過這個值，否則下邊框會被說明文字蓋掉
+const NAME_H: i32 = 29;
 
 const PAGES: &[(&str, &[Item])] = &[
+    // 順序：一般、播放｜影像、解碼、濾鏡、音訊｜字幕相關｜AI、彈幕｜視窗、外觀、提示、操作｜網路、下載｜設定檔
     (
         "pf.page.general",
         &[
@@ -90,6 +96,7 @@ const PAGES: &[(&str, &[Item])] = &[
             it("loop-file", "loop_file", Kind::Check("inf", "no")),
             it("hr-seek", "hr_seek", Kind::Choice(&[("default", "pf.hs.default"), ("yes", "pf.hs.yes"), ("no", "pf.hs.no")])),
             it("app:pause_min", "pause_min", Kind::Check("yes", "no")),
+            it("app:disc_menu", "disc_menu", Kind::Check("yes", "no")),
             it("screenshot-format", "shot_fmt", Kind::Choice(&[("png", "PNG"), ("jpg", "JPG"), ("webp", "WebP"), ("jxl", "JPEG XL")])),
             it("screenshot-directory", "shot_dir", Kind::Folder),
         ],
@@ -108,11 +115,28 @@ const PAGES: &[(&str, &[Item])] = &[
             it("deinterlace", "deint", Kind::Choice(&[("no", "pf.off"), ("yes", "pf.on"), ("auto", "pf.auto")])),
             it("video-sync", "vsync", Kind::Choice(&[("audio", "pf.vs.audio"), ("display-resample", "pf.vs.display")])),
             it("interpolation", "interp", Kind::Check("yes", "no")),
+        ],
+    ),
+    (
+        "pf.page.hdr",
+        &[
+            it("target-colorspace-hint", "hdr_out", Kind::Choice(&[("auto", "pf.hdr_out.auto"), ("yes", "pf.hdr_out.yes"), ("no", "pf.hdr_out.no")])),
+            it(
+                "target-peak",
+                "target_peak",
+                Kind::Choice(&[("auto", "pf.auto"), ("100", "100 nits"), ("150", "150 nits"), ("203", "203 nits"), ("250", "250 nits"), ("300", "300 nits"), ("400", "400 nits"), ("600", "600 nits"), ("1000", "1000 nits")]),
+            ),
             it(
                 "tone-mapping",
                 "tonemap",
                 Kind::Choice(&[("auto", "pf.auto"), ("bt.2390", "BT.2390"), ("spline", "Spline"), ("bt.2446a", "BT.2446a"), ("st2094-40", "ST 2094-40"), ("hable", "Hable"), ("mobius", "Mobius"), ("clip", "pf.tm.clip")]),
             ),
+            it("hdr-compute-peak", "hdr_peak", Kind::Choice(&[("auto", "pf.auto"), ("yes", "pf.on"), ("no", "pf.off")])),
+            it("sub-hdr-peak", "sub_peak", Kind::Choice(&[("auto", "pf.auto"), ("sdr", "pf.sub_peak.sdr"), ("100", "100 nits"), ("150", "150 nits"), ("300", "300 nits")])),
+            it("image-subs-hdr-peak", "imgsub_peak", Kind::Choice(&[("100", "100 nits"), ("150", "150 nits"), ("203", "203 nits"), ("300", "300 nits"), ("400", "400 nits"), ("1000", "pf.imgsub_peak.def")])),
+            it("app:hdr_tip", "hdr_tip", Kind::Check("yes", "no")),
+            it("app:auto_hdr", "auto_hdr", Kind::Check("yes", "no")),
+            it("app:refresh_follow", "refresh_follow", Kind::Choice(&[("off", "pf.off"), ("fs", "pf.rf.fs"), ("always", "pf.rf.always")])),
         ],
     ),
     (
@@ -139,7 +163,7 @@ const PAGES: &[(&str, &[Item])] = &[
             it("dec:av1", "dec_av1", Kind::Dynamic(crate::decfilt::dec_av1)),
             it("dec:vp9", "dec_vp9", Kind::Dynamic(crate::decfilt::dec_vp9)),
             it("vd-lavc-threads", "threads", Kind::Choice(&[("0", "pf.auto"), ("1", "1"), ("2", "2"), ("4", "4"), ("8", "8"), ("16", "16")])),
-            it("audio-spdif", "spdif", Kind::Choice(&[("", "pf.spdif.off"), ("ac3,dts", "AC3／DTS"), ("ac3,eac3,dts,dts-hd,truehd", "pf.spdif.all")])),
+            it("app:spdif_mode", "spdif", Kind::Dynamic(crate::passthru::choices)),
         ],
     ),
     (
@@ -153,19 +177,6 @@ const PAGES: &[(&str, &[Item])] = &[
             it("app:afx_voice", "afx_voice", Kind::Check("yes", "no")),
             it("app:afx_norm", "afx_norm", Kind::Check("yes", "no")),
             it("flt:af_custom", "flt_af", Kind::Text),
-        ],
-    ),
-    (
-        "pf.page.window",
-        &[
-            it("border", "border", Kind::Check("yes", "no")),
-            it("ontop", "ontop", Kind::Check("yes", "no")),
-            it("auto-window-resize", "auto_resize", Kind::Check("yes", "no")),
-            it("keepaspect-window", "keepaspect", Kind::Check("yes", "no")),
-            it("autofit-larger", "autofit", Kind::Choice(&[("", "pf.af.default"), ("60%x60%", "60%"), ("70%x70%", "70%"), ("80%x80%", "80%"), ("90%x90%", "90%"), ("100%x100%", "100%")])),
-            it("cursor-autohide", "cursor", Kind::Choice(&[("1000", "pf.cur.1"), ("3000", "pf.cur.3"), ("no", "pf.cur.no"), ("always", "pf.cur.always")])),
-            it("app:show_bar", "show_bar", Kind::Check("yes", "no")),
-            it("app:bar_float", "bar_float", Kind::Check("yes", "no")),
         ],
     ),
     (
@@ -213,14 +224,14 @@ const PAGES: &[(&str, &[Item])] = &[
             it("app:sub2_lang", "sub2_lang", Kind::Text),
             it("app:sub2_layout", "sub2_layout", Kind::Choice(&[("top", "pf.s2.top"), ("stack", "pf.s2.stack"), ("stack2", "pf.s2.stack2")])),
             it("secondary-sub-scale", "sub2_scale", Kind::Slider(50, 200, 100, "%")),
-            it("app:subdl_langs", "subdl_langs", Kind::Text),
-            it("app:assrt_token", "assrt_token", Kind::Text),
-            it("app:opensub_key", "opensub_key", Kind::Text),
         ],
     ),
     (
         "pf.page.subfont",
         &[
+            it("app:subdl_langs", "subdl_langs", Kind::Text),
+            it("app:assrt_token", "assrt_token", Kind::Text),
+            it("app:opensub_key", "opensub_key", Kind::Text),
             it("app:font_autoload", "font_autoload", Kind::Check("yes", "no")),
             it("app:font_dirs", "font_dirs", Kind::Text),
         ],
@@ -236,6 +247,48 @@ const PAGES: &[(&str, &[Item])] = &[
             it("sub-shadow-offset", "sub_shadow", Kind::Slider(0, 10, 1, "")),
             it("sub-bold", "sub_bold", Kind::Check("yes", "no")),
             it("sub-margin-y", "sub_margin", Kind::Slider(0, 150, 1, "")),
+        ],
+    ),
+    (
+        "pf.page.ai",
+        &[
+            it("app:wh_auto", "wh_auto", Kind::Check("yes", "no")),
+            it("app:wh_lang", "wh_lang", Kind::Dynamic(wh_lang_choices)),
+            it("app:wh_translate", "wh_translate", Kind::Check("yes", "no")),
+            it("app:wh_tl", "wh_tl", Kind::Dynamic(wh_tl_choices)),
+            it("app:wh_model", "wh_model", Kind::Dynamic(wh_model_choices)),
+            it("app:wh_device", "wh_device", Kind::Dynamic(wh_device_choices)),
+            it("app:ai_model", "ai_model", Kind::Dynamic(ai_model_choices)),
+            it("app:ai_cpu", "ai_cpu", Kind::Check("yes", "no")),
+            it("app:ai_prefetch", "ai_prefetch", Kind::Check("yes", "no")),
+        ],
+    ),
+    (
+        "pf.page.dm",
+        &[
+            it("app:dm_auto", "dm_auto", Kind::Check("yes", "no")),
+            it("app:dm_opacity", "dm_opacity", Kind::Dynamic(dm_opacity_choices)),
+            it("app:dm_size", "dm_size", Kind::Dynamic(dm_size_choices)),
+            it("app:dm_speed", "dm_speed", Kind::Dynamic(dm_speed_choices)),
+            it("app:dm_area", "dm_area", Kind::Dynamic(dm_area_choices)),
+            it("app:dm_smooth", "dm_smooth", Kind::Check("yes", "no")),
+            it("app:dm_overlap", "dm_overlap", Kind::Check("yes", "no")),
+            it("app:dm_hide_top", "dm_hide_top", Kind::Check("yes", "no")),
+            it("app:dm_hide_bottom", "dm_hide_bottom", Kind::Check("yes", "no")),
+            it("app:dm_hide_color", "dm_hide_color", Kind::Check("yes", "no")),
+        ],
+    ),
+    (
+        "pf.page.window",
+        &[
+            it("border", "border", Kind::Check("yes", "no")),
+            it("ontop", "ontop", Kind::Check("yes", "no")),
+            it("auto-window-resize", "auto_resize", Kind::Check("yes", "no")),
+            it("keepaspect-window", "keepaspect", Kind::Check("yes", "no")),
+            it("autofit-larger", "autofit", Kind::Choice(&[("", "pf.af.default"), ("60%x60%", "60%"), ("70%x70%", "70%"), ("80%x80%", "80%"), ("90%x90%", "90%"), ("100%x100%", "100%")])),
+            it("cursor-autohide", "cursor", Kind::Choice(&[("1000", "pf.cur.1"), ("3000", "pf.cur.3"), ("no", "pf.cur.no"), ("always", "pf.cur.always")])),
+            it("app:show_bar", "show_bar", Kind::Check("yes", "no")),
+            it("app:bar_float", "bar_float", Kind::Check("yes", "no")),
         ],
     ),
     (
@@ -275,6 +328,8 @@ const PAGES: &[(&str, &[Item])] = &[
             it("osd-font", "osd_font", Kind::Font),
             it("app:time_mode", "time_mode", Kind::Choice(&[("0", "tm.elapsed"), ("1", "tm.remaining"), ("2", "tm.countdown")])),
             it("app:builtin_thumbs", "thumbs", Kind::Check("yes", "no")),
+            it("app:src_strip", "src_strip", Kind::Check("yes", "no")),
+            it("app:fmt_badge", "fmt_badge", Kind::Choice(&[("off", "pf.off"), ("special", "pf.fb.special"), ("always", "pf.fb.always")])),
         ],
     ),
     (
@@ -475,9 +530,95 @@ pub fn register(hinst: HINSTANCE) {
     }
 }
 
+/// 分頁目前的捲動位置、最大位置
+unsafe fn page_pos(h: HWND) -> (i32, i32) {
+    let mut si: SCROLLINFO = std::mem::zeroed();
+    si.cbSize = std::mem::size_of::<SCROLLINFO>() as u32;
+    si.fMask = SIF_ALL;
+    GetScrollInfo(h, SB_VERT, &mut si);
+    (si.nPos, (si.nMax - si.nPage as i32 + 1).max(0))
+}
+
+unsafe fn page_scroll_to(h: HWND, pos: i32) {
+    let (cur, max) = page_pos(h);
+    let np = pos.clamp(0, max);
+    if np == cur {
+        return;
+    }
+    ScrollWindowEx(h, 0, cur - np, null(), null(), null_mut(), null_mut(), SW_SCROLLCHILDREN | SW_INVALIDATE | SW_ERASE);
+    let mut si: SCROLLINFO = std::mem::zeroed();
+    si.cbSize = std::mem::size_of::<SCROLLINFO>() as u32;
+    si.fMask = SIF_POS;
+    si.nPos = np;
+    SetScrollInfo(h, SB_VERT, &si, 1);
+    UpdateWindow(h);
+}
+
+/// 讓某個控制項所在的那一項（名稱＋說明）完整出現在分頁裡
+unsafe fn ensure_visible(panel: HWND, ctrl: HWND) {
+    if GetWindowLongW(panel, GWL_STYLE) as u32 & WS_VSCROLL == 0 {
+        return;
+    }
+    let mut r: RECT = std::mem::zeroed();
+    GetWindowRect(ctrl, &mut r);
+    MapWindowPoints(null_mut(), panel, &mut r as *mut RECT as *mut POINT, 2);
+    let mut rc: RECT = std::mem::zeroed();
+    GetClientRect(panel, &mut rc);
+    let d = dpi_of(panel);
+    let (top, bottom) = (r.top - zs(4, d), r.top + zs(62, d));
+    let (pos, _) = page_pos(panel);
+    if top < 0 {
+        page_scroll_to(panel, pos + top);
+    } else if bottom > rc.bottom {
+        page_scroll_to(panel, pos + bottom - rc.bottom);
+    }
+}
+
+/// 可捲動分頁裡的控制項
+unsafe extern "system" fn row_sub(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT {
+    match msg {
+        // 下拉選單展開時滾輪照常選項目，其他時候都拿來捲動分頁
+        WM_MOUSEWHEEL if SendMessageW(h, CB_GETDROPPEDSTATE, 0, 0) == 0 => return SendMessageW(GetParent(h), WM_MOUSEWHEEL, wp, lp),
+        WM_SETFOCUS => ensure_visible(GetParent(h), h),
+        _ => {}
+    }
+    windows_sys::Win32::UI::Shell::DefSubclassProc(h, msg, wp, lp)
+}
+
 /// 分頁容器：控制項的通知轉給偏好設定視窗處理
 unsafe extern "system" fn page_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
+        // 分頁自己的捲軸（lp＝0；滑桿的通知 lp 是滑桿的視窗，照舊轉給偏好設定視窗）
+        WM_VSCROLL if lp == 0 => {
+            let row = zs(62, dpi_of(h));
+            let (pos, max) = page_pos(h);
+            let mut rc: RECT = std::mem::zeroed();
+            GetClientRect(h, &mut rc);
+            let to = match loword(wp) as i32 {
+                SB_LINEUP => pos - row,
+                SB_LINEDOWN => pos + row,
+                SB_PAGEUP => pos - rc.bottom,
+                SB_PAGEDOWN => pos + rc.bottom,
+                SB_TOP => 0,
+                SB_BOTTOM => max,
+                SB_THUMBTRACK | SB_THUMBPOSITION => {
+                    let mut si: SCROLLINFO = std::mem::zeroed();
+                    si.cbSize = std::mem::size_of::<SCROLLINFO>() as u32;
+                    si.fMask = SIF_TRACKPOS;
+                    GetScrollInfo(h, SB_VERT, &mut si);
+                    si.nTrackPos
+                }
+                _ => pos,
+            };
+            page_scroll_to(h, to);
+            0
+        }
+        WM_MOUSEWHEEL if GetWindowLongW(h, GWL_STYLE) as u32 & WS_VSCROLL != 0 => {
+            let delta = ((wp >> 16) & 0xffff) as u16 as i16 as i32;
+            let (pos, _) = page_pos(h);
+            page_scroll_to(h, pos - delta * zs(62, dpi_of(h)) / 120);
+            0
+        }
         WM_COMMAND | WM_HSCROLL | WM_VSCROLL | WM_DRAWITEM | WM_NOTIFY | WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX | WM_CTLCOLORBTN => SendMessageW(GetParent(h), msg, wp, lp),
         WM_ERASEBKGND => {
             let mut rc: RECT = std::mem::zeroed();
@@ -664,6 +805,30 @@ fn app_value(key: &str) -> String {
         "app_update_check" => yn(appcfg::ext_on("app_update_check", true)),
         "ytdlp_auto" => yn(crate::update::ytdlp_auto_on()),
         "live_lowlat" => yn(crate::live::lowlat_on()),
+        "wh_auto" => yn(crate::aisub::auto_on()),
+        "wh_lang" => crate::aisub::lang(),
+        "wh_translate" => yn(crate::aisub::translate_on()),
+        "wh_tl" => crate::aisub::tl_lang(),
+        "wh_model" => crate::aisub::model().key.to_string(),
+        "wh_device" => crate::aisub::device(),
+        "ai_model" => crate::vocal::model().key.to_string(),
+        "ai_cpu" => yn(crate::vocal::cpu_only()),
+        "spdif_mode" => crate::passthru::mode(),
+        "refresh_follow" => crate::display::follow_mode(),
+        "auto_hdr" => yn(crate::display::auto_hdr()),
+        "hdr_tip" => yn(crate::badge::hdr_tip_on()),
+        "fmt_badge" => crate::badge::mode(),
+        "src_strip" => yn(crate::srcinfo::enabled()),
+        "disc_menu" => yn(crate::disc::boot_menu()),
+        "ai_prefetch" => yn(crate::vocal::prefetch_on()),
+        "dm_opacity" => crate::danmaku::opacity().to_string(),
+        "dm_size" => crate::danmaku::size().to_string(),
+        "dm_speed" => crate::danmaku::speed().to_string(),
+        "dm_area" => crate::danmaku::area().to_string(),
+        k if DM_FLAGS.iter().any(|(n, _)| *n == k) => {
+            let def = DM_FLAGS.iter().find(|(n, _)| *n == k).map(|(_, d)| *d).unwrap_or(false);
+            yn(appcfg::ext_on(k, def))
+        }
         _ => String::new(),
     }
 }
@@ -714,14 +879,20 @@ fn build_page(page: usize) {
     // 新的一頁先建在隱藏的容器裡，全部畫好後再一次換上，不會一個一個冒出來
     let d0 = dpi_of(win);
     let (ox, oy) = (zs(184, d0), zs(56, d0));
+    // 項目比一頁放得下的多：分頁加上垂直捲軸
+    let n_rows = PAGES[page].1.len();
+    let scroll = n_rows > VISIBLE_ROWS;
     let panel = unsafe {
-        let p = create_ctrl(win, PAGE_CLASS, "", WS_CLIPCHILDREN, WS_EX_CONTROLPARENT | WS_EX_COMPOSITED, 0, font);
+        let style = if scroll { WS_CLIPCHILDREN | WS_VSCROLL } else { WS_CLIPCHILDREN };
+        let p = create_ctrl(win, PAGE_CLASS, "", style, WS_EX_CONTROLPARENT | WS_EX_COMPOSITED, 0, font);
         ShowWindow(p, SW_HIDE);
         MoveWindow(p, ox, oy, zs(650, d0), zs(506, d0), 0);
         p
     };
     let d = dpi_of(win);
     let s = |v: i32| zs(v, d);
+    // 有捲軸時右邊讓出捲軸的寬度
+    let sb = if scroll { (unsafe { GetSystemMetrics(SM_CXVSCROLL) }) + s(6) } else { 0 };
     let mut owned = Vec::new();
     let mut descs = Vec::new();
     let mut rows = Vec::new();
@@ -732,13 +903,13 @@ fn build_page(page: usize) {
         let id = ROW_BASE + i as u32 * 4;
         unsafe {
             let lbl = create_ctrl(panel, "STATIC", &tr(&format!("pf.{}", item.id)), 0x80 | 0x200, 0, 0, font);
-            MoveWindow(lbl, s(196) - ox, y - oy, s(280), s(29), 0);
+            MoveWindow(lbl, s(196) - ox, y - oy, s(280), s(NAME_H), 0);
             let desc = create_ctrl(panel, "STATIC", &tr(&format!("pf.{}.d", item.id)), 0x80, 0, 0, small);
-            MoveWindow(desc, s(196) - ox, y + s(29) - oy, s(624), s(33), 0);
+            MoveWindow(desc, s(196) - ox, y + s(NAME_H) - oy, s(624) - sb, s(33), 0);
             owned.push(lbl);
             owned.push(desc);
             descs.push(desc);
-            let (cx, cw) = (s(490), s(330));
+            let (cx, cw) = (s(490), s(330) - sb);
             let mut row = Row { item: *item, name: name.clone(), ctrl: null_mut(), value_label: null_mut(), values: Vec::new(), color: 0, initial: initial.clone() };
             match item.kind {
                 Kind::Check(on, _) => {
@@ -814,12 +985,12 @@ fn build_page(page: usize) {
                 }
                 Kind::Action(_) => {
                     let c = create_ctrl(panel, "BUTTON", &tr(&format!("pf.{}.b", item.id)), WS_TABSTOP | BS_PUSHBUTTON as u32, 0, id, font);
-                    MoveWindow(c, cx - ox, y - oy, cw, s(32), 0);
+                    MoveWindow(c, cx - ox, y - oy, cw, s(NAME_H), 0);
                     row.ctrl = c;
                 }
                 Kind::Color => {
                     let c = create_ctrl(panel, "BUTTON", "", WS_TABSTOP | BS_OWNERDRAW as u32, 0, id, font);
-                    MoveWindow(c, cx - ox, y - oy, s(150), s(30), 0);
+                    MoveWindow(c, cx - ox, y - oy, s(150), s(NAME_H), 0);
                     row.color = parse_color(&initial);
                     row.ctrl = c;
                 }
@@ -836,6 +1007,28 @@ fn build_page(page: usize) {
     });
     unsafe {
         crate::skin::apply(panel);
+        if scroll {
+            let mut rc: RECT = std::mem::zeroed();
+            GetClientRect(panel, &mut rc);
+            let si = SCROLLINFO {
+                cbSize: std::mem::size_of::<SCROLLINFO>() as u32,
+                fMask: SIF_RANGE | SIF_PAGE | SIF_POS,
+                nMin: 0,
+                nMax: s(60 + n_rows as i32 * 62) - oy + s(6) - 1,
+                nPage: rc.bottom.max(1) as u32,
+                nPos: 0,
+                nTrackPos: 0,
+            };
+            SetScrollInfo(panel, SB_VERT, &si, 1);
+            crate::skin::theme_scrollbars(panel);
+            // 滾輪交給分頁捲動（不要改到下拉選單、滑桿的值）；用 Tab 移到畫面外的項目時自動捲過去
+            let ctrls: Vec<HWND> = with(|p| p.rows.iter().map(|r| r.ctrl).collect()).unwrap_or_default();
+            for c in ctrls {
+                if !c.is_null() {
+                    windows_sys::Win32::UI::Shell::SetWindowSubclass(c, Some(row_sub), 91, 0);
+                }
+            }
+        }
         set_text(title, &tr(PAGES[page].0));
         SetWindowPos(panel, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW | SWP_NOACTIVATE);
         RedrawWindow(panel, null(), null_mut(), RDW_ERASE | RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
@@ -844,6 +1037,71 @@ fn build_page(page: usize) {
         }
     }
 }
+
+/// 選單上的文字是「語言：中文」「模型：快速…」這種寫法；放進下拉選單時只要冒號後面那一段
+fn after_colon(t: String) -> String {
+    for sep in ["：", ": "] {
+        if let Some(i) = t.find(sep) {
+            return t[i + sep.len()..].trim().to_string();
+        }
+    }
+    t
+}
+
+fn wh_lang_choices() -> Vec<(String, String)> {
+    crate::aisub::LANGS.iter().map(|l| (l.to_string(), after_colon(tr(&format!("wh.lang_{l}"))))).collect()
+}
+
+fn wh_tl_choices() -> Vec<(String, String)> {
+    let mut v = vec![(String::new(), tr("wh.tl_none"))];
+    v.extend(crate::feats::TR_LANGS.iter().map(|(code, name)| (code.to_string(), name.to_string())));
+    v
+}
+
+fn wh_model_choices() -> Vec<(String, String)> {
+    crate::aisub::MODELS.iter().map(|m| (m.key.to_string(), after_colon(tr(&format!("wh.model_{}", m.key))))).collect()
+}
+
+fn wh_device_choices() -> Vec<(String, String)> {
+    let nv = crate::aisub::nvidia_name();
+    crate::aisub::DEVICES
+        .iter()
+        .map(|d| {
+            let label = match *d {
+                "auto" => crate::lang::trf("wh.dev_auto", &[&crate::aisub::device_label()]),
+                "cuda" => match &nv {
+                    Some(n) => crate::lang::trf("wh.dev_cuda", &[n]),
+                    None => format!("{}　{}", crate::lang::trf("wh.dev_cuda", &["NVIDIA"]), tr("wh.no_nvidia_short")),
+                },
+                _ => tr("wh.dev_cpu"),
+            };
+            (d.to_string(), after_colon(label))
+        })
+        .collect()
+}
+
+fn ai_model_choices() -> Vec<(String, String)> {
+    crate::vocal::MODELS.iter().map(|m| (m.key.to_string(), after_colon(tr(&format!("ai.model_{}", m.key))))).collect()
+}
+
+fn dm_choices(vals: &[i32], f: impl Fn(i32) -> String) -> Vec<(String, String)> {
+    vals.iter().map(|v| (v.to_string(), f(*v))).collect()
+}
+fn dm_opacity_choices() -> Vec<(String, String)> {
+    dm_choices(crate::danmaku::OPACITIES, |v| format!("{v}%"))
+}
+fn dm_size_choices() -> Vec<(String, String)> {
+    dm_choices(crate::danmaku::SIZES, |v| format!("{v}%"))
+}
+fn dm_speed_choices() -> Vec<(String, String)> {
+    dm_choices(crate::danmaku::SPEEDS, |v| crate::lang::trf("dm.speed_s", &[&v.to_string()]))
+}
+fn dm_area_choices() -> Vec<(String, String)> {
+    dm_choices(crate::danmaku::AREAS, |v| format!("{v}%"))
+}
+
+/// 彈幕的開關：設定鍵和預設值（和右鍵選單用的一樣）
+const DM_FLAGS: &[(&str, bool)] = &[("dm_auto", true), ("dm_smooth", true), ("dm_overlap", false), ("dm_hide_top", false), ("dm_hide_bottom", false), ("dm_hide_color", false)];
 
 /// 系統字型清單（給字幕字型用）
 fn font_names() -> Vec<String> {
@@ -1011,6 +1269,70 @@ fn apply_page() {
                 "app_update_check" => appcfg::set_ext("app_update_check", if v == "yes" { "1" } else { "0" }),
                 "ytdlp_auto" => appcfg::set_ext("ytdlp_auto", if v == "yes" { "1" } else { "0" }),
                 "live_lowlat" => appcfg::set_ext("live_lowlat", if v == "yes" { "1" } else { "0" }),
+                "wh_auto" => {
+                    if (v == "yes") != crate::aisub::auto_on() {
+                        crate::aisub::toggle_auto();
+                    }
+                }
+                "wh_lang" => {
+                    if let Some(i) = crate::aisub::LANGS.iter().position(|l| *l == v) {
+                        crate::aisub::set_lang(i);
+                    }
+                }
+                "wh_translate" => {
+                    if (v == "yes") != crate::aisub::translate_on() {
+                        crate::aisub::toggle_translate();
+                    }
+                }
+                "wh_tl" => {
+                    let i = if v.is_empty() { Some(0) } else { crate::feats::TR_LANGS.iter().position(|(c, _)| *c == v).map(|i| i + 1) };
+                    if let Some(i) = i {
+                        crate::aisub::set_tl_lang(i);
+                    }
+                }
+                "wh_model" => {
+                    if let Some(i) = crate::aisub::MODELS.iter().position(|m| m.key == v) {
+                        crate::aisub::set_model(i);
+                    }
+                }
+                "wh_device" => {
+                    if let Some(i) = crate::aisub::DEVICES.iter().position(|d| *d == v) {
+                        crate::aisub::set_device(i);
+                    }
+                }
+                "ai_model" => {
+                    if let Some(i) = crate::vocal::MODELS.iter().position(|m| m.key == v) {
+                        crate::vocal::set_model(i);
+                    }
+                }
+                "spdif_mode" => crate::passthru::set_mode(v),
+                "refresh_follow" => crate::display::set_follow_mode(v),
+                "auto_hdr" => crate::display::set_auto_hdr(v == "yes"),
+                "hdr_tip" => crate::badge::set_hdr_tip(v == "yes"),
+                "fmt_badge" => crate::badge::set_mode(v),
+                "src_strip" => crate::srcinfo::set_enabled(v == "yes"),
+                "disc_menu" => crate::disc::set_boot_menu(v == "yes"),
+                "ai_cpu" => {
+                    if (v == "yes") != crate::vocal::cpu_only() {
+                        crate::vocal::toggle_cpu_only();
+                    }
+                }
+                "ai_prefetch" => {
+                    if (v == "yes") != crate::vocal::prefetch_on() {
+                        crate::vocal::toggle_prefetch();
+                    }
+                }
+                "dm_opacity" | "dm_size" | "dm_speed" | "dm_area" => {
+                    if let Ok(n) = v.parse::<i32>() {
+                        crate::danmaku::set_num(k, n);
+                    }
+                }
+                k2 if DM_FLAGS.iter().any(|(n, _)| *n == k2) => {
+                    let def = DM_FLAGS.iter().find(|(n, _)| *n == k2).map(|(_, d)| *d).unwrap_or(false);
+                    if (v == "yes") != appcfg::ext_on(k2, def) {
+                        crate::danmaku::toggle(k2, def);
+                    }
+                }
                 "lang" => {
                     app::set_language(v);
                     reopen = true;
@@ -1262,7 +1584,7 @@ mod tests {
     #[test]
     fn pages_fit_window() {
         for (key, items) in PAGES {
-            assert!(items.len() <= MAX_ROWS, "{key} 有 {} 項，超過一頁能顯示的 {MAX_ROWS} 項", items.len());
+            assert!(items.len() <= MAX_ROWS, "{key} 有 {} 項，超過一頁的上限 {MAX_ROWS} 項（超過 {VISIBLE_ROWS} 項會出現捲軸）", items.len());
         }
     }
 

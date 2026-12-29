@@ -600,7 +600,9 @@ impl Mpv {
 
     pub fn cmd(&self, args: &[&str]) {
         if let ["show-text", s, rest @ ..] = args {
-            crate::music::toast(s, rest.first().and_then(|v| v.parse().ok()).unwrap_or(2000));
+            let dur: Option<u64> = rest.first().and_then(|v| v.parse().ok());
+            crate::music::toast(s, dur.unwrap_or(2000));
+            crate::badge::on_osd_text(self, s, dur);
         }
         let _ = self.command(args);
     }

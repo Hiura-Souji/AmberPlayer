@@ -43,34 +43,57 @@ pub fn hwnd() -> HWND {
     HWND_SETTINGS.load(Ordering::Relaxed) as HWND
 }
 
-/// 分類規則（代號對應語言檔 cat.<代號>）：結尾 * 表示前綴比對，其餘為完整名稱
+/// 分類規則（代號對應語言檔 cat.<代號>）：結尾 * 表示前綴比對，其餘為完整名稱。
+/// 完整名稱優先於前綴；同一種規則裡由上往下、先比對到的為準。
+/// 同一個樣式不要寫在兩個分類裡，後面那個永遠比對不到（測試會檢查）
 const CATS: &[(&str, &[&str])] = &[
     ("play", &["start", "end", "length", "loop*", "speed", "pause", "keep-open*", "save-position-on-quit", "watch-later*",
         "resume-playback*", "playlist*", "shuffle", "ab-loop*", "hr-seek*", "chapter*", "rebase-start-time", "play-direction",
         "image-display-duration", "reset-on-next-file", "idle", "prefetch-playlist", "merge-files", "autoload-files",
-        "directory-mode", "pitch-correction"]),
-    ("video", &["vo", "hwdec*", "gpu-*", "vulkan-*", "d3d11*", "opengl-*", "video-*", "vd*", "vf", "deinterlace*", "scale*",
-        "dscale*", "cscale*", "tscale*", "interpolation*", "dither*", "deband*", "tone-mapping*", "target-*", "hdr-*",
-        "glsl-*", "icc-*", "correct-downscaling", "linear-*", "sigmoid-*", "brightness", "contrast", "saturation", "gamma",
-        "hue", "panscan", "override-display-fps", "display-fps*", "framedrop", "libplacebo-*", "sws-*", "zimg-*",
-        "temporal-dither*", "blend-subtitles", "background*", "fbo-format", "swapchain-depth", "vid", "vlang",
+        "directory-mode", "play-dir", "sstep", "frames", "save-watch-history", "watch-history-path",
+        "ignore-path-in-watch-later-config", "write-filename-in-watch-later-config", "force-seekable",
+        "stop-playback-on-init-failure", "track-auto-selection", "show-dependent-tracks", "untimed", "correct-pts", "index",
+        "priority"]),
+    // 視訊：輸出方式、解碼、畫面同步、長寬比
+    ("video", &["vo", "vo-*", "hwdec*", "gpu-*", "vulkan-*", "d3d11*", "opengl-*", "angle-*", "egl-*", "video-*", "video", "vd*", "vf",
+        "deinterlace*", "panscan", "monitoraspect", "monitorpixelaspect", "override-display-fps", "display-fps*",
+        "container-fps-override", "framedrop", "force-render", "swapchain-depth", "vid", "vlang", "native-fs", "vsync*",
+        "spirv-compiler", "cuda-decode-device", "vaapi-device", "lavfi-complex"]),
+    // 畫質：縮放演算法、色彩、HDR、去色帶、著色器
+    ("render", &["scale*", "dscale*", "cscale*", "tscale*", "interpolation*", "dither*", "deband*", "tone-mapping*",
+        "target-*", "hdr-*", "glsl-*", "icc-*", "use-embedded-icc-profile", "correct-downscaling", "linear-*", "sigmoid-*",
+        "brightness", "contrast", "saturation", "gamma", "gamma-auto", "gamma-factor", "sdr-adjust-gamma", "hue", "sharpen",
+        "libplacebo-*", "sws-*", "zimg-*", "temporal-dither*", "blend-subtitles", "background*", "fbo-format",
         "inverse-tone-mapping", "allow-delayed-peak-detect", "corner-rounding", "error-diffusion", "lut*", "image-lut*",
-        "gamut-mapping-mode", "treat-srgb-as-power22", "native-fs", "vsync*", "video-sync*"]),
+        "gamut-*", "treat-srgb-as-power22"]),
     ("audio", &["audio-*", "ao*", "volume*", "mute", "af", "alang", "aid", "replaygain*", "gapless-audio", "wasapi-*",
-        "ad", "ad-*", "softvol*", "audio", "pipewire-*", "pulse-*", "openal-*"]),
+        "ad", "ad-*", "softvol*", "audio", "pipewire-*", "pulse-*", "openal-*", "pitch*", "autosync", "initial-audio-sync",
+        "mc"]),
     ("sub", &["sub-*", "sid", "slang", "secondary-*", "embeddedfonts", "stretch-image-subs-to-screen", "image-subs-*",
-        "teletext-*", "subs-*", "sub", "blend-subtitles", "stretch-dvd-subs", "sub"]),
-    ("osd", &["osd-*", "osc", "video-osd", "term-osd*", "load-osd-console", "load-stats-overlay", "load-select",
-        "load-commands", "load-console", "load-positioning", "load-context-menu"]),
-    ("window", &["fullscreen", "fs", "fs-*", "ontop*", "border", "title*", "geometry", "autofit*", "window-*", "keepaspect*",
-        "force-window*", "snap-window", "cursor-autohide*", "screen*", "taskbar-progress", "focus-on*", "auto-window-resize",
-        "hidpi-window-scale", "title-bar", "show-in-taskbar", "minimized", "maximized", "drag-and-drop", "backdrop-type",
-        "window-corners", "window-affinity", "clipboard-*"]),
+        "teletext-*", "subs-*", "sub", "stretch-dvd-subs"]),
+    ("osd", &["osd-*", "osc", "video-osd", "term-osd*", "force-rgba-osd-rendering", "load-osd-console", "load-stats-overlay",
+        "load-select", "load-commands", "load-console", "load-positioning", "load-context-menu"]),
+    ("window", &["fullscreen", "fs", "fs-*", "ontop*", "border", "border-background", "title*", "geometry", "autofit*",
+        "window-*", "keepaspect*", "force-window*", "snap-window", "cursor-autohide*", "screen", "screen-name",
+        "taskbar-progress", "focus-on*", "auto-window-resize", "hidpi-window-scale", "title-bar", "show-in-taskbar",
+        "minimized", "maximized", "drag-and-drop", "backdrop-type", "window-corners", "window-affinity", "clipboard-*",
+        "on-all-workspaces", "stop-screensaver"]),
     ("shot", &["screenshot-*"]),
-    ("net", &["cache*", "demuxer-*", "stream-*", "network-timeout", "user-agent", "referrer", "http-*", "tls-*",
+    ("net", &["cache*", "demuxer*", "stream-*", "network-timeout", "user-agent", "referrer", "http-*", "tls-*", "curl-*",
         "ytdl*", "cookies*", "rtsp-*", "hls-*", "readahead*", "load-unsafe-playlists", "access-references"]),
-    ("input", &["input-*", "native-keyrepeat", "load-auto-profiles"]),
-    ("script", &["script*", "load-scripts", "osc", "ytdl-raw-options", "js-memory-report", "lua-*"]),
+    // 檔案：封面圖、壓縮檔、要當成哪一種檔案、外部檔案
+    ("file", &["cover-art-*", "archive-exts", "image-exts", "external-file", "external-files", "directory-filter-types",
+        "autocreate-playlist", "rar-list-all-volumes", "display-tags", "force-media-title", "metadata-codepage", "mf-fps",
+        "mf-type"]),
+    // 光碟（DVD／藍光）與 MKV 的版本、連結章節
+    ("disc", &["bluray-*", "dvd-*", "dvda-*", "disc-menu", "edition", "flatten-editions", "ordered-chapters*"]),
+    // 轉檔輸出（mpv 的編碼模式）
+    ("encode", &["o", "oac", "oacopts", "ocopy-metadata", "of", "ofopts", "orawts", "oremove-metadata", "oset-metadata", "ovc",
+        "ovcopts"]),
+    ("input", &["input-*", "native-keyrepeat", "media-controls", "native-touch"]),
+    ("script", &["script*", "load-scripts", "load-auto-profiles", "js-memory-report", "lua-*"]),
+    // 終端機訊息與記錄檔
+    ("term", &["msg-*", "log-file", "quiet", "really-quiet", "term-*"]),
 ];
 
 /// 不顯示（命令列專用或由琥珀影音管理）
@@ -78,17 +101,29 @@ const HIDDEN: &[&str] = &[
     "wid", "config", "config-dir", "include", "profile", "show-profile", "help", "h", "version", "v", "list-options",
     "list-properties", "list-protocols", "player-operation-mode", "dump-stats", "use-filedir-conf", "idle",
     "input-default-bindings", "input-vo-keyboard", "terminal",
+    // 命令列語法的一部分、mpv.exe 自己的檔案關聯註冊、Linux 視窗系統專用：在這裡設定沒有作用
+    "{", "}", "V", "register", "unregister", "register-rpath", "wayland-app-id", "x11-name",
 ];
 
+/// 不顯示的整組選項：把影片畫在終端機文字畫面裡的輸出方式（kitty／sixel／tct），嵌在視窗裡的播放器用不到
+const HIDDEN_PREFIX: &[&str] = &["vo-kitty-", "vo-sixel-", "vo-tct-"];
+
+fn is_hidden(name: &str) -> bool {
+    HIDDEN.contains(&name) || HIDDEN_PREFIX.iter().any(|p| name.starts_with(p))
+}
+
 fn cat_of(name: &str) -> usize {
-    for (i, (_, pats)) in CATS.iter().enumerate() {
-        for p in *pats {
-            let hit = match p.strip_suffix('*') {
-                Some(pre) => name.starts_with(pre),
-                None => name == *p,
-            };
-            if hit {
-                return i;
+    // 先比對完整名稱，再比對前綴：例如 video-osd 是「OSD」的完整名稱規則，不會被「視訊」的 video-* 拿走
+    for exact in [true, false] {
+        for (i, (_, pats)) in CATS.iter().enumerate() {
+            for p in *pats {
+                let hit = match p.strip_suffix('*') {
+                    Some(pre) => !exact && name.starts_with(pre),
+                    None => exact && name == *p,
+                };
+                if hit {
+                    return i;
+                }
             }
         }
     }
@@ -165,7 +200,7 @@ fn load_opts() -> Vec<Opt> {
     let mut v = Vec::new();
     for n in names.as_array() {
         let Some(name) = n.as_str() else { continue };
-        if HIDDEN.contains(&name) {
+        if is_hidden(name) {
             continue;
         }
         let info = m.get_node(&format!("option-info/{name}")).unwrap_or_default();
@@ -256,7 +291,9 @@ pub fn open() {
         HWND_SETTINGS.store(win as isize, Ordering::Relaxed);
         let font = make_font(13, dpi, "Microsoft JhengHei UI");
         let tab = WS_TABSTOP;
-        let cat = ctrl(win, "LISTBOX", "", tab | WS_VSCROLL | (LBS_NOTIFY as u32), WS_EX_CLIENTEDGE, IDC_CAT, font);
+        // 分類清單每一列自己畫（skin::own_list）：選取列跟著主題，不會變成白底白字
+        let cat = ctrl(win, "LISTBOX", "", tab | WS_VSCROLL | (LBS_NOTIFY as u32) | (LBS_NOINTEGRALHEIGHT as u32) | crate::skin::OWN_LIST_STYLE, WS_EX_CLIENTEDGE, IDC_CAT, font);
+        crate::skin::own_list(cat);
         let search = ctrl(win, "EDIT", "", tab | (ES_AUTOHSCROLL as u32), WS_EX_CLIENTEDGE, IDC_SEARCH, font);
         let cue = w(&tr("set.cue"));
         SendMessageW(search, EM_SETCUEBANNER, 1, cue.as_ptr() as isize);
@@ -309,9 +346,13 @@ pub fn open() {
             EnableWindow(b, 0);
         }
 
+        let opts = load_opts();
         let mut names: Vec<String> = vec![tr("cat.all"), tr("cat.modified")];
         names.extend(CATS.iter().map(|(n, _)| tr(&format!("cat.{n}"))));
-        names.push(tr("cat.other"));
+        // 每個選項都歸得到分類時，就不列空的「其他」（mpv 以後新增、還沒歸類的選項才會落在這裡）
+        if opts.iter().any(|o| o.cat >= CATS.len()) {
+            names.push(tr("cat.other"));
+        }
         for n in names {
             let t = w(&n);
             SendMessageW(cat, LB_ADDSTRING, 0, t.as_ptr() as isize);
@@ -335,7 +376,7 @@ pub fn open() {
             help,
             status,
             font,
-            opts: load_opts(),
+            opts,
             conf,
             confmap,
             sel: None,
@@ -667,5 +708,89 @@ unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             0
         }
         _ => DefWindowProcW(h, msg, wp, lp),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 「視窗」分類以前用 "screen*" 比對，把 screenshot-* 全部搶走，「截圖」分類永遠是空的
+    #[test]
+    fn screenshot_options_get_their_own_category() {
+        let pos = |id: &str| CATS.iter().position(|(n, _)| *n == id).unwrap();
+        for o in ["screenshot-format", "screenshot-dir", "screenshot-template", "screenshot-jpeg-quality", "screenshot-sw"] {
+            assert_eq!(cat_of(o), pos("shot"), "{o}");
+        }
+        for o in ["screen", "screen-name", "fs-screen", "fs-screen-name"] {
+            assert_eq!(cat_of(o), pos("window"), "{o}");
+        }
+    }
+
+    /// 完整名稱優先於前綴
+    #[test]
+    fn exact_name_beats_prefix() {
+        let pos = |id: &str| CATS.iter().position(|(n, _)| *n == id).unwrap();
+        assert_eq!(cat_of("video-osd"), pos("osd"));
+        assert_eq!(cat_of("video-sync"), pos("video"));
+        assert_eq!(cat_of("screen"), pos("window"));
+        assert_eq!(cat_of("screenshot-format"), pos("shot"));
+    }
+
+    /// 同一個選項只會歸到第一個比對到的分類：樣式寫在後面的分類卻被前面搶走，就是寫了也沒用的規則
+    #[test]
+    fn no_pattern_is_dead() {
+        for (i, (id, pats)) in CATS.iter().enumerate() {
+            for p in *pats {
+                let sample = match p.strip_suffix('*') {
+                    // 前綴樣式：完整名稱被前面的「完整名稱」規則拿走沒關係，只要還有其他同前綴的選項會落在這裡
+                    Some(pre) => format!("{pre}zz"),
+                    None => p.to_string(),
+                };
+                assert_eq!(cat_of(&sample), i, "分類 {id} 的樣式 {p} 被前面的分類先比對走了");
+            }
+            let mut seen = std::collections::HashSet::new();
+            for p in *pats {
+                assert!(seen.insert(*p), "分類 {id} 的樣式 {p} 重複");
+            }
+        }
+    }
+
+    /// 這幾個以前掉進「其他」或歸錯分類
+    #[test]
+    fn options_land_in_the_expected_category() {
+        let pos = |id: &str| CATS.iter().position(|(n, _)| *n == id).unwrap();
+        for (o, c) in [
+            ("vo", "video"), ("vo-image-format", "video"), ("vo-direct3d-swap-discard", "video"), ("angle-renderer", "video"),
+            ("demuxer", "net"), ("demuxer-max-bytes", "net"), ("curl-enabled", "net"), ("ytdl-raw-options", "net"),
+            ("pitch", "audio"), ("pitch-correction", "audio"), ("osc", "osd"), ("blend-subtitles", "render"), ("scale", "render"),
+            ("tone-mapping", "render"), ("video-sync", "video"), ("bluray-device", "disc"), ("ordered-chapters", "disc"), ("ovc", "encode"),
+            ("msg-level", "term"), ("term-osd-bar", "osd"), ("term-status-msg", "term"), ("cover-art-auto", "file"), ("priority", "play"),
+            ("load-auto-profiles", "script"), ("stop-screensaver", "window"), ("media-controls", "input"),
+            ("play-dir", "play"), ("play-direction", "play"),
+        ] {
+            assert_eq!(cat_of(o), pos(c), "{o}");
+        }
+        for o in ["{", "}", "V", "vo-kitty-cols", "vo-sixel-dither", "vo-tct-algo", "x11-name", "register", "wid"] {
+            assert!(is_hidden(o), "{o}");
+        }
+        for o in ["vo", "vo-image-format", "video-sync", "volume"] {
+            assert!(!is_hidden(o), "{o}");
+        }
+    }
+
+    /// 每個分類至少要有一個樣式是「排在它前面的分類搶不走」的，否則那個分類會整個空掉
+    #[test]
+    fn no_category_is_fully_shadowed() {
+        for (i, (id, pats)) in CATS.iter().enumerate() {
+            let reachable = pats.iter().any(|p| {
+                let sample = match p.strip_suffix('*') {
+                    Some(pre) => format!("{pre}x"),
+                    None => p.to_string(),
+                };
+                cat_of(&sample) == i || cat_of(p.trim_end_matches('*')) == i
+            });
+            assert!(reachable, "分類 {id} 的所有樣式都被前面的分類先比對走了");
+        }
     }
 }

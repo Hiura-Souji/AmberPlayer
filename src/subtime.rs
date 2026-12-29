@@ -149,8 +149,10 @@ pub fn open() {
             h
         };
         put(create_ctrl(win, "STATIC", &tr("st.files"), 0, 0, 0, font), 16, 12, 400, 22);
-        // LBS_NOTIFY | WS_VSCROLL | WS_HSCROLL
-        let files_lb = put(create_ctrl(win, "LISTBOX", "", WS_TABSTOP | 0x1 | WS_VSCROLL | WS_HSCROLL, WS_EX_CLIENTEDGE, IDC_FILES, font), 16, 36, 470, 150);
+        // 每一列自己畫（skin::own_list_paths）：選取列跟著主題；路徑太長時省略中間的資料夾、保留檔名。
+        // 以前開了水平捲軸（WS_HSCROLL）但沒設定捲動範圍，捲軸不會出現，長路徑的檔名直接被切掉
+        let files_lb = put(create_ctrl(win, "LISTBOX", "", WS_TABSTOP | WS_VSCROLL | (LBS_NOTIFY | LBS_NOINTEGRALHEIGHT) as u32 | crate::skin::OWN_LIST_STYLE, WS_EX_CLIENTEDGE, IDC_FILES, font), 16, 36, 470, 150);
+        crate::skin::own_list_paths(files_lb);
         for (i, (id, k)) in [(IDC_ADD, "st.add"), (IDC_ADD_CUR, "st.add_cur"), (IDC_REMOVE, "st.remove"), (IDC_UP, "st.up"), (IDC_DOWN, "st.down")].iter().enumerate() {
             put(create_ctrl(win, "BUTTON", &tr(k), WS_TABSTOP | BS_PUSHBUTTON as u32, 0, *id, font), 496, 36 + i as i32 * 31, 128, 28);
         }

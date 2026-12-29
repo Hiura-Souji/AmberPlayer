@@ -42,6 +42,10 @@ pub enum Btn {
     Ff,
     Back5,
     Fwd5,
+    /// 彈幕開關
+    Danmaku,
+    /// 「⋯」：列出沒有顯示在控制列上的按鈕
+    More,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
@@ -241,8 +245,8 @@ pub const BAR_STYLES: &[(&str, &str)] = &[
 
 /// 可以隱藏的按鈕（選單用）
 pub const ALL_BTNS: &[Btn] = &[
-    Btn::Open, Btn::Prev, Btn::Rew, Btn::Back5, Btn::Stop, Btn::Play, Btn::Fwd5, Btn::Ff, Btn::Next, Btn::Chapters, Btn::Info, Btn::Shot, Btn::Dl, Btn::Sub,
-    Btn::Audio, Btn::Speed, Btn::Loop, Btn::Shuffle, Btn::Mute, Btn::List, Btn::Mini, Btn::Settings, Btn::Menu, Btn::Full,
+    Btn::Open, Btn::Prev, Btn::Rew, Btn::Back5, Btn::Stop, Btn::Play, Btn::Fwd5, Btn::Ff, Btn::Next, Btn::Chapters, Btn::Info, Btn::Shot, Btn::Dl, Btn::Sub, Btn::Danmaku,
+    Btn::Audio, Btn::Speed, Btn::Loop, Btn::Shuffle, Btn::Mute, Btn::List, Btn::Mini, Btn::Settings, Btn::More, Btn::Menu, Btn::Full,
 ];
 
 pub fn load_bar_prefs() {
@@ -253,11 +257,27 @@ pub fn load_bar_prefs() {
         k => theme::BAR_KEYS.iter().position(|x| *x == k).map(|i| i as u8).unwrap_or(255),
     };
     BAR_OVERRIDE.store(o, std::sync::atomic::Ordering::Relaxed);
+    // 全新安裝：只顯示常用的按鈕，其餘到「外觀 › 自訂控制列按鈕」再打開。
+    // 舊版升級上來的不動（以前沒有這個設定＝全部顯示）
+    if crate::appcfg::is_first_run() && crate::appcfg::ext("bar_hide", "\u{1}") == "\u{1}" {
+        crate::appcfg::set_ext_mem("bar_hide", DEFAULT_HIDE);
+    }
     let hide = crate::appcfg::ext("bar_hide", "");
     let list: Vec<Btn> = ALL_BTNS.iter().copied().filter(|b| hide.split(',').any(|h| h == btn_key(*b))).collect();
     if let Ok(mut g) = HIDDEN.lock() {
         *g = list;
     }
+}
+
+/// 全新安裝時預設不顯示的按鈕（btn_key 的寫法，逗號分隔）：
+/// 留下上一個、倒轉 5 秒、播放、快轉 5 秒、下一個、影片資訊、截圖、下載、字幕、速度、靜音、播放清單、選單、全螢幕共 14 顆
+pub const DEFAULT_HIDE: &str = "open,rew,ff,stop,chapters,audio,loop,shuffle,mini,settings";
+
+/// 一次設定要隱藏哪些按鈕（「自訂控制列按鈕」視窗的恢復預設、全部顯示）
+pub fn set_hidden(list: &str) {
+    crate::appcfg::set_ext("bar_hide", list);
+    load_bar_prefs();
+    app::layout();
 }
 
 pub fn btn_key(b: Btn) -> String {
@@ -276,6 +296,33 @@ pub fn set_bar_style(k: &str) {
 
 pub fn btn_hidden(b: Btn) -> bool {
     HIDDEN.lock().map(|g| g.contains(&b)).unwrap_or(false)
+}
+
+/// 這次排版因為寬度不夠被拿掉的按鈕
+static DROPPED: std::sync::Mutex<Vec<Btn>> = std::sync::Mutex::new(Vec::new());
+
+/// 使用者自己隱藏的按鈕（「⋯」本身不算）
+fn user_hidden() -> Vec<Btn> {
+    HIDDEN.lock().map(|g| g.iter().copied().filter(|b| *b != Btn::More).collect()).unwrap_or_default()
+}
+
+/// 沒有顯示在控制列上的按鈕：使用者隱藏的，加上版面太窄被擠掉的。給「⋯」選單列出來
+pub fn hidden_list() -> Vec<Btn> {
+    let hidden = user_hidden();
+    let dropped = DROPPED.lock().map(|g| g.clone()).unwrap_or_default();
+    ALL_BTNS.iter().copied().filter(|b| *b != Btn::More && (hidden.contains(b) || dropped.contains(b))).filter(|b| *b != Btn::Chapters || has_chapters()).collect()
+}
+
+/// 按鈕的短名稱（提示文字「；」之前的部分）
+pub fn btn_short(b: Btn) -> String {
+    let full = btn_label(b);
+    let cut = full.find(['；', ';']).unwrap_or(full.len());
+    full[..cut].trim().to_string()
+}
+
+/// 等同按下控制列上的這個按鈕
+pub fn press(b: Btn) {
+    press_btn(b);
 }
 
 pub fn toggle_btn(b: Btn) {
@@ -360,21 +407,75 @@ pub fn set_net(on: bool) -> bool {
 
 /// 這次排版用的拿掉順序：看網路影片時下載按鈕才有用，留久一點（排在「資訊」之後才拿掉）
 fn drop_order() -> Vec<Btn> {
-    order_for(NET.load(std::sync::atomic::Ordering::Relaxed))
+    let net = NET.load(std::sync::atomic::Ordering::Relaxed);
+    // 彈幕按鈕：看線上影片、或已經有彈幕時才值得佔位置
+    order_for(net, net || crate::danmaku::count() > 0)
 }
 
-fn order_for(net: bool) -> Vec<Btn> {
+fn order_for(net: bool, danmaku: bool) -> Vec<Btn> {
     let mut v = DROP_ORDER.to_vec();
+    let before_shot = |v: &mut Vec<Btn>, b: Btn| {
+        v.retain(|x| *x != b);
+        let i = v.iter().position(|x| *x == Btn::Shot).unwrap_or(v.len());
+        v.insert(i, b);
+    };
     if net {
-        v.retain(|b| *b != Btn::Dl);
-        let i = v.iter().position(|b| *b == Btn::Shot).unwrap_or(v.len());
-        v.insert(i, Btn::Dl);
+        before_shot(&mut v, Btn::Dl);
+    }
+    if danmaku {
+        before_shot(&mut v, Btn::Danmaku);
     }
     v
 }
 
+/// 依順序拿掉按鈕直到總寬度 ≤ avail；回傳被拿掉的按鈕
+fn drop_until_fit(sides: &mut [&mut Vec<Slot>], avail: i32, dpi: u32) -> Vec<Btn> {
+    let total = |sides: &[&mut Vec<Slot>]| sides.iter().flat_map(|v| v.iter()).map(|s| slot_w(*s, dpi)).sum::<i32>();
+    let mut dropped = Vec::new();
+    for b in &drop_order() {
+        if total(sides) <= avail {
+            break;
+        }
+        for v in sides.iter_mut() {
+            if v.contains(&Slot::B(*b)) {
+                v.retain(|s| *s != Slot::B(*b));
+                dropped.push(*b);
+            }
+        }
+    }
+    dropped
+}
+
+/// 「⋯」只在有按鈕沒顯示出來時才佔位置：先當作沒有它排一次，
+/// 有按鈕被使用者隱藏、或排不下被擠掉，才把它放進來重排（它自己不會被擠掉）
+fn fit_with_more(sides: &mut [&mut Vec<Slot>], avail: i32, dpi: u32) {
+    let more = Slot::B(Btn::More);
+    let has_more = sides.iter().any(|v| v.contains(&more));
+    let mut plain: Vec<Vec<Slot>> = sides.iter().map(|v| v.iter().copied().filter(|s| *s != more).collect()).collect();
+    let d0 = {
+        let mut refs: Vec<&mut Vec<Slot>> = plain.iter_mut().collect();
+        drop_until_fit(&mut refs, avail, dpi)
+    };
+    let earlier = DROPPED.lock().map(|g| !g.is_empty()).unwrap_or(false);
+    let dropped = if has_more && (!d0.is_empty() || earlier || !user_hidden().is_empty()) {
+        drop_until_fit(sides, avail, dpi)
+    } else {
+        for (v, p) in sides.iter_mut().zip(plain) {
+            **v = p;
+        }
+        d0
+    };
+    if let Ok(mut g) = DROPPED.lock() {
+        for b in dropped {
+            if !g.contains(&b) {
+                g.push(b);
+            }
+        }
+    }
+}
+
 /// 版面太窄時依序拿掉的按鈕（越前面越先拿掉）
-const DROP_ORDER: &[Btn] = &[Btn::Chapters, Btn::Shuffle, Btn::Mini, Btn::Loop, Btn::Dl, Btn::Audio, Btn::Speed, Btn::Info, Btn::Shot, Btn::Sub, Btn::Rew, Btn::Ff, Btn::Menu, Btn::Stop, Btn::Open, Btn::Settings, Btn::List];
+const DROP_ORDER: &[Btn] = &[Btn::Danmaku, Btn::Chapters, Btn::Shuffle, Btn::Mini, Btn::Loop, Btn::Dl, Btn::Audio, Btn::Speed, Btn::Info, Btn::Shot, Btn::Sub, Btn::Rew, Btn::Ff, Btn::Menu, Btn::Stop, Btn::Open, Btn::Settings, Btn::List];
 
 /// 從 slots 中拿掉按鈕直到總寬度 ≤ avail
 fn fit(mut left: Vec<Slot>, mut right: Vec<Slot>, avail: i32, dpi: u32) -> (Vec<Slot>, Vec<Slot>) {
@@ -386,14 +487,8 @@ fn fit(mut left: Vec<Slot>, mut right: Vec<Slot>, avail: i32, dpi: u32) -> (Vec<
         left.retain(|s| !matches!(s, Slot::B(b) if h.contains(b)));
         right.retain(|s| !matches!(s, Slot::B(b) if h.contains(b) && *b != Btn::Mute) && !(matches!(s, Slot::Vol | Slot::VolText) && h.contains(&Btn::Mute)));
     }
+    fit_with_more(&mut [&mut left, &mut right], avail, dpi);
     let total = |l: &Vec<Slot>, r: &Vec<Slot>| l.iter().chain(r.iter()).map(|s| slot_w(*s, dpi)).sum::<i32>();
-    for b in &drop_order() {
-        if total(&left, &right) <= avail {
-            break;
-        }
-        left.retain(|s| *s != Slot::B(*b));
-        right.retain(|s| *s != Slot::B(*b));
-    }
     if total(&left, &right) > avail {
         right.retain(|s| *s != Slot::VolText);
     }
@@ -401,6 +496,10 @@ fn fit(mut left: Vec<Slot>, mut right: Vec<Slot>, avail: i32, dpi: u32) -> (Vec<
 }
 
 fn layout(w: i32, h: i32, dpi: u32) -> Layout {
+    // 重新排版：被擠掉的按鈕重新算
+    if let Ok(mut g) = DROPPED.lock() {
+        g.clear();
+    }
     let th = cur_theme();
     let s = |v: i32| sc(v, dpi);
     let panel = if th.float && !overlay() { rect(s(10), s(6), w - s(10), h - s(8)) } else { rect(0, 0, w, h) };
@@ -431,7 +530,7 @@ fn layout(w: i32, h: i32, dpi: u32) -> Layout {
         Slot::B(Btn::Info),
         Slot::B(Btn::Chapters),
         Slot::B(Btn::Shot), Slot::B(Btn::Dl),
-        Slot::B(Btn::Sub),
+        Slot::B(Btn::Sub), Slot::B(Btn::Danmaku),
         Slot::B(Btn::Audio),
         Slot::B(Btn::Speed),
         Slot::B(Btn::Loop),
@@ -441,7 +540,7 @@ fn layout(w: i32, h: i32, dpi: u32) -> Layout {
         Slot::VolText,
         Slot::B(Btn::List),
         Slot::B(Btn::Settings),
-        Slot::B(Btn::Full),
+        Slot::B(Btn::More), Slot::B(Btn::Full),
     ];
     let (left, right) = fit(left, right, pw - pad * 2 - s(160), dpi);
     let mut l = Layout { panel, seek, track, btns: Vec::new(), time: rect(0, 0, 0, 0), time2: None, vol: rect(0, 0, 0, 0), vol_track: rect(0, 0, 0, 0), vol_text: None, compact: false, title: None, play_circle: th.bar == theme::BAR_GOM, modern: false, pot: false, iina: false, art: None };
@@ -488,7 +587,7 @@ fn layout_compact(panel: RECT, dpi: u32, th_h: i32) -> Layout {
     let right = vec![
         Slot::B(Btn::Chapters),
         Slot::B(Btn::Shot), Slot::B(Btn::Dl),
-        Slot::B(Btn::Sub),
+        Slot::B(Btn::Sub), Slot::B(Btn::Danmaku),
         Slot::B(Btn::Audio),
         Slot::B(Btn::Speed),
         Slot::B(Btn::Loop),
@@ -496,7 +595,7 @@ fn layout_compact(panel: RECT, dpi: u32, th_h: i32) -> Layout {
         Slot::B(Btn::Mute),
         Slot::Vol,
         Slot::B(Btn::List),
-        Slot::B(Btn::Full),
+        Slot::B(Btn::More), Slot::B(Btn::Full),
     ];
     let pw = panel.right - panel.left;
     let (left, right) = fit(left, right, pw - pad * 2 - s(150) - s(140), dpi);
@@ -543,7 +642,7 @@ fn layout_wmp(panel: RECT, dpi: u32, th_h: i32) -> Layout {
     let y0 = sy + s(26);
     let y1 = (y0 + s(52)).min(panel.bottom - s(2));
     let center = vec![Slot::B(Btn::Shuffle), Slot::B(Btn::Stop), Slot::B(Btn::Prev), Slot::B(Btn::Rew), Slot::B(Btn::Play), Slot::B(Btn::Ff), Slot::B(Btn::Next), Slot::B(Btn::Loop)];
-    let right = vec![Slot::B(Btn::Chapters), Slot::B(Btn::Info), Slot::B(Btn::Shot), Slot::B(Btn::Dl), Slot::B(Btn::Sub), Slot::B(Btn::Audio), Slot::B(Btn::Mute), Slot::Vol, Slot::B(Btn::List), Slot::B(Btn::Mini), Slot::B(Btn::Full)];
+    let right = vec![Slot::B(Btn::Chapters), Slot::B(Btn::Info), Slot::B(Btn::Shot), Slot::B(Btn::Dl), Slot::B(Btn::Sub), Slot::B(Btn::Danmaku), Slot::B(Btn::Audio), Slot::B(Btn::Mute), Slot::Vol, Slot::B(Btn::List), Slot::B(Btn::Mini), Slot::B(Btn::More), Slot::B(Btn::Full)];
     let cw: i32 = center.iter().map(|x| slot_w(*x, dpi)).sum();
     let (_, right) = fit(Vec::new(), right, (pw / 2 - cw / 2 - pad).max(s(80)), dpi);
     let mut x = px + (pw - cw) / 2;
@@ -580,12 +679,12 @@ fn layout_yt(panel: RECT, dpi: u32, th_h: i32, bili: bool) -> Layout {
     let (left, right) = if bili {
         (
             vec![Slot::B(Btn::Play), Slot::B(Btn::Rew), Slot::B(Btn::Ff), Slot::B(Btn::Next)],
-            vec![Slot::B(Btn::Chapters), Slot::B(Btn::Speed), Slot::B(Btn::Shot), Slot::B(Btn::Dl), Slot::B(Btn::Sub), Slot::B(Btn::Mute), Slot::Vol, Slot::B(Btn::Settings), Slot::B(Btn::List), Slot::B(Btn::Mini), Slot::B(Btn::Full)],
+            vec![Slot::B(Btn::Chapters), Slot::B(Btn::Speed), Slot::B(Btn::Shot), Slot::B(Btn::Dl), Slot::B(Btn::Sub), Slot::B(Btn::Danmaku), Slot::B(Btn::Mute), Slot::Vol, Slot::B(Btn::Settings), Slot::B(Btn::List), Slot::B(Btn::Mini), Slot::B(Btn::More), Slot::B(Btn::Full)],
         )
     } else {
         (
             vec![Slot::B(Btn::Prev), Slot::B(Btn::Rew), Slot::B(Btn::Play), Slot::B(Btn::Ff), Slot::B(Btn::Next), Slot::B(Btn::Mute), Slot::Vol],
-            vec![Slot::B(Btn::Chapters), Slot::B(Btn::Shot), Slot::B(Btn::Dl), Slot::B(Btn::Sub), Slot::B(Btn::Speed), Slot::B(Btn::Settings), Slot::B(Btn::List), Slot::B(Btn::Mini), Slot::B(Btn::Full)],
+            vec![Slot::B(Btn::Chapters), Slot::B(Btn::Shot), Slot::B(Btn::Dl), Slot::B(Btn::Sub), Slot::B(Btn::Danmaku), Slot::B(Btn::Speed), Slot::B(Btn::Settings), Slot::B(Btn::List), Slot::B(Btn::Mini), Slot::B(Btn::More), Slot::B(Btn::Full)],
         )
     };
     let (left, right) = fit(left, right, pw - pad * 2 - s(120), dpi);
@@ -630,8 +729,8 @@ fn layout_modern(panel: RECT, dpi: u32, th_h: i32) -> Layout {
     let cw: i32 = center.iter().map(|x| slot_w(*x, dpi)).sum();
     // 左右兩側各自用中間以外的空間
     let side = (pw - cw) / 2 - pad - s(4);
-    let left = fit_side(vec![Slot::B(Btn::Audio), Slot::B(Btn::Sub), Slot::B(Btn::Mute), Slot::Vol], side, dpi);
-    let right = fit_side([Btn::Chapters, Btn::Shot, Btn::Dl, Btn::Info, Btn::List, Btn::Settings, Btn::Full].into_iter().map(Slot::B).collect(), side, dpi);
+    let left = fit_side(vec![Slot::B(Btn::Audio), Slot::B(Btn::Sub), Slot::B(Btn::Danmaku), Slot::B(Btn::Mute), Slot::Vol], side, dpi);
+    let right = fit_side([Btn::Chapters, Btn::Shot, Btn::Dl, Btn::Info, Btn::List, Btn::Settings, Btn::More, Btn::Full].into_iter().map(Slot::B).collect(), side, dpi);
     let mut x = px + (pw - cw) / 2;
     for sl in &center {
         let wd = slot_w(*sl, dpi);
@@ -684,7 +783,7 @@ fn layout_pot(panel: RECT, dpi: u32, th_h: i32) -> Layout {
         vec![Slot::B(Btn::Play), Slot::B(Btn::Stop), Slot::B(Btn::Prev), Slot::B(Btn::Next), Slot::B(Btn::Open)],
         vec![
             Slot::B(Btn::Chapters),
-            Slot::B(Btn::Sub),
+            Slot::B(Btn::Sub), Slot::B(Btn::Danmaku),
             Slot::B(Btn::Audio),
             Slot::B(Btn::Shot), Slot::B(Btn::Dl),
             Slot::B(Btn::Speed),
@@ -692,7 +791,7 @@ fn layout_pot(panel: RECT, dpi: u32, th_h: i32) -> Layout {
             Slot::B(Btn::Info),
             Slot::B(Btn::List),
             Slot::B(Btn::Settings),
-            Slot::B(Btn::Full),
+            Slot::B(Btn::More), Slot::B(Btn::Full),
         ],
         pw - pad * 2 - s(170),
         dpi,
@@ -731,12 +830,7 @@ fn fit_side(mut v: Vec<Slot>, avail: i32, dpi: u32) -> Vec<Slot> {
         v.retain(|s| *s != Slot::B(Btn::Mute));
     }
     let total = |v: &Vec<Slot>| v.iter().map(|s| slot_w(*s, dpi)).sum::<i32>();
-    for b in &drop_order() {
-        if total(&v) <= avail {
-            break;
-        }
-        v.retain(|s| *s != Slot::B(*b));
-    }
+    fit_with_more(&mut [&mut v], avail, dpi);
     if total(&v) > avail {
         v.retain(|s| *s != Slot::VolText);
     }
@@ -786,9 +880,9 @@ fn layout_iina(panel: RECT, dpi: u32, th_h: i32, full: bool) -> Layout {
     // 右邊：下載、字幕、音軌、速度、循環、隨機、清單、設定、全螢幕
     // （下載放右邊：左邊有音量滑桿，視窗不夠寬時它會第一個被擠掉）
     let right_b: Vec<Btn> = if full {
-        vec![Btn::Dl, Btn::Sub, Btn::Audio, Btn::Speed, Btn::Loop, Btn::Shuffle, Btn::List, Btn::Settings, Btn::Full]
+        vec![Btn::Dl, Btn::Sub, Btn::Danmaku, Btn::Audio, Btn::Speed, Btn::Loop, Btn::Shuffle, Btn::List, Btn::Settings, Btn::More, Btn::Full]
     } else {
-        vec![Btn::Shot, Btn::Dl, Btn::Settings, Btn::List, Btn::Full]
+        vec![Btn::Shot, Btn::Dl, Btn::Settings, Btn::List, Btn::More, Btn::Full]
     };
     let right = fit_side(right_b.into_iter().map(Slot::B).collect(), side, dpi);
     let mut rx = panel.right - pad + s(6);
@@ -835,7 +929,7 @@ fn layout_acg(panel: RECT, dpi: u32, th_h: i32, rad: i32) -> Layout {
         place(&mut l, *sl, r, th_h);
         x += wd;
     }
-    let right = [Btn::Chapters, Btn::Info, Btn::Shot, Btn::Dl, Btn::Sub, Btn::Audio, Btn::Speed, Btn::Mute].into_iter().map(Slot::B).chain([Slot::Vol, Slot::VolText]).chain([Btn::List, Btn::Settings, Btn::Mini, Btn::Full].into_iter().map(Slot::B)).collect();
+    let right = [Btn::Chapters, Btn::Info, Btn::Shot, Btn::Dl, Btn::Sub, Btn::Danmaku, Btn::Audio, Btn::Speed, Btn::Mute].into_iter().map(Slot::B).chain([Slot::Vol, Slot::VolText]).chain([Btn::List, Btn::Settings, Btn::Mini, Btn::More, Btn::Full].into_iter().map(Slot::B)).collect();
     let mut rx = panel.right - pad + s(6);
     for sl in fit_side(right, rx - x - s(2), dpi).into_iter().rev() {
         let wd = slot_w(sl, dpi);
@@ -1186,6 +1280,8 @@ unsafe fn paint(h: HWND) {
                     Btn::Full => "\u{E740}",
                     Btn::Menu => "\u{E700}",
                     Btn::Sub => "\u{E7F0}",
+                    Btn::Danmaku => "\u{E8BD}",
+                    Btn::More => "\u{E712}",
                     Btn::Audio => "\u{E8D6}",
                     Btn::Speed => "",
                     Btn::Loop if s.loop_file => "\u{E8ED}",
@@ -1210,7 +1306,8 @@ unsafe fn paint(h: HWND) {
                 SelectObject(dc, if (l.compact || l.modern || l.iina) && *b == Btn::Play { big } else { icf } as _);
                 let on = (*b == Btn::List && crate::playlist::visible())
                     || (*b == Btn::Loop && (s.loop_file || s.loop_list))
-                    || (*b == Btn::Shuffle && SHUFFLED.load(std::sync::atomic::Ordering::Relaxed));
+                    || (*b == Btn::Shuffle && SHUFFLED.load(std::sync::atomic::Ordering::Relaxed))
+                    || (*b == Btn::Danmaku && crate::danmaku::on() && crate::danmaku::count() > 0);
                 text(dc, glyph, r, if on || (l.pot && hov) { th.accent } else { th.bar_icon }, DT_CENTER);
             }
             // 時間
@@ -1367,6 +1464,8 @@ fn press_btn(b: Btn) {
         Btn::Full => menu::run(menu::ID_FULL),
         Btn::Menu => menu::show_context(),
         Btn::Sub => menu::show_tracks("sub"),
+        Btn::Danmaku => crate::danmaku::toggle("dm_on", true),
+        Btn::More => menu::show_bar_more(),
         Btn::Audio => menu::show_tracks("audio"),
         Btn::Speed => menu::show_speed(),
         Btn::Loop => {
@@ -1472,6 +1571,8 @@ fn tip_key(b: Btn) -> &'static str {
         Btn::Full => "bar.tip.full",
         Btn::Menu => "bar.tip.menu",
         Btn::Sub => "bar.tip.sub",
+        Btn::Danmaku => "bar.tip.danmaku",
+        Btn::More => "bar.tip.more",
         Btn::Audio => "bar.tip.audio",
         Btn::Speed => "bar.tip.speed",
         Btn::Loop => "bar.tip.loop",
@@ -1667,12 +1768,28 @@ mod tests {
     fn download_button_stays_longer_for_network_video() {
         let pos = |v: &[Btn], b: Btn| v.iter().position(|x| *x == b).unwrap();
         // 本機影片：下載按鈕很早就讓位
-        let local = order_for(false);
+        let local = order_for(false, false);
         assert!(pos(&local, Btn::Dl) < pos(&local, Btn::Audio));
         // 網路影片：音軌、速度、資訊都先拿掉，才輪到下載
-        let net = order_for(true);
+        let net = order_for(true, true);
         assert!(pos(&net, Btn::Dl) > pos(&net, Btn::Info));
         assert!(pos(&net, Btn::Dl) < pos(&net, Btn::Shot));
         assert_eq!(net.len(), local.len());
+    }
+
+    #[test]
+    fn danmaku_button_priority_follows_content() {
+        let pos = |v: &[Btn], b: Btn| v.iter().position(|x| *x == b).unwrap();
+        // 本機影片、沒有彈幕：最先讓位
+        assert_eq!(pos(&order_for(false, false), Btn::Danmaku), 0);
+        // 有彈幕時留到「資訊」之後
+        let v = order_for(false, true);
+        assert!(pos(&v, Btn::Danmaku) > pos(&v, Btn::Info));
+        assert!(pos(&v, Btn::Danmaku) < pos(&v, Btn::Shot));
+        // 「⋯」和播放鍵永遠不會被擠掉
+        for v in [order_for(false, false), order_for(true, true)] {
+            assert!(!v.contains(&Btn::More));
+            assert!(!v.contains(&Btn::Play));
+        }
     }
 }

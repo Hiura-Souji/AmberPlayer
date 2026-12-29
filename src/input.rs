@@ -45,6 +45,10 @@ pub fn gestures_on() -> bool {
 
 /// 全螢幕或有標題列的視窗（可以用標題列拖曳）時啟用手勢；無邊框視窗左鍵拖曳仍是移動視窗
 fn gesture_allowed() -> bool {
+    // 光碟選單開著時滑鼠是用來點選單的
+    if crate::disc::menu_active() {
+        return false;
+    }
     crate::feats::vr_active() || (gestures_on() && (app::is_fullscreen() || (!app::is_borderless() && !app::is_mini())))
 }
 
@@ -192,7 +196,8 @@ pub fn hold_reset() {
 
 /// 回傳 true 表示已處理（不要再送給 mpv）
 fn hold_key(msg: &MSG, vk: u16) -> bool {
-    if vk != VK_RIGHT || !hold_on() || !mods(true).is_empty() {
+    // 光碟選單開著時方向鍵是用來移動選單的，不做長按加速
+    if vk != VK_RIGHT || !hold_on() || !mods(true).is_empty() || crate::disc::menu_active() {
         return false;
     }
     let m = mpv();

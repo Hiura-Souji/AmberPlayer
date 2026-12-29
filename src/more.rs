@@ -410,8 +410,9 @@ unsafe fn open_list_win(mode: Mode, title: &str, buttons: &[&str]) {
     LIST_WIN.store(win as isize, Ordering::Relaxed);
     let font = make_font(14, d, crate::theme::font_face(&crate::theme::cur()));
     let find = create_ctrl(win, "EDIT", "", WS_TABSTOP | 0x80, WS_EX_CLIENTEDGE, IDC_FIND, font);
-    // LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_VSCROLL
-    let list = create_ctrl(win, "LISTBOX", "", WS_TABSTOP | WS_VSCROLL | 0x0001 | 0x0100, WS_EX_CLIENTEDGE, IDC_LIST, font);
+    // 每一列自己畫（skin::own_list）：選取列跟著主題
+    let list = create_ctrl(win, "LISTBOX", "", WS_TABSTOP | WS_VSCROLL | (LBS_NOTIFY | LBS_NOINTEGRALHEIGHT) as u32 | crate::skin::OWN_LIST_STYLE, WS_EX_CLIENTEDGE, IDC_LIST, font);
+    crate::skin::own_list(list);
     for (i, b) in buttons.iter().enumerate() {
         create_ctrl(win, "BUTTON", b, WS_TABSTOP | if i == 0 { BS_DEFPUSHBUTTON } else { BS_PUSHBUTTON } as u32, 0, IDC_B1 + i as u32, font);
     }

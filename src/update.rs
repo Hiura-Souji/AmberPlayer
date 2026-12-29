@@ -235,7 +235,7 @@ pub const BUNDLED_BG: &[&str] = &["seaside-cat-night.jpg", "seaside-cat-day.jpg"
 /// 太舊的版本更新時只換 exe，或使用者自己只換 exe，就會缺圖示、操作手冊、背景圖片
 fn missing_files() -> Vec<String> {
     let mut out = Vec::new();
-    if crate::help::manual().is_none() {
+    if crate::help::manual_missing() {
         out.push(tr("upd.part_manual"));
     }
     if BUNDLED_BG.iter().any(|f| !crate::idlecfg::bg_dir().join(f).is_file()) {

@@ -319,9 +319,125 @@ pub fn handle(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
                 SetBkColor(dc, p.ctl);
                 Some(ctl as LRESULT)
             }
+            WM_DRAWITEM if lp != 0 => {
+                let di = &*(lp as *const DRAWITEMSTRUCT);
+                let mark = if di.CtlType == ODT_LISTBOX { GetWindowLongPtrW(di.hwndItem, GWLP_USERDATA) } else { 0 };
+                if mark == OWN_LIST_MARK || mark == OWN_LIST_PATHS {
+                    draw_list_item(di, mark == OWN_LIST_PATHS);
+                    Some(1)
+                } else {
+                    None
+                }
+            }
             _ => None,
         }
     }
+}
+
+/// 一般清單方塊（LISTBOX）建立時要加上的樣式：每一列由我們自己畫。
+/// 系統畫的選取列在深色模式下會變成整條白底白字（字看不到），而且顏色不跟主題走；
+/// 自己畫的話選取列和偏好設定左側的分頁清單同一個樣子，各版 Windows 也一致
+pub const OWN_LIST_STYLE: u32 = (LBS_OWNERDRAWFIXED | LBS_HASSTRINGS) as u32;
+
+/// 標記在清單方塊的 GWLP_USERDATA 上：WM_DRAWITEM 時認得是要自己畫的清單
+/// （偏好設定、F1 搜尋各自處理的自繪清單沒有標記，不會被這裡接走）
+const OWN_LIST_MARK: isize = 0x414D_4C42;
+/// 同上，但每一列是檔案路徑：放不下時省略中間的資料夾，保留最後的檔名
+const OWN_LIST_PATHS: isize = 0x414D_4C50;
+
+/// 清單方塊建立（並設好字型）後呼叫：標記成自己畫，列高依字型決定。
+/// 之後如果換了清單的字型，要再呼叫一次重算列高
+pub fn own_list(h: HWND) {
+    own_list_as(h, OWN_LIST_MARK);
+}
+
+/// 每一列是檔案路徑的清單（太長時保留檔名）
+pub fn own_list_paths(h: HWND) {
+    own_list_as(h, OWN_LIST_PATHS);
+}
+
+fn own_list_as(h: HWND, mark: isize) {
+    if h.is_null() {
+        return;
+    }
+    unsafe {
+        SetWindowLongPtrW(h, GWLP_USERDATA, mark);
+        let d = dpi_of(h);
+        // 字高；拿不到 DC 時維持 0，改用下面的最小列高
+        let mut text_h = 0;
+        let dc = GetDC(h);
+        if !dc.is_null() {
+            let font = SendMessageW(h, WM_GETFONT, 0, 0) as HFONT;
+            let old = if font.is_null() { null_mut() } else { SelectObject(dc, font as _) };
+            let mut tm: TEXTMETRICW = std::mem::zeroed();
+            if GetTextMetricsW(dc, &mut tm) != 0 {
+                text_h = tm.tmHeight;
+            }
+            if !old.is_null() {
+                SelectObject(dc, old);
+            }
+            ReleaseDC(h, dc);
+        }
+        let row = (text_h + sc(6, d)).max(sc(18, d));
+        SendMessageW(h, LB_SETITEMHEIGHT, 0, row as isize);
+    }
+}
+
+/// 自己畫清單方塊的一列：選取列用主題的選取底色（圓角）加左側強調色細條。
+/// 不管是哪一種重畫原因（整列、選取改變、焦點改變）都整列重畫，所以焦點框不必用 XOR 的方式切換
+unsafe fn draw_list_item(di: &DRAWITEMSTRUCT, paths: bool) {
+    // 空清單取得焦點時也會送來（itemID＝-1），沒有東西要畫
+    if di.itemID == u32::MAX {
+        return;
+    }
+    let p = pal();
+    let (_, ctl) = brushes();
+    let dc = di.hDC;
+    let r = di.rcItem;
+    FillRect(dc, &r, ctl);
+    let d = dpi_of(di.hwndItem);
+    let sel = di.itemState & ODS_SELECTED != 0;
+    // 用鍵盤操作時（系統要求顯示焦點框）才標出焦點在哪一列；用滑鼠點的時候不畫
+    let focus = di.itemState & ODS_FOCUS != 0 && di.itemState & ODS_NOFOCUSRECT == 0;
+    let inner = RECT { left: r.left + sc(2, d), top: r.top + sc(1, d), right: r.right - sc(2, d), bottom: r.bottom - sc(1, d) };
+    if sel || focus {
+        if let Some(g) = crate::gfx::G::new(dc) {
+            if sel {
+                g.round_rect(&inner, sc(4, d), crate::gfx::argb(p.sel, 255));
+                let bar = RECT { left: inner.left, top: inner.top + sc(4, d), right: inner.left + sc(3, d), bottom: inner.bottom - sc(4, d) };
+                g.round_rect(&bar, sc(2, d), crate::gfx::argb(p.accent, 255));
+            }
+            if focus {
+                let line = RECT { left: inner.left, top: inner.top, right: inner.right - 1, bottom: inner.bottom - 1 };
+                g.round_outline(&line, sc(4, d), crate::gfx::argb(p.accent, 255), sc(1, d).max(1) as f32);
+            }
+        } else {
+            if sel {
+                let b = CreateSolidBrush(p.sel);
+                FillRect(dc, &inner, b);
+                DeleteObject(b as _);
+            }
+            if focus {
+                DrawFocusRect(dc, &inner);
+            }
+        }
+    }
+    let cap = SendMessageW(di.hwndItem, LB_GETTEXTLEN, di.itemID as usize, 0);
+    if cap <= 0 {
+        return;
+    }
+    let mut buf = vec![0u16; cap as usize + 1];
+    // 實際寫進緩衝區的字數以 LB_GETTEXT 的回傳值為準
+    let n = SendMessageW(di.hwndItem, LB_GETTEXT, di.itemID as usize, buf.as_mut_ptr() as isize).min(cap);
+    if n <= 0 {
+        return;
+    }
+    let mut tr_ = RECT { left: r.left + sc(9, d), top: r.top, right: r.right - sc(4, d), bottom: r.bottom };
+    SetBkMode(dc, TRANSPARENT as _);
+    SetTextColor(dc, if di.itemState & ODS_DISABLED != 0 { p.dim } else { p.text });
+    // 路徑清單：放不下時省略中間的資料夾、保留檔名；其他清單省略結尾
+    let cut = if paths { DT_PATH_ELLIPSIS } else { DT_END_ELLIPSIS };
+    DrawTextW(dc, buf.as_ptr(), n as i32, &mut tr_, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | cut);
 }
 
 /// 清單：欄位標題自己畫（標題列是清單的子視窗，它的自繪通知送到清單這裡）。

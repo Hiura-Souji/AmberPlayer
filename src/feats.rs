@@ -1151,6 +1151,8 @@ fn vol_quiet() {
 }
 
 fn show_volume_osd() {
+    // 音量提示和規格角標都在右上角：顯示音量時先收掉角標
+    crate::badge::hide();
     if !VOL_READY.load(Ordering::Relaxed) || now_ms() < VOL_QUIET_UNTIL.load(Ordering::Relaxed) {
         return;
     }

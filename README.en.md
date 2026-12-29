@@ -64,6 +64,14 @@
     <td align="center">Download online video and music</td>
     <td align="center">Cast to TV (DLNA / Chromecast), with automatic transcoding</td>
   </tr>
+  <tr>
+    <td width="50%"><img src="docs/manual/img/play.png" alt="Playback: format badges at the top-right and the source info strip above the control bar"></td>
+    <td width="50%"><img src="docs/manual/img/prefs_hdr.png" alt="The HDR & Dolby Vision page in Preferences"></td>
+  </tr>
+  <tr>
+    <td align="center">Format badges and the source info strip: the source format and the actual output at a glance</td>
+    <td align="center">HDR and Dolby Vision settings on one page</td>
+  </tr>
 </table>
 
 <p align="center">
@@ -93,20 +101,21 @@ Amber Player aims for the best of both:
 | 🖥️ **Automatic hardware tuning** | Settings follow your GPU tier, HDR and audio device; mpv.conf is checked for settings that do not suit this PC |
 | 🎤 **AI vocal removal (karaoke)** | UVR MDX-Net models with GPU acceleration; switches to the instrumental track when processing finishes |
 | 💬 **AI subtitles** | Generates subtitles locally with SenseVoice / Whisper for videos that have none, and can translate them into a second subtitle |
-| 🔴 **Danmaku** | Bullet comments from Bahamut Anime Crazy, Bilibili, niconico and YouTube chat replay; local danmaku files load automatically |
+| 🔴 **Danmaku** | Bullet comments from Bahamut Anime, Bilibili, niconico and YouTube chat replay; local danmaku files load automatically |
 | 🎨 **Many looks** | ACG Frosted, PotPlayer, Modern X, IINA, Windows Media Player, YouTube, Bilibili, Apple and more; the control bar layout changes with the theme |
 | 🎵 **Music page** | Large cover art and synced lyrics (`.lrc` or embedded, bilingual supported); click a line to jump to it; lyrics with word timing fill in word by word, karaoke style |
 | ⬇️ **Download online video/audio** | Paste a URL to save video or music: queued parallel downloads, quality and format choice, MP3 conversion, subtitles, playlists (yt-dlp) |
 | 🗂️ **Media library** | Turns your video folders into a wall of movies and series, groups episodes, remembers where you stopped, and continues with the next episode in one click |
 | 🕶️ **Private playback** | Like a browser's private window: no recent files, URLs or resume positions are kept, and saved logins are not used |
 | ✨ **Enhancement and frame interpolation** | ArtCNN, Anime4K and other shaders, RIFE AI interpolation, NVIDIA RTX Video Super Resolution / RTX HDR |
+| 🎞️ **HDR, Dolby Vision and home theater** | Dolby Vision (including dual-layer FEL) and HDR output or conversion to SDR, format badges at start, audio passthrough that detects what your receiver accepts, DVD / Blu-ray disc menus, display refresh rate matched to the video |
 | 🧩 **Plays incomplete files** | Half-downloaded, partly missing or damaged files play directly; the seek bar marks the missing ranges, gaps are skipped, and playback waits when the rest has not been downloaded yet |
 | 📸 **Screenshots and export** | One-click screenshot from the camera button (with subtitles, original resolution); export an A-B clip as MP4 / GIF / MP3, or convert the whole file |
 | 🎄 **Festive logos** | For 8 holidays including Christmas, Lunar New Year and Mid-Autumn, the idle-screen logo changes to a festive version; each theme has its own set, and you can pin the one you like |
 | 📝 **Subtitle toolbox** | Automatic font loading, font check, audio-based resync, timing tools, dual subtitles, online search, machine translation |
 | 🌐 **Network streaming** | Plays YouTube, Bilibili and other URLs directly (yt-dlp), IP cameras over RTSP / RTMP / SRT, DLNA, IPTV, LAN folders, phone remote |
 | 📺 **Cast to TV** | Cast to a DLNA TV or Chromecast; formats the TV cannot play are transcoded automatically, and subtitles are burned into the picture |
-| 📖 **Illustrated manual** | 36 pages with screenshots, contents, index and search (Traditional Chinese only): Right-click › Help › Illustrated manual |
+| 📖 **Illustrated manual** | 37 pages with screenshots, contents, index and search: Right-click › Help › Illustrated manual. Available in English, Japanese, Traditional and Simplified Chinese; the one matching the interface language is opened |
 | 📦 **Portable** | All settings live in a folder next to the program; copy it to a USB drive and take it with you |
 
 ---
@@ -120,8 +129,8 @@ Amber Player aims for the best of both:
 - **Hold → temporary speed-up**: a short press of → seeks as usual; holding it for more than 0.35 seconds plays at 2× until you let go (the Bilibili / YouTube habit). It can be turned off in Preferences › Controls & keys.
 - **Everyday features**: Go to time (Ctrl+G, accepts `1:23:45`, `90`, `+30`, `-10`), bookmarks (Ctrl+B, saved per file, with a manager),
   frame stepping (`.` / `,`), A-B loop, rotate / flip / zoom, action after playback (pause, close, sleep, shut down), sleep timer,
-  opening DVD (VIDEO_TS) / Blu-ray (BDMV) / folders, and archives (zip / rar / 7z / cbz).
-- **Time display**: click the time on the control bar to switch between "elapsed / total", "elapsed / remaining" and "countdown", or choose it in Preferences › On-screen display.
+  opening DVD (VIDEO_TS) / Blu-ray (BDMV) / folders, archives (zip / rar / 7z / cbz), and showing the current file in Explorer.
+- **Time display**: click the time on the control bar to switch between "Elapsed / total", "Elapsed / remaining" and "Countdown", or choose it in Preferences › On-screen display.
 - **Floating control bar**: in fullscreen or floating mode the bar only appears when the mouse moves to the bottom of the picture, so it never covers the video; seek-bar thumbnails are shown above it.
 - **Skip intro and outro**: chapters named OP / ED / intro / outro are skipped automatically; without chapters you can use "Skip 85 seconds".
 - **Mouse gestures**: drag left / right to seek, drag up / down for volume; double-click the left or right side of the picture for ±10 seconds, and the middle for fullscreen.
@@ -161,14 +170,14 @@ Themes change more than colors: **the control bar layout, idle screen, corner ra
 | Midnight purple, Sakura pink, Forest green | Color themes | Welcome screen |
 | ACG Frosted | Floating rounded panel with the seek bar on its top edge | Frosted cards, with the right side left for a background image (two are included; you can use your own) |
 
-- The right-click menu is kept as lean as PotPlayer's: Open / Playback / Video / Audio / Subtitles / Playlist / Scene mode / Screenshots & export, then Window, Appearance, Preferences, Check for updates and Help. Related features are grouped in submenus such as "Audio effects", "Vocal removal", "Subtitle adjustments" and "Advanced picture". Language, file associations, shortcuts, config files, idle screen, mouse wheel, opacity, UI font and so on live in the pages of Preferences (F5); the F1 command palette still finds them all.
-- Right-click › Appearance: Dark / Light at the top, then each theme listed once; "Accent color" changes the highlight color (8 presets, or any color from the color dialog) for every theme. The same menu also holds the control bar style, the floating control bar and the left toolbar.
+- The right-click menu is kept as lean as PotPlayer's: Open / Playback / Video / Audio / Subtitles / Playlist / Scene mode / Screenshots & export, then Window, Appearance, Preferences and Help (Check for updates and Clear cache are under Help). Related features are grouped in submenus such as "Audio effects", "Vocal removal", "Subtitle adjustments" and "Advanced picture". Language, file associations, shortcuts, config files, idle screen, mouse wheel, opacity, UI font and so on live in the pages of Preferences (F5); the F1 command palette still finds them all.
+- Right-click › Appearance: Dark / Light at the top, with the themes in a "Themes" submenu, each listed once; "Accent color" changes the highlight color (8 presets, or any color from the color dialog) for every theme. The same menu also holds the control bar style, the floating control bar and the left toolbar.
 - **Customizing the idle screen** (press F1 and search "Idle screen", or edit `portable_config\idle.ini`; changes apply as soon as the file is saved):
   - Replace the logo with your own image (png / jpg / bmp / gif / ico), resize it or hide it. Image paths can be absolute, or relative to `portable_config` (for example `images\logo.png` or `~~/images/logo.png`), so the whole folder still works after moving to another PC.
   - Title text, color and size; the version line and the hint text can be replaced with your own text or hidden (`{app}`, `{version}` and `{mpv}` are available).
   - Background color and background image (filled and cropped, with adjustable dimming); secondary text color. Two background images are included, and any image you put in `portable_config\backgrounds\` is listed in the "Background image" menu.
 - **Festive logos**: during New Year, Lunar New Year, Lantern Festival, Valentine's Day, Dragon Boat Festival, Mid-Autumn Festival, Halloween and Christmas, the idle-screen logo changes to a festive version (a Santa hat, lanterns, a rice dumpling on a string…). Each theme's logo has its own set, in exactly the usual position. In Preferences › Appearance › Festive logo you can choose automatic, off, or pin a specific one; nothing is shown if you have customized or hidden the logo.
-- **The control bar style can be chosen separately**, and you can tick which buttons to show; in windowed mode the bar spans the full width, while the floating panel in fullscreen has a maximum width.
+- **The control bar style can be chosen separately**, and «Appearance › Customize control bar buttons» lets you tick which buttons to show, and buttons that are not shown stay available under "⋯" on the control bar; in windowed mode the bar spans the full width, while the floating panel in fullscreen has a maximum width.
 - **Custom themes**: put an `.ini` file in `portable_config\themes\`; `base=iina` starts from a built-in theme so you only change some colors (see the example file `範例主題.ini` that is written there on first run). Add `glass=yes` for the frosted effect, and `bg_image=` to bring your own background image.
 - **Music page**: when playing music it shows a large cover, the title and synced lyrics (an `.lrc` with the same name, or embedded lyrics; click a line to jump) over a blurred cover. It is on by default in the ACG Frosted theme; for other themes turn on "Music page (cover and lyrics)" under Audio › Music mode (visualization).
   When the lyric file has word timing (enhanced LRC, `<00:12.30>word` or `word[00:12.30]`), the line being sung fills in word by word; under "Karaoke lyric fill" ordinary lyrics can also be filled by estimating each line, or the effect can be turned off.
@@ -217,6 +226,19 @@ Right-click › Scene mode › Hardware info & advice…:
 - **Quick filters**: denoise, sharpen, deblock, deinterlace; **color presets**; **crop black bars** (with auto-detection); **3D video**; **360° / VR** (drag to look around).
 - **Video / audio adjustments** (F7): brightness, contrast, saturation, gamma, hue and a 10-band equalizer.
 
+### HDR, Dolby Vision and home theater
+
+- **Format badges**: shown at the top-right for a few seconds when playback starts. Picture: Dolby Vision (with profile), HDR10+, HDR10, HLG or SDR, and whether an HDR video is really "HDR output" or "to SDR";
+  sound: Dolby Atmos, TrueHD, DTS:X, AAC and so on with the channel count, and whether it is passed through or decoded on the PC. Show them for every video, only for HDR or surround sound, or not at all.
+- **Source info strip**: when the floating control bar appears, a row of small tags at the bottom-left shows hardware or software decoding, resolution, HDR or SDR, codec, frame rate, audio format and bitrate, plus download speed for online videos. Can be turned off.
+- **HDR & Dolby Vision page** («Preferences › HDR & Dolby Vision»): output mode (auto / always HDR / always convert to SDR), display peak brightness, tone mapping, per-scene brightness detection, and the brightness of text and image subtitles.
+- **Dual-layer Dolby Vision (Profile 7 FEL)**: with an mpv core of 0.42 or later and gpu-next, the enhancement layer is composed into the picture with no extra setup.
+- **Audio passthrough**: "Auto" asks the audio device which formats it supports, passes through what the AV receiver, soundbar or TV accepts and decodes the rest on the PC; AC3 + DTS or everything can also be chosen by hand. Off by default.
+- **Match display refresh rate to the video** (off by default): during playback the refresh rate switches to a multiple of the video frame rate, for example 120 or 144 Hz for 24 fps, and is restored when playback stops.
+- **Reminder when HDR is not used**: a one-time hint when the display has HDR on but a setting converts to SDR, or the display supports HDR but Windows HDR is off. There is also an experimental "Auto-enable Windows HDR" (off by default).
+- **DVD and Blu-ray menus**: opening a disc folder or an ISO starts in the disc's own menu, operated with the mouse or the arrow keys; «Playback › Disc menu» returns to the root menu during playback.
+  Needs an mpv core of 0.42 or later; interactive Blu-ray menus (BD-J) need Java, and if the menu cannot start the main feature is played instead.
+
 ### Audio
 
 - **AI vocal removal (karaoke)**: uses UVR MDX-Net models (Inst HQ3, or KARA 2 which keeps backing vocals).
@@ -239,7 +261,7 @@ Right-click › Scene mode › Hardware info & advice…:
 - **Timing adjust / merge** (like AdjustAssTime): shift, FPS conversion and merging, keeping the original encoding.
 - **Machine translation of subtitles**, **subtitles in the black bars**, and subtitle margin adjustment.
 - **Danmaku** (Right-click › Subtitles › Danmaku (bullet comments)):
-  - Fetched automatically when opening a URL: **Bahamut Anime Crazy** (official danmaku), **Bilibili**, **niconico** and **YouTube chat replay** (the last three through yt-dlp).
+  - Fetched automatically when opening a URL: **Bahamut Anime** (official danmaku), **Bilibili**, **niconico** and **YouTube chat replay** (the last three through yt-dlp).
   - A danmaku file with the same name next to a local video (Bilibili `.xml`, `.danmaku.xml`, `.live_chat.json`, niconico `.comments.json`) is loaded automatically, or use "Load danmaku file…".
   - Adjustable opacity, size, speed, display area, overlap, hiding of top / bottom / colored comments, and blocked keywords (`portable_config\danmaku-block.txt`).
   - Danmaku is rendered as the secondary subtitle, so it stays in step when you pause, seek or change speed; bottom comments sit above normal subtitles and never cover them.
@@ -250,23 +272,23 @@ Right-click › Scene mode › Hardware info & advice…:
   - **Translate into a second subtitle at the same time** (Traditional Chinese, Simplified Chinese, English, Japanese, Korean, using Google Translate), so you can read the original and the translation together.
   - NVIDIA GPU acceleration (CUDA 12), with automatic fallback to the CPU; recognition runs at a lowered priority so playback is not affected.
   - Can be set to generate automatically for videos without subtitles, and the result can be saved as an `.srt` next to the video.
-  - The program and models are only downloaded on first use, so they take no space until then. Not available for protected streams (Anime Crazy and the like).
+  - The program and models are only downloaded on first use, so they take no space until then. Not available for protected streams (Bahamut Anime and the like).
 
 ### Network
 
 - **Open URL** (Ctrl+U) or simply **paste with Ctrl+V**: YouTube, Bilibili and others are handled by yt-dlp; the URL is extracted automatically from Bilibili and Douyin share text.
 - **Video site logins**: sign in on the official page in a built-in private browser; only the cookies are kept (Bilibili, iQIYI, Youku and others).
 - **YouTube login**: read cookies directly from a browser (Firefox recommended), import a cookies.txt, or sign in to Google in the built-in window, for age-restricted and members-only videos or to get past "confirm you're not a bot". A secondary account is recommended.
-- **Bahamut Anime Crazy (動畫瘋)**: paste the URL to watch, and the whole season is added to the playlist. Paid members play directly after signing in; guests and free members first watch the ad for each episode on the official player page that pops up, and then the episode continues in Amber Player.
+- **Bahamut Anime (動畫瘋)**: paste the URL to watch, and the whole season is added to the playlist. Paid members play directly after signing in; guests and free members first watch the ad for each episode on the official player page that pops up, and then the episode continues in Amber Player.
   The terms of service are respected: ads are not skipped, downloading is not offered, and the top speed is 2×.
 - **Download online video/audio** (Right-click › Network / LAN › Download online video/audio…): paste URLs (one per line; playlists work too) to download them. The feature set matches YTDL-GUI.
   - Queued parallel downloads with progress, speed and time remaining; stop and retry; double-click a finished item to play it.
   - The download button on the control bar: left-click downloads the video you are watching with the current settings, right-click downloads audio only, middle-click opens the download window.
   - Video: quality, MKV / MP4 / WebM, preferred codec. Music: MP3 / M4A / Opus / FLAC / WAV with embedded cover and tags.
-  - Subtitles, file name template, SponsorBlock, speed limit, playlist range, extra arguments and more are in Preferences › Downloads / Downloads (more).
+  - Subtitles, file name template, SponsorBlock, speed limit, playlist range, extra arguments and more are in Preferences › Downloads (general) / Downloads (more).
   - FFmpeg is used when merging or converting is needed; if it is missing you are asked the first time and it is downloaded automatically (about 120 MB).
-  - Downloading from Bahamut Anime Crazy is not offered.
-- **Private playback** (Recent files › Private playback): recent files, opened URLs and resume positions are not recorded, and saved logins (cookies) and the Anime Crazy account are not used; a login made during private playback lasts only until private playback is turned off and is never saved. The title bar shows "Private".
+  - Downloading from Bahamut Anime is not offered.
+- **Private playback** (Recent files › Private playback): recent files, opened URLs and resume positions are not recorded, and saved logins (cookies) and the Bahamut Anime account are not used; a login made during private playback lasts only until private playback is turned off and is never saved. The title bar shows "Private".
 - **DLNA**: browse media servers on your network (NAS, Plex, Jellyfin…).
 - **Cast to TV**: send the local video you are watching to a DLNA TV or Chromecast (including Google TV and TVs with Chromecast built in). Formats the TV cannot play are transcoded automatically, without re-encoding whenever possible; the subtitles being shown are burned into the picture. Transcoding uses FFmpeg, which is downloaded automatically if missing.
 - **IP cameras / surveillance**: open `rtsp://user:password@IP:554/path` directly (rtsps, rtmp, srt and udp are supported too). Low latency by default, automatic reconnection (up to 5 times), and the password never appears in the title or the playlist; when it cannot connect, the reason is explained (wrong credentials, wrong path, transport). The RTSP transport (TCP / UDP) is in Preferences › Network. Internet shortcuts (.url) and file shortcuts (.lnk) can be dropped in and played; "File associations" can hand rtsp://, rtmp:// and similar URLs to Amber Player.
@@ -291,17 +313,17 @@ Right-click › Scene mode › Hardware info & advice…:
 
 1. Download the latest archive from [Releases](https://github.com/Hiura-Souji/AmberPlayer/releases) and extract it to any folder (for example `D:\AmberPlayer`).
 2. Run `AmberPlayer.exe` and it is ready to use. The archive includes tuned default settings (`portable_config\`): LXGW WenKai for on-screen text and subtitles, pale-yellow subtitles, Traditional Chinese + Japanese dual subtitles preferred, common quality shaders and so on. The interface language is chosen in the welcome setup (Help › Welcome setup) or in Preferences.
-3. When needed, use "Check for updates" in the right-click menu to download yt-dlp (online video), shaders (enhancement) and VapourSynth (interpolation).
+3. When needed, use «Right-click › Help › Check for updates» to download yt-dlp (online video), shaders (enhancement) and VapourSynth (interpolation).
    The programs and models for AI vocal removal and AI subtitles are downloaded automatically the first time you use those features.
 
-**Updating**: use "Check for updates" in the right-click menu, or just replace `AmberPlayer.exe` with the new one. **Do not extract a whole new archive over the old folder**: that overwrites your own settings in `portable_config\`. If the manual, background images or file icons are missing, the new version downloads them after it starts.
+**Updating**: use «Right-click › Help › Check for updates», or just replace `AmberPlayer.exe` with the new one. **Do not extract a whole new archive over the old folder**: that overwrites your own settings in `portable_config\`. If the manual, background images or file icons are missing, the new version downloads them after it starts.
 
-**Freeing space and clearing history**: Right-click › "Clear cache, history, screenshots…" clears the playback cache, AI cache, resume positions, recent files, URL history and screenshots separately (screenshots go to the Recycle Bin).
+**Freeing space and clearing history**: «Right-click › Help › Clear cache, history, screenshots…» clears the playback cache, AI cache, resume positions, recent files, URL history and screenshots separately (screenshots go to the Recycle Bin).
 
 **System requirements**: Windows 10 / 11, 64-bit.
 
 - **AI vocal removal** needs the [Microsoft Visual C++ Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe) (already installed on most PCs; if it is missing, the program tells you and opens the download page).
-- **Video site logins and Anime Crazy** need the WebView2 Runtime (built into Windows 11).
+- **Video site logins and Bahamut Anime** need the WebView2 Runtime (built into Windows 11).
 
 ### First use
 
@@ -350,6 +372,7 @@ Keys that `input.conf` does not define keep their mpv defaults.
 AmberPlayer\
 ├─ AmberPlayer.exe
 ├─ AmberPlayer.chm        ← illustrated manual (Traditional Chinese)
+├─ AmberPlayer.*.chm      ← the manual in other languages (en, ja, zh-CN)
 ├─ libmpv-2.dll           ← mpv core (updatable from "Check for updates")
 ├─ yt-dlp\                ← optional: online video (downloaded by "Check for updates")
 ├─ vapoursynth\           ← optional: interpolation (created by "Install VapourSynth")

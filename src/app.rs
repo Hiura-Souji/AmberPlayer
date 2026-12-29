@@ -244,6 +244,7 @@ pub fn run() {
         crate::libui::register(hinst);
         crate::subfonts::register(hinst);
         crate::subtime::register(hinst);
+        crate::barbtns::register(hinst);
         crate::fontorg::register(hinst);
         assoc::register_class(hinst);
 
@@ -393,10 +394,13 @@ pub fn run() {
         step("observe");
         let _ = MPV.set(m);
         let m = mpv();
+        // 原盤選單、音訊直通模式（舊版核心沒有的選項會自動略過）
+        crate::disc::apply_option();
+        crate::passthru::apply();
         if let Some(cp) = m.get_str("sub-codepage").and_then(|v| modern_codepage(&v)) {
             let _ = m.set_prop("sub-codepage", &cp);
         }
-        for (i, p) in ["time-pos", "duration", "pause", "volume", "mute", "media-title", "fullscreen", "ontop", "idle-active", "playlist", "border", "window-scale", "window-maximized", "window-minimized", "speed", "loop-file", "loop-playlist", "stream-record", "audio-params", "eof-reached", "chapter", "sub-text", "chapter-list"]
+        for (i, p) in ["time-pos", "duration", "pause", "volume", "mute", "media-title", "fullscreen", "ontop", "idle-active", "playlist", "border", "window-scale", "window-maximized", "window-minimized", "speed", "loop-file", "loop-playlist", "stream-record", "audio-params", "eof-reached", "chapter", "sub-text", "chapter-list", "disc-menu-active"]
             .iter()
             .enumerate()
         {
@@ -669,6 +673,7 @@ pub fn set_language(code: &str) {
     // 主題名稱也來自語言檔
     theme::set(&theme::cur_id());
     settings::close();
+    crate::barbtns::close();
     unsafe {
         for hw in [hbar(), hvideo(), playlist::hwnd()] {
             InvalidateRect(hw, null(), 1);
@@ -774,7 +779,8 @@ fn fs_bar_tick() {
             let mut pr: RECT = std::mem::zeroed();
             !pl.is_null() && IsWindowVisible(pl) != 0 && GetWindowRect(pl, &mut pr) != 0 && pt_in(&pr, pt.x, pt.y)
         };
-        let near_bottom = inside && in_video && !over_pl && pt.y >= rc.bottom - bh * 2;
+        // 光碟選單開著時不叫出控制列（選單下方的按鈕會被擋住）
+        let near_bottom = inside && in_video && !over_pl && pt.y >= rc.bottom - bh * 2 && !crate::disc::menu_active();
         // Modern X 左側工具列：靠近左邊也顯示
         let near_left = inside && crate::side::enabled() && pt.x <= rc.left + crate::side::dock_width(dpi_of(h)) * 2;
         // 只在靠近底部／停在控制列上／拖曳中才顯示（一般移動滑鼠不再叫出）
@@ -788,6 +794,7 @@ fn fs_bar_tick() {
         if crate::menu::menu_open() {
             return;
         }
+        crate::srcinfo::tick();
         if want != FS_BAR.load(Ordering::Relaxed) || want != shown || buried {
             FS_BAR.store(want, Ordering::Relaxed);
             if want {
@@ -801,6 +808,8 @@ fn fs_bar_tick() {
             let idle = STATE.with(|s| s.try_borrow().map(|s| s.idle).unwrap_or(true));
             crate::side::show_overlay(want, idle);
             sub_lift(want, bh);
+            // 來源資訊列跟著控制列一起出現（待機畫面不用）
+            crate::srcinfo::set_visible(want && !idle, bh);
         }
     }
 }
@@ -1404,6 +1413,9 @@ fn on_prop(name: &str, v: Node) {
         "idle-active" => {
             let idle = v.as_bool().unwrap_or(false);
             with_state(|s| s.idle = idle);
+            if idle {
+                crate::display::update();
+            }
             if !idle {
                 crate::idle::hide_tip();
             } else {
@@ -1416,7 +1428,11 @@ fn on_prop(name: &str, v: Node) {
             sync_mpv_child_visibility(idle);
             update_title();
         }
-        "fullscreen" => apply_fullscreen(v.as_bool().unwrap_or(false)),
+        "fullscreen" => {
+            apply_fullscreen(v.as_bool().unwrap_or(false));
+            crate::display::update();
+        }
+        "disc-menu-active" => crate::disc::set_menu_active(v.as_bool().unwrap_or(false)),
         "ontop" => apply_ontop(v.as_bool().unwrap_or(false)),
         // 播放清單一次加入幾千項時會連續變動幾千次：合併成 80ms 後讀一次
         "playlist" => unsafe {
@@ -1540,6 +1556,7 @@ fn handle_mpv_events() {
             }
             Event::Hook(name, id) if name == "on_load" => {
                 crate::loadlog::mark("on_load 鉤子");
+                crate::disc::on_load();
                 crate::loadlog::timed("on_load 鉤子", || crate::bahamut::on_load(id));
             }
             Event::Log(prefix, level, text) => {
@@ -1558,6 +1575,9 @@ fn handle_mpv_events() {
             Event::ClientMessage(args) => on_client_message(&args),
             Event::FileLoaded => {
                 crate::loadlog::mark("檔案載入完成（FileLoaded）");
+                crate::badge::on_file_loaded();
+                crate::disc::on_file_loaded();
+                crate::passthru::refresh_async();
                 url_loading_done();
                 crate::loadlog::timed("input::hook_mpv_window", crate::input::hook_mpv_window);
                 crate::loadlog::timed("feats::smart_sub_select", crate::feats::smart_sub_select);
@@ -1592,7 +1612,9 @@ fn handle_mpv_events() {
                     crate::loadlog::finish("結束（沒有出現畫面）");
                 }
                 url_loading_done();
-                if !crate::live::on_end_file() {
+                // 光碟選單開不起來（例如藍光 BD-J 選單沒有 Java）：改成直接播正片再試一次
+                let disc_retry = mpv().last_end_file().0 == 4 && crate::disc::on_end_file_error();
+                if !disc_retry && !crate::live::on_end_file() {
                     crate::playerr::on_end_file();
                 }
             }
@@ -1603,6 +1625,8 @@ fn handle_mpv_events() {
                 }
                 crate::loadlog::finish("開始播放（第一個畫面）");
                 crate::aisub::on_playback_restart();
+                crate::badge::on_playback_restart();
+                crate::display::update();
             }
             Event::Seek => crate::partial::on_seek(),
             Event::Other => {}
@@ -1658,6 +1682,8 @@ fn begin_terminate() {
     if TERMINATING.swap(true, Ordering::AcqRel) {
         return;
     }
+    // 換過更新率、幫忙開過 HDR 的話先還原
+    crate::display::restore_all();
     let h = mpv().take_handle() as usize;
     let force_quit_armed = arm_force_quit();
     if std::thread::Builder::new().spawn(move || {

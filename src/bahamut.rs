@@ -12,6 +12,7 @@ use crate::http::{self, Jar, UA};
 use crate::lang::{tr, trf};
 use crate::util::*;
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
@@ -35,6 +36,8 @@ struct Account {
     pass: String,
     cookie: String,
     device: String,
+    /// 各個 Cookie 的到期時間（「名稱=Unix 秒; …」）。沒記到的＝不知道期限，照舊一直保留
+    exp: String,
 }
 
 static ACCOUNT: Mutex<Option<Account>> = Mutex::new(None);
@@ -55,6 +58,7 @@ fn load_account() -> Account {
                     "pass" => a.pass = v.to_string(),
                     "cookie" => a.cookie = v.to_string(),
                     "device" => a.device = v.to_string(),
+                    "exp" => a.exp = v.to_string(),
                     _ => {}
                 }
             }
@@ -75,7 +79,88 @@ fn account_for(private: bool) -> Account {
         return PRIVATE_ACC.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default();
     }
     let mut g = ACCOUNT.lock().unwrap_or_else(|e| e.into_inner());
-    g.get_or_insert_with(load_account).clone()
+    let a = g.get_or_insert_with(load_account);
+    // 和瀏覽器一樣：過期的 Cookie 不再送出。帶著過期的登入資料去連線，巴哈會記成一次「登入失敗」
+    if let Some((cookie, exp)) = prune(&a.cookie, &a.exp, now_secs()) {
+        let was = has_login(&a.cookie);
+        a.cookie = cookie;
+        a.exp = exp;
+        if was && !has_login(&a.cookie) {
+            a.cookie = strip_login(&a.cookie);
+            a.device.clear();
+            EXPIRED.store(true, std::sync::atomic::Ordering::Relaxed);
+            trace("登入資料已到期：已丟掉，不會再送出（需要重新登入）");
+        }
+        write_account(a);
+    }
+    a.clone()
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// 到期時間的記錄（「名稱=秒; …」）
+fn parse_exp(s: &str) -> BTreeMap<String, u64> {
+    Jar::parse_header(s).map.into_iter().filter_map(|(k, v)| v.parse().ok().map(|t| (k, t))).collect()
+}
+
+fn exp_string(m: &BTreeMap<String, u64>) -> String {
+    m.iter().map(|(k, t)| format!("{k}={t}")).collect::<Vec<_>>().join("; ")
+}
+
+/// 拿掉已經過期的 Cookie；沒有任何一個過期時回傳 None
+fn prune(cookie: &str, exp: &str, now: u64) -> Option<(String, String)> {
+    if exp.is_empty() {
+        return None;
+    }
+    let mut e = parse_exp(exp);
+    let dead: Vec<String> = e.iter().filter(|(_, t)| **t <= now).map(|(k, _)| k.clone()).collect();
+    if dead.is_empty() {
+        return None;
+    }
+    let mut j = Jar::parse_header(cookie);
+    for k in &dead {
+        j.map.remove(k);
+        e.remove(k);
+    }
+    Some((j.header(), exp_string(&e)))
+}
+
+/// 代表登入身分的 Cookie（電腦版 BAHA…、手機版 MB_BAHA…）
+fn is_login_cookie(name: &str) -> bool {
+    name.starts_with("BAHA") || name.starts_with("MB_BAHA")
+}
+
+/// 拿掉所有代表登入身分的 Cookie，其餘（裝置、年齡確認等）留著
+fn strip_login(cookie: &str) -> String {
+    let mut j = Jar::parse_header(cookie);
+    j.map.retain(|k, _| !is_login_cookie(k));
+    j.header()
+}
+
+/// 伺服器已經不認這份登入（過期、在別處登出…）：立刻丟掉，之後不再送出。
+/// 以前會留著繼續重試，等於拿失效的登入資料一再去連線，巴哈會記成「嘗試登入卻失敗」並發通知。
+fn drop_login(why: &str) {
+    let mut a = account();
+    EXPIRED.store(true, std::sync::atomic::Ordering::Relaxed);
+    // 已經丟過了（同一次流程裡伺服器回報第二次）
+    if strip_login(&a.cookie) == Jar::parse_header(&a.cookie).header() {
+        return;
+    }
+    let mut e = parse_exp(&a.exp);
+    e.retain(|k, _| !is_login_cookie(k));
+    a.cookie = strip_login(&a.cookie);
+    a.exp = exp_string(&e);
+    a.device.clear();
+    save_account(&a);
+    trace(&format!("登入已失效（{why}）：已丟掉舊的登入資料，不會再送出"));
+}
+
+/// 這次回應之後登入憑證不見了（伺服器要求刪除）
+fn login_died(before: &BTreeMap<String, String>, after: &BTreeMap<String, String>) -> bool {
+    let has = |m: &BTreeMap<String, String>| m.contains_key("BAHARUNE") || m.contains_key("BAHAENUR");
+    has(before) && !has(after)
 }
 
 fn save_account(a: &Account) {
@@ -93,15 +178,23 @@ fn save_account_for(private: bool, a: &Account) {
         *PRIVATE_ACC.lock().unwrap_or_else(|e| e.into_inner()) = Some(a.clone());
         return;
     }
-    let text = format!("user={}\npass={}\ncookie={}\ndevice={}\n", a.user, a.pass, a.cookie, a.device);
-    if let Some(enc) = crate::secure::protect(text.as_bytes()) {
-        let _ = std::fs::write(store_path(), enc);
-    }
+    write_account(a);
     *ACCOUNT.lock().unwrap_or_else(|e| e.into_inner()) = Some(a.clone());
 }
 
+/// 只寫檔（DPAPI 加密），不動記憶體裡的那一份
+fn write_account(a: &Account) {
+    let text = format!("user={}\npass={}\ncookie={}\ndevice={}\nexp={}\n", a.user, a.pass, a.cookie, a.device, a.exp);
+    if let Some(enc) = crate::secure::protect(text.as_bytes()) {
+        let _ = std::fs::write(store_path(), enc);
+    }
+}
+
+/// 有沒有登入憑證。要比對完整的名稱：手機版的 MB_BAHARUNE 不算（以前用「包含」判斷，
+/// 伺服器把登入憑證刪掉後，剩下的手機版 Cookie 仍被當成已登入，結果一再拿失效的資料去連線）
 fn has_login(cookie: &str) -> bool {
-    cookie.contains("BAHARUNE=") || cookie.contains("BAHAENUR=")
+    let j = Jar::parse_header(cookie);
+    j.map.contains_key("BAHARUNE") || j.map.contains_key("BAHAENUR")
 }
 
 pub fn logged_in() -> bool {
@@ -190,26 +283,44 @@ fn req(method: &str, url: &str, headers: &[String], body: Option<&[u8]>, jar: &m
     let before = jar.map.clone();
     let r = http::request(method, url, headers, body, jar);
     // 訪客沒有要保存的登入憑證
-    if jar.map != before && logged_in() {
+    if (jar.map != before || !jar.exp.is_empty()) && logged_in() {
         let mut acc = account();
         let mut stored = Jar::parse_header(&acc.cookie);
+        let mut exp = parse_exp(&acc.exp);
         for (k, v) in &jar.map {
             if before.get(k) != Some(v) {
                 stored.map.insert(k.clone(), v.clone());
+                // 換發的 Cookie：舊的期限不再適用（新的期限由下面補上；伺服器沒寫就是不知道）
+                exp.remove(k);
             }
         }
         for k in before.keys() {
             if !jar.map.contains_key(k) {
                 stored.map.remove(k);
+                exp.remove(k);
             }
         }
-        let h = stored.header();
-        if h != acc.cookie {
-            let changed = jar.map.keys().filter(|k| before.get(*k) != jar.map.get(*k)).cloned().collect::<Vec<_>>().join(",");
-            let removed = before.keys().filter(|k| !jar.map.contains_key(*k)).cloned().collect::<Vec<_>>().join(",");
-            trace(&format!("伺服器更新了 Cookie：{changed}；刪除：{removed}（{}）", url.split('?').next().unwrap_or("")));
+        // 伺服器這次給的到期時間（包含內容沒變、只是延長期限的）
+        for (k, t) in &jar.exp {
+            if stored.map.contains_key(k) {
+                exp.insert(k.clone(), *t);
+            }
+        }
+        let (h, e) = (stored.header(), exp_string(&exp));
+        if h != acc.cookie || e != acc.exp {
+            if h != acc.cookie {
+                let changed = jar.map.keys().filter(|k| before.get(*k) != jar.map.get(*k)).cloned().collect::<Vec<_>>().join(",");
+                let removed = before.keys().filter(|k| !jar.map.contains_key(*k)).cloned().collect::<Vec<_>>().join(",");
+                trace(&format!("伺服器更新了 Cookie：{changed}；刪除：{removed}（{}）", url.split('?').next().unwrap_or("")));
+            }
             acc.cookie = h;
+            acc.exp = e;
             save_account(&acc);
+        }
+        // 伺服器把登入憑證刪掉了＝這份登入已經失效：整份丟掉，這次流程後面的請求也不再帶
+        if login_died(&before, &jar.map) {
+            drop_login("伺服器刪除了登入憑證");
+            jar.map.retain(|k, _| !is_login_cookie(k));
         }
     }
     r
@@ -329,19 +440,8 @@ fn resolve(sn: &str) -> Result<(String, Jar), ResolveError> {
         trace(&format!("sn={sn} 裝置驗證異常，重新取得裝置代碼再試一次"));
         r = resolve_inner(sn);
     }
-    // 伺服器說沒登入，但本機還有憑證：先開一次首頁讓伺服器換發新憑證（和瀏覽器重新整理一樣），再試一次
-    if matches!(&r, Err(ResolveError::NotLoggedIn)) && logged_in() {
-        trace(&format!("sn={sn} 伺服器回報未登入，先重新整理首頁換發憑證再試一次"));
-        let mut jar = Jar::parse_header(&account().cookie);
-        let h = vec!["Accept: text/html,application/xhtml+xml,*/*;q=0.8".to_string(), "Accept-Language: zh-TW,zh;q=0.9".to_string()];
-        let _ = req("GET", &format!("{ANI}/"), &h, None, &mut jar);
-        let _ = req("GET", "https://www.gamer.com.tw/", &h, None, &mut jar);
-        r = resolve_inner(sn);
-        if matches!(&r, Err(ResolveError::Other(s)) if s.contains("(1007)")) {
-            r = resolve_inner(sn);
-        }
-    }
-    EXPIRED.store(matches!(&r, Err(ResolveError::NotLoggedIn)) && logged_in(), std::sync::atomic::Ordering::Relaxed);
+    // 伺服器說沒登入時不再重試：resolve_inner 已經把失效的登入資料丟掉（EXPIRED），
+    // 由畫面請使用者重新登入。以前會帶著同一份資料再連首頁和授權好幾次，每次都是一筆失敗的登入
     match &r {
         Ok((src, _)) => trace(&format!("sn={sn} OK {}", src.split('?').next().unwrap_or(""))),
         Err(e) => trace(&format!("sn={sn} 失敗 {e:?}")),
@@ -395,13 +495,13 @@ fn resolve_inner(sn: &str) -> Result<(String, Jar), ResolveError> {
         }
         return Err(ResolveError::Other(format!("{msg} ({code})")));
     }
-    // 動畫瘋會不定期更換登入憑證：每次都把伺服器回的新 Cookie 存起來，避免下次帶著過期的憑證
-    store(&jar, &dev);
-    // 登入已過期（Cookie 還在但伺服器不認）：請使用者重新登入，不要當成非付費會員
+    // 登入已過期（Cookie 還在但伺服器不認）：丟掉這份登入資料、請使用者重新登入，不要當成非付費會員
     if matches!(json_raw(&tok, "login").as_deref(), Some("false") | Some("0")) {
-        trace("登入已過期，需要重新登入");
+        drop_login("伺服器回報未登入");
         return Err(ResolveError::NotLoggedIn);
     }
+    // 動畫瘋會不定期更換登入憑證：每次都把伺服器回的新 Cookie 存起來，避免下次帶著過期的憑證
+    store(&jar, &dev);
     if !matches!(json_raw(&tok, "vip").as_deref(), Some("true") | Some("1")) {
         // 非付費會員要在官方網站看完廣告，這裡不略過廣告
         return Err(ResolveError::NotVip);
@@ -816,7 +916,7 @@ pub fn on_load(id: u64) {
                 m.hook_continue(id);
                 // 帳號登入過但已經失效：請使用者重新登入；沒有帳號（訪客、無痕）和免費會員：先看廣告
                 let kind = match e {
-                    ResolveError::NotLoggedIn if logged_in() => 1,
+                    ResolveError::NotLoggedIn if logged_in() || EXPIRED.load(Ordering::Relaxed) => 1,
                     ResolveError::NotLoggedIn | ResolveError::NotVip => 3,
                     ResolveError::Other(s) => {
                         m.cmd(&["show-text", &trf("baha.error", &[&s]), "6000"]);
@@ -915,7 +1015,7 @@ pub fn register(hinst: HINSTANCE) {
 }
 
 fn status_text() -> String {
-    let s = if logged_in() && EXPIRED.load(std::sync::atomic::Ordering::Relaxed) {
+    let s = if EXPIRED.load(std::sync::atomic::Ordering::Relaxed) {
         tr("baha.status_expired")
     } else if logged_in() {
         let user = Jar::parse_header(&account().cookie).map.get("BAHAID").cloned().unwrap_or_default();
@@ -970,7 +1070,7 @@ pub fn account_dialog(need_login: bool) {
             MoveWindow(h, s(x), s(y), s(cx), s(cy), 0);
             h
         };
-        let intro = if need_login && logged_in() && EXPIRED.load(std::sync::atomic::Ordering::Relaxed) { tr("baha.expired") } else if need_login { tr("baha.need_login") } else { tr("baha.intro") };
+        let intro = if need_login && EXPIRED.load(std::sync::atomic::Ordering::Relaxed) { tr("baha.expired") } else if need_login { tr("baha.need_login") } else { tr("baha.intro") };
         put(create_ctrl(win, "STATIC", &intro, 0x80, 0, 0, font), 20, 14, 500, 64);
         put(create_ctrl(win, "BUTTON", &tr("baha.web_login"), WS_TABSTOP | BS_DEFPUSHBUTTON as u32, 0, IDC_WEBLOGIN, font), 20, 86, 250, 36);
         put(create_ctrl(win, "BUTTON", &tr("baha.logout"), WS_TABSTOP | BS_PUSHBUTTON as u32, 0, IDC_LOGOUT, font), 280, 86, 120, 36);
@@ -980,6 +1080,8 @@ pub fn account_dialog(need_login: bool) {
         crate::skin::apply(win);
         crate::skin::show_ready(win);
     }
+    // 「登入已過期」只提醒這一次；不重新登入的話，之後照訪客的方式播放
+    EXPIRED.store(false, std::sync::atomic::Ordering::Relaxed);
 }
 
 fn set_status(s: &str) {
@@ -988,11 +1090,41 @@ fn set_status(s: &str) {
     }
 }
 
-fn save_cookie(cookie: String) {
+/// 登入視窗給的到期時間（同名取第一個，和 header_of 一致）；沒有期限的（關閉瀏覽器就失效的那種）不記
+fn login_expiry(cookies: &[crate::weblogin::Cookie], now: u64) -> BTreeMap<String, u64> {
+    let mut seen = Vec::new();
+    let mut exp = BTreeMap::new();
+    for c in cookies {
+        if seen.contains(&c.name) {
+            continue;
+        }
+        seen.push(c.name.clone());
+        if c.expires > now as f64 {
+            exp.insert(c.name.clone(), c.expires as u64);
+        }
+    }
+    exp
+}
+
+/// 登入視窗完成：存下 Cookie 和各自的到期時間
+fn save_login(cookies: &[crate::weblogin::Cookie]) {
+    let now = now_secs();
     let mut a = account();
-    a.cookie = cookie;
+    a.cookie = crate::weblogin::header_of(cookies);
+    let exp = login_expiry(cookies, now);
+    a.exp = exp_string(&exp);
+    // 裝置代碼跟著登入走：留著舊的，第一次播放會先被伺服器退回一次（裝置驗證異常）
+    a.device.clear();
     save_account(&a);
     EXPIRED.store(false, std::sync::atomic::Ordering::Relaxed);
+    // 只記名稱和期限，不記內容
+    let have = Jar::parse_header(&a.cookie);
+    let life = |n: &str| match exp.get(n) {
+        Some(t) => format!("{n} {:.1} 天", t.saturating_sub(now) as f64 / 86400.0),
+        None if have.map.contains_key(n) => format!("{n} 沒有期限"),
+        None => format!("{n} 沒有"),
+    };
+    trace(&format!("登入完成；憑證期限：{}、{}", life("BAHARUNE"), life("BAHAENUR")));
     let text = status_text();
     set_status(&text);
     mpv().cmd(&["show-text", &text]);
@@ -1014,15 +1146,17 @@ unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                         cookie_urls: vec!["https://ani.gamer.com.tw/".into(), "https://www.gamer.com.tw/".into()],
                         done_cookie: Some("BAHARUNE".into()),
                     };
-                    if let Err(e) = crate::weblogin::open(login, Box::new(|c| save_cookie(crate::weblogin::header_of(&c)))) {
+                    if let Err(e) = crate::weblogin::open(login, Box::new(|c| save_login(&c))) {
                         set_status(&trf("baha.web_fail", &[&e]));
                     }
                 }
                 IDC_LOGOUT => {
                     let mut a = account();
                     a.cookie.clear();
+                    a.exp.clear();
                     a.pass.clear();
                     save_account(&a);
+                    EXPIRED.store(false, std::sync::atomic::Ordering::Relaxed);
                     crate::weblogin::clear_profile();
                     set_status(&status_text());
                 }
@@ -1062,6 +1196,53 @@ mod guest_tests {
         assert_eq!(account_for(false).cookie, saved.cookie);
         clear_private();
         assert!(account_for(true).cookie.is_empty());
+    }
+
+    #[test]
+    fn login_needs_the_real_credential() {
+        assert!(has_login("BAHAID=me; BAHARUNE=x"));
+        assert!(has_login("BAHAENUR=y"));
+        // 伺服器刪掉登入憑證後剩下的手機版 Cookie 不算登入
+        assert!(!has_login("MB_BAHARUNE=x; MB_BAHAID=me; ANIME_SIGN=1"));
+        assert!(!has_login(""));
+    }
+
+    #[test]
+    fn expired_cookies_are_not_sent() {
+        let cookie = "ANIME_SIGN=s; BAHAENUR=e; BAHAID=me; BAHARUNE=r";
+        // 還沒到期：不動
+        assert_eq!(prune(cookie, "BAHARUNE=2000; BAHAENUR=3000", 1000), None);
+        // 沒有記錄期限的：不動
+        assert_eq!(prune(cookie, "", 9999), None);
+        // 只有到期的那一個被拿掉
+        let (c, e) = prune(cookie, "BAHARUNE=2000; BAHAENUR=3000", 2000).unwrap();
+        assert_eq!(c, "ANIME_SIGN=s; BAHAENUR=e; BAHAID=me");
+        assert_eq!(e, "BAHAENUR=3000");
+        assert!(has_login(&c));
+        // 兩個憑證都到期：不再算登入，剩下的身分 Cookie 一起丟掉
+        let (c, e) = prune(cookie, "BAHARUNE=2000; BAHAENUR=3000", 3000).unwrap();
+        assert!(!has_login(&c) && e.is_empty());
+        assert_eq!(strip_login(&c), "ANIME_SIGN=s");
+        assert_eq!(strip_login("MB_BAHAID=me; MB_BAHARUNE=x; ckM=1"), "ckM=1");
+    }
+
+    #[test]
+    fn server_deleting_the_credential_ends_the_login() {
+        let m = |s: &str| Jar::parse_header(s).map;
+        assert!(login_died(&m("BAHARUNE=r; BAHAENUR=e; X=1"), &m("X=1; MB_BAHARUNE=x")));
+        // 換發（內容變了但還在）、只刪掉其中一個、本來就沒登入：都不算
+        assert!(!login_died(&m("BAHARUNE=r; BAHAENUR=e"), &m("BAHARUNE=new; BAHAENUR=e")));
+        assert!(!login_died(&m("BAHARUNE=r; BAHAENUR=e"), &m("BAHAENUR=e")));
+        assert!(!login_died(&m("X=1"), &m("X=1; ANIME_SIGN=2")));
+    }
+
+    #[test]
+    fn expiry_comes_from_the_login_window() {
+        let c = |name: &str, expires: f64| crate::weblogin::Cookie { domain: ".gamer.com.tw".into(), path: "/".into(), secure: true, expires, name: name.into(), value: "v".into() };
+        // 同名取第一個；沒有期限（-1）或已經過期的不記
+        let e = login_expiry(&[c("BAHARUNE", 5000.0), c("BAHARUNE", 9000.0), c("BAHAENUR", -1.0), c("OLD", 10.0)], 1000);
+        assert_eq!(exp_string(&e), "BAHARUNE=5000");
+        assert_eq!(parse_exp("BAHARUNE=5000; BAD=x"), e);
     }
 
     #[test]

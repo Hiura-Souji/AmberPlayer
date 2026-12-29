@@ -1,4 +1,4 @@
-//! 字幕檔處理：讀寫（UTF-8／UTF-16／Big5／GBK）、ASS 用到的字型與文字、時間平移、FPS 轉換、合併。
+//! 字幕檔處理：讀寫（UTF-8／UTF-16／Big5／GBK／Shift-JIS）、ASS 用到的字型與文字、時間平移、FPS 轉換、合併。
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -10,7 +10,7 @@ pub enum Enc {
     Utf8Bom,
     Utf8,
     Utf16Le,
-    /// ANSI 字碼頁（950＝Big5、936＝GBK）
+    /// ANSI 字碼頁（950＝Big5、936＝GBK、932＝Shift-JIS）
     Cp(u32),
 }
 
@@ -56,22 +56,39 @@ pub fn decode(data: &[u8]) -> (String, Enc) {
     if let Ok(s) = std::str::from_utf8(data) {
         return (s.to_string(), Enc::Utf8);
     }
-    // ANSI：Big5 和 GBK 都試，取替換字元較少的
+    // ANSI：Big5、GBK、Shift-JIS 都試，取最像的
     let big5 = mb_to_wide(950, data, true);
     let gbk = mb_to_wide(936, data, true);
-    match (big5, gbk) {
-        (Some(b), None) => (b, Enc::Cp(950)),
-        (None, Some(g)) => (g, Enc::Cp(936)),
-        (Some(b), Some(g)) => {
-            // 兩種都合法時，常用字比例高的較可能正確
-            let score = |s: &str| s.chars().filter(|c| "的一是不了人我在有他這个们來來說说時时們會会".contains(*c)).count();
-            if score(&g) > score(&b) {
-                (g, Enc::Cp(936))
-            } else {
-                (b, Enc::Cp(950))
-            }
+    let sjis = mb_to_wide(932, data, true);
+    match pick_ansi(big5.as_deref(), gbk.as_deref(), sjis.as_deref()) {
+        Some(950) => (big5.unwrap_or_default(), Enc::Cp(950)),
+        Some(936) => (gbk.unwrap_or_default(), Enc::Cp(936)),
+        Some(932) => (sjis.unwrap_or_default(), Enc::Cp(932)),
+        _ => (mb_to_wide(950, data, false).unwrap_or_default(), Enc::Cp(950)),
+    }
+}
+
+/// 同一份位元組用三種字碼頁解出來的文字（解不出來的是 None），判斷哪一種才對；回傳字碼頁。
+/// 日文一定有假名，中文字誤當成 Shift-JIS 則會變成一堆半形片假名，所以假名夠多、又比中文常用字多才算日文
+fn pick_ansi(big5: Option<&str>, gbk: Option<&str>, sjis: Option<&str>) -> Option<u32> {
+    // 常用字比例高的較可能正確
+    let common = |s: &str| s.chars().filter(|c| "的一是不了人我在有他這个们來來說说時时們會会".contains(*c)).count();
+    let kana = |s: &str| s.chars().filter(|c| matches!(*c, '\u{3041}'..='\u{3096}' | '\u{30A1}'..='\u{30FA}')).count();
+    let half = |s: &str| s.chars().filter(|c| matches!(*c, '\u{FF61}'..='\u{FF9F}')).count();
+    let (b, g) = (big5.map(common), gbk.map(common));
+    if let Some(j) = sjis {
+        let k = kana(j);
+        if k > 0 && k > half(j) && k > b.unwrap_or(0).max(g.unwrap_or(0)) {
+            return Some(932);
         }
-        (None, None) => (mb_to_wide(950, data, false).unwrap_or_default(), Enc::Cp(950)),
+    }
+    match (b, g) {
+        (Some(_), None) => Some(950),
+        (None, Some(_)) => Some(936),
+        // 兩種都合法時，常用字多的較可能正確
+        (Some(b), Some(g)) => Some(if g > b { 936 } else { 950 }),
+        // Big5、GBK 都解不出來，只有 Shift-JIS 可以
+        (None, None) => sjis.map(|_| 932),
     }
 }
 
@@ -831,4 +848,43 @@ fn rescale_tags(text: &str, sx: f64, sy: f64) -> String {
     }
     out.push_str(rest);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_encodings_are_told_apart() {
+        let ja = "[ti:琥珀色のおやすみ]\n[00:11.43]夕暮れの風が窓辺を通り過ぎて\n[00:17.14]猫があくびをひとつ\n";
+        let ja_kata = "[00:01.00]ラララ ミュージック スタート\n";
+        let tw = "[00:11.43]傍晚的風吹過窗台\n[00:17.14]貓咪打了一個哈欠，我在這裡\n";
+        let cn = "[00:11.43]傍晚的风吹过窗台\n[00:17.14]猫咪打了一个哈欠，我在这里\n";
+        for (text, cp) in [(ja, 932u32), (ja_kata, 932), (tw, 950), (cn, 936)] {
+            let bytes = wide_to_mb(cp, text);
+            assert!(!bytes.is_empty() && std::str::from_utf8(&bytes).is_err(), "{text}");
+            let (got, enc) = decode(&bytes);
+            assert_eq!(enc, Enc::Cp(cp), "{text}");
+            assert_eq!(got, text);
+            assert_eq!(encode(&got, enc), bytes);
+        }
+        // UTF-8 的日文不受影響
+        assert_eq!(decode(ja.as_bytes()), (ja.to_string(), Enc::Utf8));
+    }
+
+    #[test]
+    fn shift_jis_needs_real_kana() {
+        // 中文誤當成 Shift-JIS 會變成半形片假名：不算日文
+        assert_eq!(pick_ansi(Some("我在這裡"), None, Some("ｱｲｳｴｵｶｷｸ")), Some(950));
+        assert_eq!(pick_ansi(Some("一二三"), Some("一二三"), Some("漢字だけｱｲｳ")), Some(950));
+        // 假名比中文常用字多才算
+        assert_eq!(pick_ansi(Some("的的的的"), Some("乱码"), Some("のは")), Some(950));
+        assert_eq!(pick_ansi(Some("亂碼"), Some("乱码"), Some("夕暮れの風が")), Some(932));
+        // 其他兩種都解不出來
+        assert_eq!(pick_ansi(None, None, Some("abc")), Some(932));
+        assert_eq!(pick_ansi(None, None, None), None);
+        // 原本 Big5／GBK 的判斷不變
+        assert_eq!(pick_ansi(Some("x"), Some("这个们"), None), Some(936));
+        assert_eq!(pick_ansi(Some("x"), Some("y"), None), Some(950));
+    }
 }

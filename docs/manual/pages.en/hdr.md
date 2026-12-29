@@ -1,0 +1,75 @@
+# HDR, Dolby Vision and home theater
+> quality
+
+Features for HDR and Dolby Vision videos, for sending audio untouched to an AV receiver, and for DVD and Blu-ray discs. The settings are in «Preferences › HDR & Dolby Vision» and «Preferences › Decoders & passthrough».
+
+## Format badges
+
+![Playback: format badges at the top-right, source info strip above the control bar](play)
+
+For a few seconds after playback starts, the top-right corner shows:
+
+| Badge | Content |
+|---|---|
+| Picture | Dolby Vision (with profile), HDR10+, HDR10, HLG or SDR; HDR videos also say "HDR output" or "to SDR" |
+| Sound | Dolby Atmos, TrueHD, DTS:X, DTS-HD, AAC and so on with the channel count, followed by "Passthrough" or "Decoded on PC" |
+
+When the file name or another message at the top-left is long enough to reach the badges, they wait until that text is gone; if such a message appears while the badges are showing, they are hidden first.
+
+Bring them back at any time with «Right-click › Video › Show format badges». In «Preferences › On-screen display» you can limit them to HDR or surround sound, or turn them off.
+
+mpv does not report HDR Vivid or Audio Vivid, so those two formats get no badge.
+
+## Source info strip
+
+When the mouse is near the bottom and the floating control bar appears, a row of small tags shows at the bottom-left: hardware or software decoding, resolution, HDR or SDR, codec, frame rate, audio format and bitrate, plus download speed for online videos. Turn off "Source info strip" in «Preferences › On-screen display» if you do not want it.
+
+## How HDR and Dolby Vision are output
+
+- The display has HDR turned on ("Use HDR" in Windows display settings): output is HDR.
+- HDR is off or not supported: the video is converted to SDR, with tone mapping compressing the brightness.
+
+![The HDR & Dolby Vision page](prefs_hdr)
+
+Dolby Vision is reconstructed in the player and then output the same way. Dual-layer Dolby Vision (Profile 7 FEL), common on UHD Blu-ray, needs an mpv core of 0.42 or later and the gpu-next renderer (the default); update an old core with «Right-click › Help › Check for updates».
+
+| Setting | When to change it |
+|---|---|
+| HDR video output | To always convert to SDR, or always output HDR |
+| Display peak brightness | Projectors, or a picture that is too dark. When converting to SDR, a lower number is brighter; 100 nits is common for projectors |
+| HDR tone mapping | Highlights are blown out or the picture is too dark |
+| Per-scene brightness detection | Turn off if playback stutters on an older graphics card |
+| Text / image subtitle brightness | Subtitles are glaring or greyish with HDR output |
+| Remind when HDR is not used | Shows a one-time hint when the display has HDR on but a setting converts to SDR, or the display supports HDR but Windows HDR is off. Turn it off if you do not want it |
+| Auto-enable Windows HDR | You keep HDR off and only want it for videos. Experimental |
+| Match display refresh rate to the video | 24 fps films judder on a 60 Hz screen. The screen goes black briefly while switching |
+
+## Audio passthrough
+
+Passthrough hands the original Dolby or DTS data to an AV receiver or soundbar to decode; Atmos and DTS:X are only complete this way. Choose under "Audio passthrough" in «Preferences › Decoders & passthrough»:
+
+| Option | Good for |
+|---|---|
+| Off | Headphones, PC speakers, Bluetooth. This is the default |
+| Auto | An AV receiver, soundbar or TV. Formats the device accepts are passed through; the rest is decoded on the PC |
+| AC3／DTS | Optical or coaxial connections |
+| All | When you are sure the device decodes everything |
+
+The player's volume, equalizer and vocal removal do not act on passed-through tracks; use the receiver's volume.
+
+With TrueHD or DTS-HD passthrough, Windows or the receiver may show 192 kHz and 8 channels. That is the carrier format HDMI uses for high-bitrate audio; the track inside keeps its original sample rate and is not upsampled.
+
+## DVD and Blu-ray menus
+
+Pick a disc folder (containing VIDEO_TS or BDMV) with «Right-click › Open DVD / Blu-ray / folder», or open an ISO file directly, and playback starts in the disc's own menu.
+
+| Action | How |
+|---|---|
+| Choose an item | Click it, or use the arrow keys and [[Enter]] |
+| Go back | [[Esc]] or [[Backspace]] |
+| Root menu, Blu-ray pop-up menu | «Right-click › Playback › Disc menu» |
+
+- Needs an mpv core of 0.42 or later.
+- Interactive Blu-ray menus (BD-J) need Java installed on the computer. If the menu cannot start, the main feature is played instead.
+- Copy-protected retail discs must be decrypted first; the player has no decryption.
+- To skip menus, turn off "Start discs in their menu" in «Preferences › Playback & screenshots».

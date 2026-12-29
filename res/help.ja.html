@@ -1,0 +1,702 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Amber Player 使い方</title>
+<style>
+:root { --bg:#fbfaf8; --fg:#24221f; --dim:#6f6a63; --card:#ffffff; --line:#e7e2da; --accent:#d97a0b; --mark:#ffe2a8; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#1c1c1f; --fg:#e4e4e8; --dim:#9a9aa2; --card:#25252a; --line:#34343a; --accent:#f5a623; --mark:#6b4a12; }
+}
+* { box-sizing: border-box; }
+body { margin:0; font-family:"Yu Gothic UI","Meiryo UI","Segoe UI",sans-serif; background:var(--bg); color:var(--fg); line-height:1.7; }
+header { position:sticky; top:0; z-index:2; display:flex; align-items:center; gap:14px; padding:12px 24px; background:var(--card); border-bottom:1px solid var(--line); }
+header img { width:36px; height:36px; }
+header h1 { font-size:20px; margin:0; white-space:nowrap; }
+#q { flex:1; max-width:460px; margin-left:auto; padding:8px 14px; font-size:15px; border:1px solid var(--line); border-radius:20px; background:var(--bg); color:var(--fg); outline:none; }
+#q:focus { border-color:var(--accent); }
+#count { color:var(--dim); font-size:13px; min-width:70px; }
+.wrap { display:flex; }
+nav { position:sticky; top:61px; height:calc(100vh - 61px); overflow:auto; width:250px; flex:none; padding:16px 8px 40px 16px; border-right:1px solid var(--line); }
+nav a { display:block; padding:3px 8px; border-radius:6px; color:var(--fg); text-decoration:none; font-size:14px; }
+nav a.l3 { padding-left:22px; color:var(--dim); font-size:13px; }
+nav a:hover, nav a.on { background:var(--line); }
+main { flex:1; min-width:0; max-width:940px; padding:8px 40px 80px; }
+h2 { margin-top:36px; padding-bottom:6px; border-bottom:2px solid var(--accent); scroll-margin-top:72px; }
+h3 { margin-top:26px; color:var(--accent); scroll-margin-top:72px; }
+a { color:var(--accent); }
+table { border-collapse:collapse; width:100%; margin:12px 0; font-size:14px; background:var(--card); }
+th, td { border:1px solid var(--line); padding:6px 10px; text-align:left; vertical-align:top; }
+th { background:var(--line); }
+code { background:var(--line); padding:1px 5px; border-radius:4px; font-family:Consolas,monospace; font-size:90%; }
+pre { background:var(--card); border:1px solid var(--line); padding:12px; border-radius:8px; overflow:auto; }
+pre code { background:none; padding:0; }
+mark { background:var(--mark); color:inherit; border-radius:3px; }
+.hide { display:none; }
+#none { display:none; padding:40px 0; color:var(--dim); }
+@media (max-width: 800px) { nav { display:none; } main { padding:8px 16px 60px; } }
+</style>
+</head>
+<body>
+<header>
+  <img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEACAYAAABccqhmAAA4lElEQVR4Xu2de5ykZXXnz/O871uXvs4dhOEich1QURBBVzP8sSYa3axJZuJlN5s1MclG1CjCmvjJTs9n44ZIgAE0Zk3WaDQhMsaYRBHlMg0DM4gDojATGGCGy9z6Mn3vur7v8+znPJe33qrunnqruqq7uup8deieoqmueus95znn95xzHgCCIAiCIAiCIAiCIAiCIAiCIAiCINoM1mbvp2Yk0DXoRPDGl6A+fPzSsbS9A5BSMoABBnApg8H9pfe7GQQMALDt20XHfvrEwvfHyAEJW+4WjLG2dhBt5QDUai63MRgEru7tzdsDxqp4eLsUEJ0Hw/W/un3LXdtcfT+BANguq95TK4gV7wCkxPewhcPgJsau3e5XXnv588+uLkj+2oTnnANCnidAbgQp14OQrwFgSWCwDkT1m4BoLzhjUjBgIOQ4cJbhnA0LCaOcsSPA5CHg7mFwCi+zC/9sZM49Je929GNbVnyEsGIdgLx7iwNbtgBjWwP7Aalw/+CfXAwC3goC3iKEvIIDnAecrYeUB+DowEB5/UCar5QBdDR4T6AVcA7AjTngPZH3QfjBBGfsEHD+JHC2DxjbCxfBAcZKC41yBjt3AmzZKVZiZLCiHIAy8MEBJ7rSy+M3d8PY1DsFyHeDkNcCwCW8J+moT7XoAxQDEEVl5IFkOt7TUT/DANDkgESngjm+FgP1vWH+wRgwzl3OIOEAeHrBl7MFEFIeZAwe5pz9AHx/F3vDTePhAoSpwuaBYCXpBivCAcht2zhsBh41/ML+P3mHw+QHAeA9HMN7/JDyPshcET+kAD9RwM9RYrS3Mt4n0VpIifeQSjLVCsKAuTzpAuAfIUHkiieAyfs4c/7+idmhB6+88itFHWBiirBfMtb6AnNLOwCt4O/kNsyX+z69DrrSvyEE/BZ3+JXqg8gWISj4Qn1IEji6dEZbe0STkCDRGeAf5riOA10JAF+AyPsHOGPfhMD5Bnvj9iPaEWxxYGCTbOWdppZ0AMrnDm4LQ3351OdeKzz4qJTwEac7cRoUAggyBfwpzP85hmtN+rwJYkGkVGmDdgYpj6POJGbzE8DY3/vF4K+Sl//ZM/gf79q1zd0cZ0dqGWg5B4DiHtu6Uwl78qnrNwgvdSMAfJR3JftgNg9+IcCtPVznyeiJlkFKHRk4DnehJwkiWyiAZN8o+PLz6cs/f9imBlHRuhVoGQegt/PuVuG+vOfjyWBjz3WM8xt5OrEBZvIQBAK3+Bwd4RNEa2KigoAz5rK+FEC2MAUAd0LOv5ld+eeTeveqdQqMWsKYoqt+8akbf9FNJG6ClHc5rviBH/ggmUNCHrGSUOqhlMJ1uAO9KYwIDnEBf8xe//lvtVI0sOwOALdOUN0fvefjfavP6vs8d/l1eIH8bIFWfGLFY3YSAjfpupBwcefgruxY5vqeX9hxXG8bxqhWbSLL5gBsjT5ulRT3/dG1PMW/zNOJi/yJjN5yoRyfaCOMRiDd/rQjcv5xWfQ/6b7ppp3KDgYG2HLtFCyLA4iG/P5Tf/RZ5vLPc864ny36jDFdd00QbYiU0ncTGA04uHV4G/+nR29k2x/ysXZgOQTCJXcANuSXj328T3T1fJX3JH8tmMwKKVRtHin7RNujogHGpLuqywlmcg8XxvP/pesXbn3V2sZSXoAldQCh8e+94QLR632bp703+BNZH7dRSeQjOg0hhe/1pt0g7x8Rs9ktiatve2ypncCSOQD7xgo/+czbna7Et7nrnF6cyfmccQr5iY5FpQQpzxVSZkSu+GHvypu/u5ROYEkcgH1D2b3Xb070Jr/PgXUVc8WAceZ09jwWouPBkQRCCO66nCccKM4UPpi86gv/KPf9rsdMb0EzaXrObY2/uPf6zV5P8vsQSG38jIyfIHTLGufCD0SQ94Xb5d2Vf/zGD6Dxh4NImkhTHUDU+FlP8vtMyC5s3FHGTxBECArgwhdMFgPhKSdw/QewPqbZTqBpKYDd1ij8+DPX8K7E/SXjx8kLBEHMhxBScpdJJ+HxIFP4Ne+qL3ynmZpAU4xRym2qpj+751Pn81Tyn7lkXYFq4iHjJ4hTwXFWWSBB+L7gae+buICqSAB7CJpAwyMAW+E3+mime3WXs9dJeZcWZ/Ja8CMIIhYoDLopjwsBQ4VC7i1dV936ql5YGztkpNEOgMlduo+/8JMbv+P1p99fnJj1GW31EUTNCCGDRF/K8WcLj7up1Dvg0ksDgK0NnT3Y0BQgNP69n/mstyr9fn8iWyTjJ4j64Jw5xems7/anrvIzmR2qVHhwW0Mj6YZFALa+v/DYDe/gXd5DUPQDIcCh8VwEsTgkSFUxWJjIfih59c13RXtpFktDIgCd96sJPt3Mc76Gg5ZFIHHIcsMcDEF0MDzIFgRPOl+Wez51Jg4UUYNyG0BDnkQN7ty6Myjk2Bfc3sR5fq6AXX1cD1mmP3QN6B5YzD2AMy+Doi/dtNdfdJ2/UmPHBy5tyOK6aAegwhG2NSjuu+FaryfxB8FU1sfxyR1+5iJBNBA1297xp7K+159+r//YZ35Tjc4LTyiqn0V5ET3HbxuD/eD6mcxPnZS3qYihCmOcDtsiiEYjheM5IHx50hX8ErgnOT4AANsXccDtIiMAHOK5XRSzmY+5/Wk0fhX6k/ETRDNg3C8Ewu1LrS/IYBtOERpYZCpQdwSwbds2PjAwIGHvp1cXPe95x2GrgiJO86ahHgTRPKRknElweBAUi5clr7r1eYzC6y0QqjsCQM+DYkSBsz/2ehNrinkfF34S/kjwWpTgRdev2vUDFgRCuinXYwH8mTr8bueBuhfyuhyA3oLYKjKPf/osxp3/EczkscOvruciCKI2UBAsTueEk/LeL5/47BWwdaeot1egPqPFgzoZSEewP/D6Ul2BL7A8sW4vRBBEbUg8hSjlsXyxeAPOFAHYUtsTGGo2WlX0wxhM7v7sqq6Ef5A7fG3gB+ZMToIglgI8eASNlzm84DN+WfqKm16op1mo9nl8gwNY3usXksEHvb70utxEBo9Bckj5J4glhQmQfrInmRSTmd8DgBtgUEX06lyNuNQXAQwMsPwvzTyR7Eq8sZAt4i9saIMCQRBxkML1XF4s+CeSaTifXX7LLNbmKGEwJjVpALrqj8nsu6av9lLe5QU8opuMnyCWCYbGHyT70qcXsvA+9SJq7BasyQHA+k0qYuCc/SZPupiE1BRuEATRaBiAUOv+b6pn3lybTcZOAWxoIfd8Kp0H9kIi4Z5RLAaCCn8IYhmRUuIYMQGQTXjsfHbFzcewSC9ueXD8CGDnFvWzOcnemexKnFEo+Lj6U+FP1cKNaoUd9O/pGi7iHmDAAin8RE8yncuJ9+KU8YHN8e06/i6ACf8ZZ78MnoObgcYBEASx7EjVmvfLDOArcuRAbBEwbgrAJD7lzi08d+bGnydTiU35XJGq/wiiBZBSyoTnsEIxOJlyes9jV2+fwnodNTegCrFSACmx2QBk/oxzz2ecX1zM+1T4QxAtAlp6oRiIVDqxNhfMXKle1s6tsWw7XgpgCgwkBNekelI8N22HfhAE0RIwKSDBGcvJdwDAgzZlr0YsL2FhXF4VO2kgCGIJYQyExJj/KvVLY+oAsTQAm0/k9nz6sWTae2suWwwYFQARRMsgQYqk5/J8ofhqajK4gL3nzrxuFzi1DlA1BbDGL+/7n/05kb8gKARYeMDR4RAE0Rpgh16xgE15/Iz8au9sAHheyoGqZcExUoABZemFdPBa13XX+EWB8mJrvGuCICxYDBQk0wkHRHCRejDGoJDqDmBgUP2M5MFr3ZSnQg3sQqTrThCthpTgcozQz1evzNTunIqqKQBs3gyw/SH0AOcBHvWBZVtVdxcJglgW0DYZe13c3109AjDIQJwV90kJglgOGEAgUbfbqH775kurLtWxHQBjsKG2PiOCIJYYBkKgELhO/979VR1AjBQgNPv1IAKMMPQIMoIgWgo1rk8IkCDW4gszo8Ixb1/QYGNEAAPqP5YM0qgxEATRumBPkJAyJXdtq76463beUxI2FEiQ60HgKEJ9EjBBEC0HCwJ1Xt9qSE71qYW7yqIdy0soBNPqPwUBBNGalOxTQpCMZanxHUDZ0AKCIFqP6GCReFRLAQiCaGPiRwC1OxeCIJYSa6M1zOqK7QBsQhErsSAIYsmpZ42O7QDqenaCIJaOOjxAfAeg4graBiCI1iVqn5OxXmYNDoComVrzJaqwIJYYcgDNoMLwq7VPhierR/87cgbEEkAOoNFEjLjM8E8RDahJbhGUQ7APkSMgmgg5gEYxn+FHH8MpSmFZpu3PMD+gOqxKlm4dAjkCotnEdwB1KIwdwwLGH0YA2ELhZ9QxiupHhQ+MewBO0lwic8aq8QHMtFuQIyBqog4bje8AiKoog1f/L63s+L0UPiQ2vgPcdZeBlAEEUy+DP7Ifgukj2LsNzE2Z/1Y1cuj/Ws1z1R6BHAHRLMgBLJbQ1q3xlxqm0JxFMQup898Hide9D0DksEkb3A2XQ/Lc/wjF0QOQP3wfBBMvAXOTwJwE9nIDqxAMbHqgHYH5G2kERAOowQGoVuBIHkvo5dnqdfYbHMmkl3Dp54F3nQ6JszcDFKdAz1M1MA7e6W8Gb92lUDj6GOQO3QdBZgR4ohuAO6WfVSEBigTMTHiXgHpCqBhUH/1OdAoqBai00VOryDU4AGIOYe4fCf3VB4D/ZyD8PCRWnw/gpgCKs0oDKKOodYHEudeCd9obIXf4ASi8uhtEPqMdQWj8mA5ow1euBZ/f6gWRiKPKZ00Qc4jtAOrQFzoEu+KXnK+OANRkFuBdGxY2TOsQCjPAvC5Ib9oCiTOvguzzP4Di0FM4jQW4h4OYpD6HRX3FBAHdi9EH8Hv1LW0ddjr12GhsB1DXs7c7pahfi324SqsIzHzFiD9U+k8BOgIZADoCp+cM6Lnid6E49DRkn78H/IlDwN0kcDdh8g09lVF9HhgZYKqhvid9oOOpwwPEdwBEOZWFPeHFt1qJsVHHizlGCa0ZxzoX1Ghn77TXg7fuIsgfeQxyL/4I/MwwOIkuAO4aHSbyAuyOgRnaZBKF0EkQxELU4ADqcC8dgVr7zTvV3+sIQD/KvO7ahFMVzzOw+kDy3M2QOP1yyB66H/KvPAyQnzb6gCksYlJrAqHZM6MPmDSBdgs6DGun8ajBARCV2H1/nfEbNxAxfjWQUcfntV+8qD7gpqBr069D8sy3QvaFe6B4/En1lBwjAutolCOo0AdMiTFVFBILQSPBGkEk/A9jAasDLPb5y/SB06HnzR+FnrdcB07/ayHITYPwC3rL0WoPNgKxAkVYmFQqTiIIS+wIAAUtKgOIEBUAIyUS+jrpI1QljlGfIxbUQ4U+sGETeGsvhPyRvZB94YdKH8BogHHXbBeatECJhPpQB71tSGlBOxPap4SY0wAgvgPQ2KEghKaU+5eSABHm/zoFaOC1CvWBrKof0PrAGyF7eBfkXnoIIDcNPNmtdwbQ2E3tgK4s1BuHlBa0O7UtOvFTAFzSUIGu8Re0JXOMuhRehw1/KjdvpPVHKNMH0tB1ya9C/9tvgMSZbwVRzEFQyKi1XheGmddhtAn78Rm5suTHmvRSiaUEt4gdbaOTDZ4IFIz8HIQ8B8DBcwdxZQvqE7fagYixlPb+bSWQruJVjgC/NvP9hvrANDjdG6Dnzb8DxZFrIHvw+1A8eVDVDmCPgX4xFfUDCzUa1aFXEssNfrYcgLkgs2MQjB8GGB+P9aLiawDFLAQnn4PAGQan/1y9vSX8UkUKESGaGjQbTPQdgKCoagi89ZdofeDVxyD7wr0QzJ4A7nUBd05RP2BSA9otWGmYHSZsLfdzEEy9ACw/AtIXAP39sd5MbAeAHoZxB2R2FIL8JPDeM4H3nAnql4ui+WW0fIQ0OP2vSpk+wCB57ju1PnDoAci//BAEYf0AVh3qiKCy9Zj0gZWENEVhAuTMUQimXlXNZ5Dwatp1ju8A8BcpWRlXkgCCicMgsHut7xzgaUoL5tLU4H9hyvSBJHRt+lVInnW16i/IH/0Jtijp+gHTw4D1A2FHoZlMVBpRZjsQOzfbaz1Mno/DZXJjICZfBpGfBIZRoLLN2jp2YzuAUh1gKeyQxQwEJw+ASK9VjoAlerU2oIrg2z8aiNZGzvv9MvkARbR+oGsd9Lz5I5A8622QOfg9KI4+G+oDuFOg9wxMX4EpKNLPUXrcfuzEcoGfEFerPtqdmHoFZGZYp+DcK1WgKhdf/dhvS2wHMO8KpxRHAJk5CUF2HHj36cD7ztLtr6gPmD52Yrmw9QNGH1h7IfRf/UnIH30cMs/fC8H0MRUNKH0AaxZ0TXHou8sHkZQmFGnnsFzvqcOwNoSpdlAAMfEKiJljOu1Wu3JhIlcX8R1AdIkLMUschh7Y/jp9FERmFHjvGcC7zwDARph2FAqjK3vVMKCuz6WxWH3Ax/oBBsmz3w6J094A2UO7IHd4FwRZXT+g1w0dQoYzTMNGI13pUDbCnJxAE7GRNjrnAMTUURDTR0B9hvgY8+Y2hc1ro6cmvgM45bObu1wpzUUQE4dAoPrcexbwrvX6BbejIzil9avYqEGVgA0i1AdmAbsUuy75FUhufAtkD6I+8Ljat6zUB1R/gdEJqJBoKbCGj1OhpArzBQp8hWm92zPfbs68NLgOIJZ3iYYrfg7E2HMgp48C6zsLeHq9bncVWD9g3uTiopflI24E0KoofUAAYP0A6gNXfASS57wdss99HwojB4A7nppBoCoZTVqgIgKbBphoIIwOImlDGBW0QuSzEghtwFwwFdbrtFpMvwoyP6XDfEwB8GdUefkCNDcCiIl6fUawYI4SLOTosyCTx9TWIUuv1Z4MHUG9nXJEA6ioH1hzAXjXfALyR34CmYM/AH/6SKl+wKQF0ZDf1gyEW4d2RhlRG9YGTBots+MgZo6AzJlCHvW4KTJrArFTgDqci6k+w+0JUCGMOPnvwBJ9uoZAOYJ2TQ1WEHP0gWsgcfrrIXtoEHKHHoAgN6X1gbL6AbNvMJ8+YBco0geqEMnxMdTPjUOgDH/C2I01zfihVD02GtsBhKtATXtbeBfYQy902wGGNEF+CkSiV+8aKI0ABQ2za6Bo8dwg/ExK03/C/dfIRKDartUyE9UHuAtdF78PUhvfoqIBrCrE7V2tD+DbEmo2YTic1FYZlw0qDVsRl/mNtQrRexpDetTLBIjZEaXqyzzm7HghUeCzK77NrWJew9ADxPz52rsBayXyQuyLsluHhWlVUShmjhpHsAHASUTqCKwjIJYUu9IXpoGn10DPm38LkmddY/SB/cC5C9xLaX3AoMVBPblYzSawrcfRtKCjIwKzUOC1RXFPFEHMDCuhXOX4aggUbqkbJ1Fmv/GNuR5qiAAahXlDKjXQGkEw/oLaQmTdpwHv3gDMxUk32EmDgiE5gmUh2l+w9gLw3ob1A08oR+BPvaKmFaNYWIpy7PKvJxOFQmH0IJOOcwKRe51zVa+Pq70yfDsm3oh+y7VjFN8B1JNgnBLr2bRXlH4B5MRLILA4Jb0OeM9pSi/QOwfUdLQsRPUBYJA86ypInHYZ5A4PQvbF+yDITVboA9ZZ689WCYWV1YQd4c8j+T2admEGxOyQqpFBJ6AjAXSeDRb36rDR+A6gmdjtQ1XcEBgvOQQs1Q8co4L0GnPBKCpYFqL6AHMgfdF7IXnmlaqaMP/KHqXfYMdhmLuG+oCuLFQDStp+PqFd7XVbLi5aInMSJBo+Kvq4iGH4b7fzasjTm0kNDsCOkGhmThLdC5Wqt1lkx1TrMYqFvGsdALYhK23RbCPaQzGWgajDXej7tkI5AglQmAKeXgU9b/pvkDr7Gph99ntQGHpGlRRbfcCOItP1A6WZxarXwIYB7bBjEC5eKN7pac4iO6rEPVW8gyjDt8N0IsfDNZjSPRjfRuM7gDrCi/qx3tQURaBOMHEYgqkjwFOrtFaQWhWJCuyosiVKMqPXt5oXaEdUHYevZhC4q8+DfqwfOLoPMs/dA/5kRB9Q4hfmAmEVkZlcbA8yMWmCFbtXDBW5vfB1Z97sMIjcmD7bwUYCKgewN0mTqcNG4zuAZSESVpnSSJVHoYf1uoChVpBeByzRU+p+Cw/gXCJn0LGYRiPMaZU+8FZInv4GyB5+CDIv3Ad+dtwcZKJLWjVG5V6R9QMVIT7u3Rdn1XwMXPFlYVYL1/h+Q3E0/kq8XLS4A4hgbyJbKlnMgiy8DGLqCLBkn3YE6TXA3HSp5Ng6A3OoJtEEIvoAfp++8D1aHzh4L+RefhSgmNP1A5HuIu0GSkKh+t4cc9ZSaUG4dW3yenxxQR5EbljNwlBbeNiVp/693tUK62VWCPEdgIqyaxs20BwiuwcmJ8XqqSA7puoIeHKVKjdWKQK2JSMCX3wD04TQsbdRIdBiCR3BFPBUH/S86b+W9IETP1fTpBysH1BTk9Ef2EKi0qhyLRSafsNl1wdMsQ6ijH4UZPakFvQwxEdwtQ9LdZuX28cmTAHiRx7xHUDLEXmT6HlVqBkozwyZYQicJPBUv3YGyX7jDDAXtQNLLJQqNJQyfeBc6L/m41A49gTMPvt98MdfAp7Q9QOlQqKKtADjAVtEqIsJmjx7IHofmZXcGj2q+NmTaoFR47bwZ0NBD1mi3L6JxHYA6q0u9Zy7uNgXhmGmLawQPgSzIwCzw8CcJLBkP7DUai0iYmRgOuKwrHVuMUu8X1xN/1O3Vnxn3EZYfQCNBiCx8S2QOO1SyB7eDZnn7wMfZ0bg+QXcASaMwZu2Y7tDoO1ehQo6eLOfif1aT4QQjdwUzIzS0rsb0s+pklxc5fEr/l3vY1oVP2L0TXdMtVOmAcbrBo7vAOpRGJecMosz8wvxI0SV1jiDwEko0ZAnVwNDZ4D712pvFn/QbC2q6Tj6BpmXOLsAUeOP6VDaDqu9oECm9IF3Q3LjlTD73A8h99JugEJWHXRaOshElxGrkuLw+hutwJYVVxpeLAcb2Y1Q9wWG7ro1XaCQlzNGj9t2gXZa+mciDTnzhdWxfvcSUkdAEjsCWJlElgk1RUUbueq8Qs0AVyA3baKDVcBxN8FJgSrbVDeNOt+r4q13qjUvgqg+kOyF3jd9GNLnXAOz//49yB9/CjjnqrQ4PM/Q7BLo+YTaEddWSBS1TBPWc0wnhMrfVWVefkKv8sWM3tJEh2Ar9KIrfZsT3wGEXW6t5vbiEslfTIuy2sopzILMTwNMH9XRgdetHALeqOrsA2xQsgUwYbpQGQJYyoKwTo3/FyaqD6w6G/rfdh3kjz0Js//+b+CPHzb9BQmdlkWX+sig0vkdwTwGr6IPVO3R4DNKsRf5KWX8apVXUQY6Bz1oU9s8Pk8LiHn10lki4CKIOrGo8KMKOsZ1BSI+HjqEXuDJvgqHYFMGO+GojvirI4nqAxKSZ14ByQ2XQubww2rr0M+eBCfRbUTdaKJvtgrNQ7qi0BiwWr3tCl8E6UcNftYYvBES7JZeGMi1ws7W8hE/AmhrIjea7cfGx0RROQO1/aMcgqc0A+b16BHoSj9ImN5uvEB2h8GuIis1WloCbKOR0Qe6LvwlSJ15BWSe/xFkUR/Izyh9QJd9Y4ENVwYvcfvQaAsSZ0gUczqML86AKMzoLjvcpisz+Ii6T466jPgOoDK6bVuiRmuERDugIfBB+BMAGRzXpMUkiSkCti+rdCENkidBKlERRST8SprBKanQB3ou/zCkznmbSgvyR58Ehv0F6AjQGQcZrczjCo+Gjs5D5EGKINwxYOr5TN+9Des7ZTumDhuN7QDEkjQDtSIVe59WPzCTcdTMQ9QR5LDKLAQ4ygFIJwVBIEEqVZmcQFXwuuKKXpgCt/9M6L/mY5A//nOYfuJvIf/ybr1liCu/up44ttxEAnhkHZ6So0sJS3vzK1arqp+S/cePPOMfD04YKtysFZFw1beDHTEszY2rMmUZZGs4p6XTMVt0fkF11SVf80ZY+4v/B/re9km1W+PPjoJUqVgSJJ6Ea8fMWfFOHV/X6dewNmJHADqcImG7jPB6mCghrJRCv4o3M6UAdREedDqrCnV63vTb0HXhu2F631dh9ulvgchNqHJjXSlYcey5OvMQo4O6fvPKpo4UgCKApkHectHY7df8mDL4/l/4HKz/jbtUw5HITYMoZEGq1MEUXIaCPjqBRf/2joAcQMOgO65pqEGaPkB+HLx158Oa994Oa//Tl9QsgiAzpvP/qFRjRD9yAtWJnwKoIhgTchEmJYrcdfb78DHTyEJ+oUFgn4cDUERNRULq/HdB8uxrYGrP7TDz5Nf17AFVD6B/XdgyYNoJOoJmFgLVkV60PdFrMl8NINl+E7DbhvlJwPML+jdvA6fnNJjcfbPeLjSagDZ8/AQ6Rwyox0YpBSBWJhgNYMFV/iT0XPn70HXJfwaRwxn7vBT626pB8sQLEt8B2PLshZY9etykBZGvdOM1GVsC7EPXRe8GiZWC2Mlp7kU9iq/09466R2MSXwOoK8Bod6IWHrV8C3mA5mOaflREgOjp1VEdoPPA1Tre2h7fAdSTYLQ70Z2+hSIgorngeHjmQfbFQZABni+pmgc6KvcvW2/wPoxv/zU4AIJoJeychtQ6mN3/bZh68u+BJ3p1X0Dl9CBiQWJHABQAzGWhRZ+uVRPBGQ4yAJbsVfn9xN47YXz3DnBcT+9SV/zqTtoGrOe+i+0AVv5AkCZwqjoAK0ARDQNHu+E8R+asUgeRjO76AmRfegTcdL8Z8SX01yhGIugImlkHQBDLhQrrsRswuRb8qVdhbM9NMPnTu1RnoJtebeYwzJ/2d04VQH3EjwAIYqkxeT5LrlLn7I3v+Us4ufdvIJg6Cm7XKuAepgGlnF+1C6PFk9XHJr4DqCfBaHfi7ALQTmDtqDxfAEv2KGueOvA9GBm8Q80HcJK94HatBYbTl4QwjYOlw0TsWPGOCv0tddhofAdAEE1H6nDfSwPjXZA9sg9GBnfA9HMPAHc98LrXqj0uhqs+TvkydUB2gnj0KwUB8YjtALRz0XOBCI2+JvqKlH9vH6OrFRed57sq3C+OH4KR3V+Giae+DXgGpNvVb4b9+DrMxxHfxvh1yG+OF2PmIHIzORR/VksDnfE5RO/DuMR2AJE7nqgMuUreYG65KXFqInm+yE/CyYfvgNE9fw3+1AmV5zvpVXrFNyPA1FdV56a/6j+ljX+0/Tmrf6fsBFAKQKwYwjy/V3nNyae/C8ODd0Lu+NPgpHoh0btWC3xgjR8Xfj3pRzsDmwKUHlPYdmCzHdiRk4FqoLYIgCAWTTTPT0PmpT0wPHgHTD//kM7ze9YBQwFQpQTGuNUZfnMNviT6h9JfRURAVCO+A4gOvCA0Sg6JdptVzgaMbhMQKs93TJ4/9gIMP/RFmPjpP4EURfBUno9Hgek8vxTe677+0qqvs3qu8n71L/VI8HDxN/G+HQTSSZIVFQIRLYk6PYkDS64GkRuDk4/cCqN7/gb8mRG9n8+6VDEPhvj6xN7yMN+G/treS9GAzf7tDNGSFjC3IJCYnxoiAJoKPAe7uszXFBBGCB2MGtMtdd2+CGD8yW/ByMNfgvyJA+Ck+8DrXqMFPtzas6s+hv3GgENjN+t7aduvFPKXFD/TCFCaCtZ5R7PXYaOxHUAdz932VF6ThfxAx2EbdvAYNZ6C2UO7YejBHTDz4m7gXgq83vVa4AvV/QphL5Lz6/0+O+4vusZHKQ0FDQX/Tgr9DfXYaGwHQBBx0Hm+B8xdBYXR52Bo8E6Y+Nl3VQTgda+O5PmVRl8u8pWF+9GQ3q7w4UpvogGq/KmL+A4gHLXUga51IeYTAVXob65RtFuw3cHBHHiAZ3I1BJkRGH3wThj98dchmD0JXtcqYJyrVT/M50v1PEbUM4u9KerRCr8W/Eq7/BGxTw3+sEVAHRjuzweJgMSSE+b5feoAz/F934ThwS9CfuR51aab6FmjTuoN8/yyld9u8y2w+ts3Y6v+ytwBCX0LOoEaiB8BEEQUm+cnuoGxBMy88BAMPXAbzB7eA04iDYkwz9cNO/MW8EQM34b0VgzUq7vR+NTXUoxP4X7jiO8A6lEY2p0O3QXQgzmSejDH0DMw9OAdMPnM99RKr5V9PCbZn7dyz5qyGlkZ3e9X0T7TZfxRJR9N317n6AHAxFzqsNH4DkA1AuExzKQBWKINQIi9NqUGofa6VrphB/P8tRDMHIeRR26B0cf+DkR2UjfsqDzfFPKEq77O5W2vPhbw2CVc5/uRWN5aum3ri1xVu+q31xVtLKWyMwmTMZ+6BgdAdCyqYQf38/sBghyM/fhvYfihL0F+9JAyfK9n9bx5vmraM/W6+ksp59d5fUTgKyl9FO4vIfEdQB3hRdvT7ilAmOf3ADAXpp+9D4YevB1mX3pcncWX6Fln9vNNnl9RqVcq6Y0q+aU9fUukly8s3gkdAi358anDRuM7AKKjiA7gzB3/GQw9sAMmn7lHNegoZV+dyRsN9ysadqICX2j0pYhAPWb+UVbeU5b/E82mBgdQh3vpCKJLVDQkQFbe8lU+gPMIjOy+CU7++Jsg8tOqbl+F8mX9+aYDL5rzVxTrlNXqR/f3y4p3UCfoiBtmCYh/38V3AGT/c2mnFCA6gLM4Aycf+TKMPPxXUBh/Re3nYzGP3s8vH8WFav6cPD+q60VWdFXYE1X5zfXTp/iuSH/ZWpRUQIirAsZ2AGT/89t/9JpHr1H08ZYmPGgDB3A6MLX/HjjxwG2QffVJcJI94PWuU735ahYf10M5bEivvrcVfGX1+6Utvsj2vSres+G+2fUju28g9dhobAdAtBtmMIc5aCN75ElVyDN54F41mw8Hc6gV3xy1Fe3MK5/IY4w62rATCeVDgQ8fNKu/8g/2ckb2+IkGET8DqNEBrJhlbYlYoSlA2QDOiZdgeHA7jO37RxCFjAr31cKOxT7zjeCqmM5jowG7zWcpCXzG3G24H/1o5pNPiPqpwz5riADqCTA6gYVEwLAxtXWoOGhj9OE7dZ4/cUxN5HG6+4Hh8Vo4vsOO4wpX9kizjq3gMxM4rVPQOwOl5b2k7pPAt/TEKwWK7wDI/ucSJwKoIRxrGhUHbUw+/a8wdP9tkDnyM3BxAGePGcAZ1u0vvKVnUn5TrhvZwCsV+AELO/XmCfWJ5lGHjcZ3AMQKpPygjczLe+HE/bfB9LMPqtl8iV6T55vjtUore6RXP1LcM6dhx3bk2uiAGnZWHLEdgC4GXYk7282j0uG20i5A5UEbQw9+Ecb2fQukn48ctKHP1UPDxbLdsDw33NuPzt+LlO5GRb5IzB9qfPMc0000n8r7MQ6xHYAeCGL+EBoV3s8zFVg9Zq/VEucAYZ6/GkR+AkZ37YDhh/8v+JPHwe1eBSyRMoU8JYMum7przNgO5DCbfib0j+zXW8O31yDan7/Eb5mI3I/KC8T/AOI7AKK1iQ7glALGn7wbhh68E7LHnlZ5vte7Vhs+TuiNHLKBRKf0RNMAbdQmsKdwvy0hB7DisXm+GcB5eA+c+NEtMH1wELibiJfnRzr1KM/vLOI7gHoSjHbnVLsASyCYhAM4kziA83m14o/t26lGc3ndq/QKHi3kMTt0ZYU8VskPi/rKJ++WBnREEnsazNGa1GGj8R0A0TpgaS4zB21kR2H4wS/B6CP/D/yZUTOYI62P10JDxWO05ztayyTtJcFPPVBewBNu45VUP2rYaS9qdABLsKytOHQYEP2npgnXqmwApw9j+/4Bhu6/HXInngW3q88M5qictz9Pt54V7MxEntJBmvpdlIR9a/jmcerWWyE0QQS0onYNAmPbU3YUYET4V9fI/In/UZyCOQM4d+s8//mHyw7awMhgvvA+HMgZpgD6d4Xhv2W+fbyI0dNn39rUY6M1RgDEQsxb+NuAFVMN5nAS6qCN/NABOHH/Dhh/6l/UJB6vZ41pscW6/YVP16ns1Ks8Onu+Qp5S+E+0M+QAmg0m4XWgBD6V56+FYHYIhu+7HUYe+SoEmbGygzailXplK310Hl9kIo+dxBuG+uH+fSTPr+P1EiuT+A6Ajgefy5xCIFOEoR5nIIMAgtkxdTKuOiQzjmVF8/ygCCd//HUYeuAOyA8dVAJfohsHcGKej8M5ojX7dtaeLsqfv5AHieT5VvQz76Ps9TUkdyGWFJt6YtFezHUnvgMgqlKWBqi/CJDFbLT7fWEq8vzpZ++H4/fdCrMv7gWeSKsDNfVJujrP18U8pbDfruRlhTyRuftUyEPMR20OoAnC9oomWgcQQYvpeKCFBJGfrfoWowdt5E48DSd+dBuM/+xflc3iQRuqzdbO2w9X/cixWsb6rdO39flW9NOvxkIHbbQtzawDqOO5255SMK2PBJmvLghn52vmxtTRAZx40MbQ4M0w8ujXIMhO6jxfTdGxyr4N901dfkXDTmjldmRX1OgjDTv2ldhwf+6rIlYq9dhoDRHAAstdx1Op/+tcX4IAnkhB5vBjAP4MMOaobTpbL4Bjt7CCTxYzcPLRr8DQrr+E/MiL5kDN1XpLD40YC3kq9/LDfXx0BqVTd+y2XjhkM+IMwvU/PGeLaF/iu/X4DqAe99LuWBEQDTLa/Ic6nBTgeGnIHTsAY3u+Bmve+XEAKGLjrRq+KYtTMPWzf4HhXV+CmcMVB22UjeMqFeaolt2Ioq8696J5vp3IY4jaOk3e7QDqsNH4DoCoirZPNEs0TC0COqkeGLr3JsiffAl6N70LpF+E7NFnYHL/DyHzylPAHMdM5BEm3C+V7pbU/MoBHdYRVJTu6l9fUc1Px2gTC0MOYBGoUD8abYUVdqWUHx/irgvjj34VxvZ8XTtpvwA4jdfr7te/3bTo2j39UkdeueGHq380z7fqHhk+UQfxHUAd4UVHoBZ7pvf5w1kMJV1Ar9ES3K7V6mescCjViq8HcGrDLl/Nw0IeW75rrF85icj8vfC/t3P4aDBH51KHjcZ2AChq0fHgcwmlUSUCGGtVX41DsPoA+NrQjZMoE+bD47IqBnBUHJ+tBT8TNJgnKx20UfHviI6jZP/NEAGJebFrvdbjzVhsY+rq7/Y8DH0sjs4ZIhWBJUcwNwKoLOQJ/zMK94kGETsCoKmgpyDqcCO7pcqkbWoQxurG0G20YLCOIBrqG5FfP2Z+Xj9n6bWEGkB8p0+0K81MAYhTYMIAFQVg2F6WCtgxm6WUwAQIIaWVvTSNx+79258tn9NDyj7RGOJHAPW4lw4hWgpUSgnsVqCJ/O0OgZEKkDIdwGwgho+XLN84CCsfxmstIDqZ+OFgfAdQR3jRSZR2AIzBR8L/MqKn5USIyAKGSKpQueLH/3yJTqIOG43vAJoz5Kq9mFMXoMP/OKN0tKpfHuirTCKq+hPEKbD2j5vLMbuBa3AAdXiXjsMK/dZbRmr2o4/NoXLKbrSgyEKrPlGNOmy0pgiAqIIxUpvbh7MBq6Xt86n6ZPjEElCDA6jDvXQ40Qk780YAC+gBBLE44oeL8R0AlgFicoF/5ipWRBXmvWTxPyeCqI5Zo5mUjCUiteGnoJpWYEvckZOO7kel25YgWhPp6JVm8qypvhn8ptocyuoRwEC4wzVry1oJgmg9IrtGWbb9QCHOK6zuAC610as8qY6RxpiAIIjWQ4LEk54FwLgK1fWwqFPaa7UUAAb321J0OVz1hwmCWFa4MlI2iv/cubW6fVe16c2lt3NEeZVlfXsEQSwE1qFpmU4cxX+u31Rdrq+aAgza3yb44SDQE6rpIyCI1kN1muOZIBJexFcXWbwXJE4EoMbWOKJ4KOcL3AKs+t8QBLEssEBInDCnHMBguHovTNUIAAZAwnaAWcEPJ30x5XHW5wuQFWXrBEEsL2iTznReSib951QEsBkEPHTqFxUnnLft7fLQ5zY+2ZVgb5otSMEoEiCIlgHHTSZcYHlfnki74nVnbj+eacguAGb9g9vAwW8Yk096jupYK02zJAhi+WEgki4Dh7GnlfFvA9wRrKrZx8rnrZggJf/J8r9TgiDKQDMXIF3GcNj0E+bfxbLt6hqARq34ksk9M3mBYqPD9ITrOCkEQRBNBsX/YiCY4HK3+lUHqq/+SCwvwbbrJxsfPu1ZP5CHUsrVxPsFBEE0F5wy5znAZ/JiKuXLH6vfdne8ND2WA8DFf9c2cK/8yhNFJmFXylW6IB4UUD4qkP5O14PugeW4B0TaRVWePbbxpmMn4+b/SNwUADZfqld8IeQ9voDfUdOuKQEgiOVHgsRO3UDIH5gZtLiwxxLqYzsA2KKfUKS6H5jOz570HL62GGDjMbkBglhG0AbdqVxQ9MD9VzOWMpbxx9YAENxSkHeDc+H2F6YA4AfdHsMR+PrAe/pD14DugWW5B6QE0eUxGQi595ybXjmkwv/tTXAAUYQPf+cLdRpeXA2BIIgmgFtyLmdMCviGefqabLKmH2ZbQWCOMTVxxuB0QRxMe4yjB2rC+yIIogqq+s8BZyIXjOcLznfUjw8AtuzFpiYHoIKcbeDgbgAH+NuUq86po90ACn+XJfyl6w5Bj8fxOuy87LYjY5iix6n+ixJfBDQMGHWRF/2vTUj4nMOhO6CiIIJYcrAfZ6YQCC79v8RfvnNn7S+h1ggAtm8HgZ7mtX8xckJK+LveJMeioJrCDoIgFokEvyfJeT6Ae8/785Gf3b0FnK07a7fDmiMAxX49e+CwYHfM5MVHOYBjKgOpMoAglgApgQeBBCbEX+Cv27IFQ4Daf3HNEQCithm2AD/v5mPPFX35zb4U54LEQIJYEjDi7k0yPlMQD15w89AutfW3tfbVH6nLASg26TMDJHP+13Q+yKiyADUxmBQxugZ0DzTzHmAgWSGQwDm7EU1x54H6I+9FhexKddwKwQs3nPanq7ucz41lhI9VSUviBgmiA5ES/FVp7o5lg3+46OahD1sbrPdSLM4BYD/AALBnM2u7E9zd73G+Me+r8mBedRIBQRC1Il0c8sEg4zl805l/euwI2l8tlX+V1J8CmPJgPDjkkptPThd89umkqw4iUgMDKAqka0D3QAPvAXwqgbk/54UABjZ+/tirsLO2st/5WFQEYLFhyHOfOf1bq9Ns63hWBJwxNUaMIIjFg8JfT5I5MwWx94IvDL0dtgJnO1UV7qKC7cbk67gtuA348QJcN5MPrk25bG3ep8GhBNEIUFl3OUDBlwXJ2G+rxrxtYXy1KBoSAajwZAs4bCcEz31mw/v7k/w703np1zJvgCCI+UHhb00Xd0dmgz+85Nbh2xcr/EVZlAYQBY0fpwZd9BfD/zyelTvWpLkrBKATIAiiTtD4V6PqPxt8B40fbazePf/5aJgDQDZvhwC904nei2+YyAaP9KeZK6hMmCDqAvP+rgRzp/LiBS9I/zam2YMxJ/3EpWEpgMUOJDjwh+tek3L5PsdhZ2QLUnDeWGdDEO0Mttm7DjAOkM35cPUltw0/XW+9/6loaASA4J4k6gGbdoweLwb++0HKTMJRZ5XT3ACCiAH21bgcRIIzli/Ch9D4MfSvp9mnGg13AMoJWD3gtrHHZwrwIc9h3MHjhGiUOEGcEjR+nO/Zk2TubEF87OIdw/8it4F77fbm6GkNTwGi4Atn28E/8Kl1H+jxnLsKgRS+AMZpkChBzAGN3zHGP5GX11986/Ct1oaadbma6gCQcifA7yoEIPAIY8YwvVlUDQNBtAm4sS/Vyt+b5Etm/EhTUoAoGAHs+13wNt02+o8zRfHBhAPc5cCFkKQJEAQuklIKXA37ksydyAdLsvJbmh4BWGwk8Mwfrv/1Xg++LiXryvoy4EyfPEwQnQhu9XkOOC5nkC3K6y7eMfKlZof9UZoeAYSeZjv4+MYu2zHy7akivEuCPNaXZI6QzRE3CKLVwSKfrgRzOGMz2QK8H41fFfo0SfCbjyWLACojgf1/sOqcVNq7qzfBrhnLygDPGFDiIMkCRDujj+7B/wWr0sydLcrncgX5wUvvHP3pUq78S54CRLG1zHdvgcSVZ6+7NeWwj2V9CYUAKCUg2hoM+THt7U8xmC3Azpls4ffe8OXJcVz5m7XVdyqWPAKIRALhEUYHP732wwnOdiQctm4qJ3G6CaczB4l2Qs3K0y29blHIbNGHz124Y/Q2fI/NqPCLy7I5AESdZHq3HmioUoKUe3uXy34l66vWRxwvhgLhsr5GglgsmOs7HNy+JIOsLx7KFZ1PXHzH8M/R8LfcDaLWwzwaSUsYV7S98cVPrvsIc+B/d3nsjMmcxOrBwDgCglhRSFCH5/JVKcayRTkJUv7peTtO3oJr33KF/JW0hANAtm0DPmB6CZ66/rQN3dL/HJfw+ymPJ6byqohYAAPOKCIgWhxj+AxHd+cxoZXwDV/ygYt2DB9SUe+2xc3xayQt4wAsdrAI/v3AJ1ZflnT4nwDA1rTLYLogQc0YYICtBS332onOBXN8JiGQDNy+BANfAvhC/jAAOXDhbWOP4ZVplVU/SksakZo2rGeeKUdw8FNrrnaBXyek/PXuBEtmikojCMyrp6iAWC5w01oNwXUdcHo8BjNFKTnIfwMBX3zdHWP34QvDXH//JpB4rN5yvdCFaEkHEEYD23Shkh17/Nwn11ziMvjvINkHUgl2Fl74TFFCIMJTUWj3gGgqag+fgWAScPy92+UxwHl9s0U5woB9Rzrw1+ffMvoEvohoWtvUF7UIWtoBlDmCA8DCiODja/o8zn9ZMvkhIeXmLo/3oDPAWoJiAIKBFJIxxvCj0p2HK+J9Ei2HOuuKMRCqWwcYdx3gmI46HGAmLwucyUcZ8Lt84X73wjtPjOA7wIULT+tpRv9+o1lRhmFGIvFowcTRT6w+O8/hl4Rk7wkkXJNy2QYcQBIIgHygHIIVZXSNoW1FRucQ/TvRmdgZFbYGtfR3POTC8RyAhKNXebyXcr4c5wCPA4N7mcPved2towfDhWoLOHhk3mIO6lhqVpQDCC80mvEW4JUX++XP9q8uFtw3g5D/QUq4Ukh4vZSwEeutXfNOhVSDSQBrj9G7B+oUE6ITwY/ewfpztHSG1Wf6K4L3x2xBnexxzGHwDOP8CUeK3YGbeOL8W4aGw3tRAhscAGfzgNquXnE304p0AFEwz9oMwEcOgKwMuV751MZ0keXOCoryIgD5OvwjJJzJGVvrC7mBMZYAgNX4qa34C0HUisSdJAkwxZnMArCTAIB/jgHIFx3GXpRcHuxxEi+95pah2eiT20h0M4BYSav9fLTVfW8jg8FNwOZzCJXgnIL1a/p7JidrvXeIdqC/HyA/O5m56E7In2rpDg3+AEhY5sq9RtNWDqASW3SBAiI6Bfz3+CEOtOiWDLF8YCi/cyvw9ZH7BFNM2K4ihRUX2selrR1AFTD8IzoZk/sZI6DbgSAIgiAIgiAIgiAIgiAIgiAIgiCIduD/A8klBHQ2fkFiAAAAAElFTkSuQmCC" alt="">
+  <h1>Amber Player 使い方</h1>
+  <input id="q" type="search" placeholder="使い方を検索（例：字幕、ボーカル除去、HDR…）" autofocus>
+  <span id="count"></span>
+</header>
+<div class="wrap">
+<nav id="toc">
+<a class="l2" href="#_1">はじめに</a>
+<a class="l2" href="#_2">主な特長</a>
+<a class="l2" href="#_3">機能の説明</a>
+<a class="l3" href="#_4">再生と操作</a>
+<a class="l3" href="#_5">プレイリスト</a>
+<a class="l3" href="#_6">メディアライブラリ</a>
+<a class="l3" href="#_7">外観とテーマ</a>
+<a class="l3" href="#_8">シーンモード（ワンクリック設定）</a>
+<a class="l3" href="#_9">ハードウェア自動調整</a>
+<a class="l3" href="#_10">画質</a>
+<a class="l3" href="#hdrdolby-vision">HDR、Dolby Vision とホームシアター</a>
+<a class="l3" href="#_11">音声</a>
+<a class="l3" href="#_12">字幕</a>
+<a class="l3" href="#_13">ネットワーク</a>
+<a class="l3" href="#_14">ツール</a>
+<a class="l2" href="#_15">ダウンロードとインストール</a>
+<a class="l3" href="#_16">初めて使うとき</a>
+<a class="l2" href="#_17">既定のショートカット</a>
+<a class="l2" href="#_18">フォルダー構成</a>
+<a class="l2" href="#_19">よくある質問</a>
+<a class="l2" href="#_20">謝辞</a>
+<a class="l2" href="#_21">ライセンス</a>
+<a class="l2" href="#_22">作者</a>
+</nav>
+<main id="doc">
+<h2 id="_1">はじめに</h2>
+<p>mpv の画質と対応フォーマットは最高レベルですが、画面はほとんどなく、設定はすべてテキストファイルに書く必要があります。PotPlayer は使いやすいものの、機能が多すぎて見つけにくく、設定が PC に合わせて変わることもありません。</p>
+<p>Amber Player は両方の良いところを目指しています。</p>
+<ul>
+<li><strong>mpv のコア</strong>：デコード、レンダリング、シェーダー、スクリプトはすべて libmpv に任せています。今お使いの <code>mpv.conf</code>、<code>input.conf</code>、lua スクリプトはそのまま使えます。</li>
+<li><strong>PotPlayer の操作感</strong>：大きな右クリックメニュー、独自描画のコントロールバー、プレイリストパネル、そして豊富な便利機能。</li>
+<li><strong>見つけられる機能</strong>：<strong>F1</strong> を押して「字幕」「速度」「ボーカル」などと入力すれば、どの機能もすぐに見つかり、その場で実行できます。</li>
+<li><strong>PC に合わせて自動調整</strong>：GPU、HDR ディスプレイ、オーディオデバイス、ノート PC のバッテリーを検出して適切な設定を選びます。mpv のオプションを調べる必要はありません。</li>
+</ul>
+<h2 id="_2">主な特長</h2>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>🔍 <strong>機能検索（F1）</strong></td>
+<td>すべてのメニュー項目を検索でき、Enter でそのまま実行できます</td>
+</tr>
+<tr>
+<td>🎬 <strong>シーンモード</strong></td>
+<td>アニメ、映画、スポーツ、音楽、講義、省電力をワンクリックで適用。動画の内容に合わせた自動選択もできます</td>
+</tr>
+<tr>
+<td>🖥️ <strong>ハードウェア自動調整</strong></td>
+<td>GPU の性能、HDR、オーディオデバイスに合わせて自動設定し、mpv.conf の中でこの PC に合わない設定も確認します</td>
+</tr>
+<tr>
+<td>🎤 <strong>AI ボーカル除去（カラオケ）</strong></td>
+<td>UVR MDX-Net モデルを使用し、GPU による高速化に対応。処理が終わると伴奏トラックに自動で切り替わります</td>
+</tr>
+<tr>
+<td>💬 <strong>AI 字幕</strong></td>
+<td>字幕のない動画でも、SenseVoice／Whisper を使って PC 上で字幕を生成。同時に翻訳して第 2 字幕にできます</td>
+</tr>
+<tr>
+<td>🔴 <strong>弾幕</strong></td>
+<td>巴哈姆特動画瘋、bilibili、ニコニコ動画、YouTube のチャットリプレイに対応。ローカルの弾幕ファイルは自動で読み込みます</td>
+</tr>
+<tr>
+<td>🎨 <strong>多彩な外観</strong></td>
+<td>ACG すりガラス、PotPlayer、Modern X、IINA、Windows Media Player、YouTube、bilibili、Apple など。コントロールバーのレイアウトもテーマに合わせて変わります</td>
+</tr>
+<tr>
+<td>🎵 <strong>音楽ページ</strong></td>
+<td>大きなジャケットと同期歌詞（<code>.lrc</code> または埋め込み歌詞、2 か国語対応）。歌詞をクリックするとその行へジャンプ。単語ごとの時間がある歌詞はカラオケのように 1 文字ずつ色が変わります</td>
+</tr>
+<tr>
+<td>⬇️ <strong>ネット動画・音楽のダウンロード</strong></td>
+<td>URL を貼り付けるだけで動画や音楽を保存：順番待ちと同時ダウンロード、画質と形式の選択、MP3 変換、字幕、プレイリスト（yt-dlp）</td>
+</tr>
+<tr>
+<td>🗂️ <strong>メディアライブラリ</strong></td>
+<td>動画フォルダーを映画とシリーズのタイル一覧に整理。話数を自動でまとめ、どこまで見たかを記憶し、ワンクリックで次の話を再生します</td>
+</tr>
+<tr>
+<td>🕶️ <strong>プライベート再生</strong></td>
+<td>ブラウザーのプライベートウィンドウと同じ：最近使ったファイル、URL、再開位置を残さず、保存済みのログイン情報も使いません</td>
+</tr>
+<tr>
+<td>✨ <strong>高画質化とフレーム補間</strong></td>
+<td>ArtCNN、Anime4K などのシェーダー、RIFE AI フレーム補間、NVIDIA RTX ビデオスーパーレゾリューション／RTX HDR</td>
+</tr>
+<tr>
+<td>🎞️ <strong>HDR、Dolby Vision とホームシアター</strong></td>
+<td>Dolby Vision（2 層 FEL を含む）と HDR の出力または SDR 変換、再生開始時のフォーマットバッジ、アンプの対応形式を検出する音声パススルー、DVD／Blu-ray のディスクメニュー、動画に合わせたリフレッシュレート切り替え</td>
+</tr>
+<tr>
+<td>🧩 <strong>不完全な動画も再生</strong></td>
+<td>ダウンロード途中、一部が欠けたファイル、壊れたファイルもそのまま再生。シークバーに欠けている区間を表示し、欠けた部分は自動で飛ばし、続きがまだないときは止まって待ちます</td>
+</tr>
+<tr>
+<td>📸 <strong>スクリーンショットと書き出し</strong></td>
+<td>コントロールバーのカメラボタンでワンクリック撮影（字幕入り・元の解像度）。A-B 区間を MP4／GIF／MP3 に書き出し、ファイル全体の変換もできます</td>
+</tr>
+<tr>
+<td>🎄 <strong>祝日ロゴ</strong></td>
+<td>クリスマス、春節、中秋節など 8 つの祝日に、待機画面のロゴが祝日バージョンに変わります。テーマごとに専用のロゴがあり、好きなものを固定表示することもできます</td>
+</tr>
+<tr>
+<td>📝 <strong>字幕ツール</strong></td>
+<td>フォントの自動読み込み、フォントチェック、音声による自動同期、タイミング調整、2 か国語字幕、オンライン検索、機械翻訳</td>
+</tr>
+<tr>
+<td>🌐 <strong>ネットワーク再生</strong></td>
+<td>YouTube、bilibili などの URL を直接再生（yt-dlp）、ネットワークカメラ（RTSP／RTMP／SRT）、DLNA、IPTV、LAN フォルダー、スマホリモコン</td>
+</tr>
+<tr>
+<td>📺 <strong>テレビにキャスト</strong></td>
+<td>DLNA 対応テレビや Chromecast にキャスト。再生できない形式は自動で変換し、字幕は映像に焼き込んで送ります</td>
+</tr>
+<tr>
+<td>📖 <strong>図解マニュアル</strong></td>
+<td>スクリーンショット付きの 37 ページ。目次・索引・検索付き：右クリック › ヘルプ › 操作マニュアル。日本語、英語、繁体字・簡体字中国語の 4 種類があり、表示言語と同じものが開きます</td>
+</tr>
+<tr>
+<td>📦 <strong>ポータブル</strong></td>
+<td>設定はすべてプログラムの隣のフォルダーに保存。USB メモリにコピーすればそのまま持ち運べます</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="_3">機能の説明</h2>
+<h3 id="_4">再生と操作</h3>
+<ul>
+<li><strong>機能を検索</strong>（F1 または Ctrl+K、右クリックメニューの一番上）：キーワードを入力すると該当する機能がすぐに一覧表示され、メニューの場所、ショートカット、現在オンかどうかも分かります。
+  英語（<code>subtitle</code>、<code>speed</code>）でも検索できます。何も入力していないときは、最近使った機能が先に表示されます。</li>
+<li><strong>長押し → 一時的に倍速</strong>：→ を短く押すと通常どおり早送り、0.35 秒以上押し続けると 2 倍速で再生し、離すと元に戻ります（bilibili や YouTube と同じ操作）。設定 › 操作とショートカットでオフにできます。</li>
+<li><strong>よく使う機能</strong>：指定時間へ移動（Ctrl+G。<code>1:23:45</code>、<code>90</code>、<code>+30</code>、<code>-10</code> の形式で入力可）、ブックマーク（Ctrl+B。ファイルごとに保存、管理画面あり）、
+  コマ送り（<code>.</code>／<code>,</code>）、A-B リピート、映像の回転／反転／拡大縮小、再生終了後の動作（一時停止、終了、スリープ、シャットダウン）、スリープタイマー、
+  DVD（VIDEO_TS）／Blu-ray（BDMV）／フォルダー、圧縮ファイル（zip／rar／7z／cbz）を開く機能、現在のファイルをエクスプローラーで表示。</li>
+<li><strong>時間表示</strong>：コントロールバーの時間をクリックすると「経過／全体」「経過／残り」「カウントダウン」を切り替えられます。設定 › 画面表示（OSD）でも選べます。</li>
+<li><strong>フローティングコントロールバー</strong>：全画面またはフローティングモードでは、マウスを画面の下端に動かしたときだけ表示され、映像を隠しません。シークバーのサムネイルはコントロールバーの上に表示されます。</li>
+<li><strong>OP／ED のスキップ</strong>：チャプター名が OP／ED／オープニング／エンディングなら自動でスキップします。チャプターがないときは「85 秒スキップ」が使えます。</li>
+<li><strong>マウスジェスチャー</strong>：左右ドラッグで早送り・巻き戻し、上下ドラッグで音量調整。画面の左右をダブルクリックで ±10 秒、中央をダブルクリックで全画面。</li>
+<li><strong>ミニモード</strong>（Ctrl+M）：画面の隅の小さなウィンドウに縮小し、常に手前に表示、コントロールバーは隠します。</li>
+<li><strong>多重起動しない</strong>：ファイルをダブルクリックすると、すでに開いているプレーヤーに渡されます。エクスプローラーの右クリックメニュー「Amber Player のプレイリストに追加」でリストの末尾に追加できます。</li>
+<li><strong>タスクバー連携</strong>：タスクバーのボタンに再生の進み具合を表示。サムネイルプレビューには、前へ、巻き戻し、停止、再生、早送り、次へ、全画面のボタンがあります。</li>
+<li><strong>mpv と同じ操作</strong>：キーボードとマウスの入力はすべて mpv に渡すので、<code>input.conf</code>、uosc、スクリプトはそのまま動きます。コマンドラインで mpv のオプションを直接指定できます
+  （<code>AmberPlayer.exe --fs --sub-file=a.ass movie.mkv</code>）。</li>
+</ul>
+<h3 id="_5">プレイリスト</h3>
+<ul>
+<li>右側のドッキングパネル（F6）：ダブルクリックで再生、Delete で削除、ドラッグで並べ替え、検索（Ctrl+F／F3）、再生中の項目まで自動スクロール。</li>
+<li>同じフォルダーの動画を自動でリストに追加（PotPlayer と同じ動作）。並べ替えは自然順（第 2 話が第 10 話より前）、日付、サイズ、ランダムに対応。</li>
+<li><strong>マイリスト</strong>：複数のプレイリスト（<code>.m3u8</code>）を保存し、ワンクリックで開けます。</li>
+<li>ネット動画の分割パート、シリーズ、YouTube のプレイリストは自動で展開します。</li>
+</ul>
+<h3 id="_6">メディアライブラリ</h3>
+<ul>
+<li>右クリック › メディアライブラリ…：動画を置いているフォルダーを追加すると、タイルの一覧に整理され、サムネイルも自動で作られます。</li>
+<li>同じフォルダーの複数の話は 1 つのシリーズにまとめます（シーズンのフォルダーもまとめます）。クリックすると話数の一覧が開きます。単独の動画は映画として扱います。</li>
+<li>作品ごとにどこまで見たかを記憶します。映画は前回の続きから、シリーズは次の話を自動で選びます。「続きを見る」には途中まで見た作品が並びます。</li>
+<li>作品名はフォルダー名とファイル名から取得し、Kodi の <code>poster.jpg</code>、<code>movie.nfo</code>／<code>tvshow.nfo</code> に対応しています。インターネットには接続しません。</li>
+</ul>
+<h3 id="_7">外観とテーマ</h3>
+<p>色だけでなく、<strong>コントロールバーのレイアウト、待機画面、角の丸み、フォント</strong>もテーマに合わせて変わります。ダーク／ライトはメニューの一番上で切り替え、すべてのテーマに適用されます。</p>
+<table>
+<thead>
+<tr>
+<th>テーマ</th>
+<th>コントロールバー</th>
+<th>待機画面</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Amber I（既定）</td>
+<td>IINA を参考にした中央寄せの配置：再生ボタンが中央、ボタンがそろい、左右いっぱいに広がる。Windows のタイトルバー</td>
+<td>ようこそ画面（続きから再生、最近再生した項目）</td>
+</tr>
+<tr>
+<td>Amber II</td>
+<td>標準の 2 段（上がシークバー、下がボタン）、琥珀色のアクセント</td>
+<td>ようこそ画面</td>
+</tr>
+<tr>
+<td>PotPlayer</td>
+<td>上段にシークバーと音量、下段に ▶ ■ ⏮ ⏭ ⏏ と時間。マウスを乗せると黄色に</td>
+<td>中央に灰色の大きな円と再生ボタン</td>
+</tr>
+<tr>
+<td>Modern X</td>
+<td>大きなタイトル、細いシークバー、中央のボタン、チャプターの目印。左側に縦のツールバー（全画面ではフローティング）</td>
+<td>左側ツールバーと中央の三角形</td>
+</tr>
+<tr>
+<td>IINA</td>
+<td>中央のフローティングパネル（再生ボタンが中央、左に音量、右にその他のボタン）、時間はシークバーの両端</td>
+<td>ようこそ画面</td>
+</tr>
+<tr>
+<td>Apple</td>
+<td>角の丸いフローティングコントロールバー。メインウィンドウとダイアログが macOS 風の枠に</td>
+<td>ようこそ画面</td>
+</tr>
+<tr>
+<td>Windows Media Player、KMPlayer、GOM Player、YouTube、bilibili</td>
+<td>それぞれの定番レイアウト</td>
+<td>それぞれのスタイル</td>
+</tr>
+<tr>
+<td>ミッドナイトパープル、サクラピンク、フォレストグリーン</td>
+<td>配色テーマ</td>
+<td>ようこそ画面</td>
+</tr>
+<tr>
+<td>ACG すりガラス</td>
+<td>角の丸いフローティングパネル、シークバーは上端</td>
+<td>すりガラスのカード。右側は背景画像用のスペース（2 枚付属、自分の画像にも変更可）</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>右クリックメニューは PotPlayer にならってすっきりさせています：開く／再生／映像／音声／字幕／プレイリスト／シーンモード／スクリーンショットと書き出し、ウィンドウ、外観、設定、ヘルプ（「更新を確認」とキャッシュの消去はヘルプの中にあります）。同じ種類の機能は「音響効果」「ボーカル除去」「字幕の調整」「詳細な映像設定」などのサブメニューにまとめています。言語、ファイルの関連付け、ショートカット、設定ファイル、待機画面、マウスホイール、透明度、UI フォントなどは「設定（F5）」の各ページに移しました。F1 の検索からはこれまでどおり見つかります。</li>
+<li>右クリック ›「外観」：一番上でダーク／ライトを切り替え、テーマは「テーマ」サブメニューに 1 つずつ並びます。「テーマカラー」でアクセントカラーを変更でき（8 色のプリセット、または色の選択ダイアログで任意の色）、すべてのテーマに適用されます。同じメニューの下には、コントロールバーのスタイル、フローティングコントロールバー、左側ツールバーがあります。</li>
+<li><strong>待機画面のカスタマイズ</strong>（F1 を押して「待機画面」を検索、または <code>portable_config\idle.ini</code> を編集。保存するとすぐ反映されます）：</li>
+<li>ロゴを自分の画像（png／jpg／bmp／gif／ico）に変更、サイズ調整、非表示。画像のパスは絶対パスでも、<code>portable_config</code> からの相対パス（例：<code>images\logo.png</code>、<code>~~/images/logo.png</code>）でも指定でき、フォルダーごと別の PC に移しても使えます。</li>
+<li>タイトルの文字、色、サイズ。バージョンの行とヒントの文は、自分の文に変更したり非表示にしたりできます（<code>{app}</code>、<code>{version}</code>、<code>{mpv}</code> が使えます）。</li>
+<li>背景色、背景画像（全体に敷き詰めて切り抜き、暗さの調整可）、補助テキストの色。背景画像は 2 枚付属し、自分の画像を <code>portable_config\backgrounds\</code> に入れると「背景画像」メニューに表示されます。</li>
+<li><strong>祝日ロゴ</strong>：年越し／元日、春節、元宵節、バレンタインデー、端午節、中秋節、ハロウィン、クリスマスの期間中、待機画面のロゴが祝日バージョンに変わります（サンタ帽をかぶる、ランタンを下げる、ちまきを結ぶ……）。テーマごとに専用のロゴを用意していて、位置はふだんとまったく同じです。「設定 › 外観 › 祝日ロゴ」で、自動、表示しない、特定のロゴを固定表示から選べます。ロゴを変更または非表示にしているときは表示されません。</li>
+<li><strong>コントロールバーのスタイルは個別に選べ</strong>、「外観 › コントロールバーのボタンを選択」で表示するボタンも選べます。表示していないボタンは、コントロールバーの「⋯」から使えます。ウィンドウモードではコントロールバーが幅いっぱいに広がり、全画面のフローティングパネルは最大幅が決まっています。</li>
+<li><strong>カスタムテーマ</strong>：<code>portable_config\themes\</code> に <code>.ini</code> を置きます。<code>base=iina</code> のように内蔵テーマを土台にして、一部の色だけ変えることもできます（初回起動時にこのフォルダーへ作られる見本ファイル <code>範例主題.ini</code> を参照）。<code>glass=yes</code> を加えるとすりガラス効果になり、<code>bg_image=</code> で背景画像も指定できます。</li>
+<li><strong>音楽ページ</strong>：音楽の再生中は、大きなジャケット、曲名、同期歌詞（同じ名前の <code>.lrc</code> または埋め込み歌詞。クリックでジャンプ）を、ぼかしたジャケットを背景に表示します。ACG すりガラステーマでは最初からオンで、ほかのテーマでは「音声 › 音楽モード（ビジュアライザー）」の「音楽ページ（ジャケットと歌詞）」でオンにします。
+  歌詞ファイルに単語ごとの時間がある場合（拡張 LRC、<code>&lt;00:12.30&gt;字</code> または <code>字[00:12.30]</code>）、歌っている行が 1 文字ずつ色が変わります。ふつうの歌詞も「歌詞のカラオケ表示」で、行の長さから推定して色を変えるようにしたり、オフにしたりできます。</li>
+<li>ダイアログ、メニュー、スクロールバーもテーマの配色に合わせます。UI フォント、文字サイズ、ウィンドウの透明度を調整できます。</li>
+</ul>
+<h3 id="_8">シーンモード（ワンクリック設定）</h3>
+<p>右クリック › シーンモード、または F1 を押してモード名を検索します。</p>
+<table>
+<thead>
+<tr>
+<th>モード</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>アニメ</td>
+<td>バンディング除去、なめらかな再生（線がゆがまないよう、既定ではフレーム補間なし）。動画が画面より小さいときはアニメ専用の拡大（ArtCNN／Anime4K）を追加</td>
+</tr>
+<tr>
+<td>映画</td>
+<td>高品質な拡大（FSRCNNX または ewa_lanczossharp）、24fps のカクつきを軽減、5.1／7.1 の音源ではセリフを強調</td>
+</tr>
+<tr>
+<td>スポーツ／ゲーム</td>
+<td>フレーム補間（高性能 GPU は RIFE AI、そのほかは MVTools）＋軽いシャープ処理</td>
+</tr>
+<tr>
+<td>音楽</td>
+<td>ReplayGain で音量をそろえ、音声のみのファイルではビジュアライザーを表示</td>
+</tr>
+<tr>
+<td>講義／講演</td>
+<td>セリフ強調＋音量平均化＋シャープ処理</td>
+</tr>
+<tr>
+<td>省電力</td>
+<td>すべての効果をオフ、ハードウェアデコード</td>
+</tr>
+<tr>
+<td>標準</td>
+<td>元の設定に戻す</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>自動選択</strong>（既定でオン）：音声のみ → 音楽。埋め込みの ASS 字幕や字幕グループ形式のファイル名 → アニメ。70 分を超える長さ → 映画。ファイル名に「lecture」「課程」→ 講義。</li>
+<li><strong>GPU の性能</strong>に合わせて効果の重さを決めます（内蔵 GPU では重いシェーダーを使いません）。<strong>ノート PC がバッテリー駆動になると効果を自動で軽くし</strong>、電源につなぐと元に戻します。</li>
+<li><strong>アニメ・映画モードでフレーム補間も行う</strong>（既定でオフ）：チェックを入れると、拡大とフレーム補間を同時に使います。条件は「スポーツ／ゲーム」と同じです。処理が追いつかないときは自動でオフになり、その起動中は同じ大きさの動画で再び試しません。</li>
+<li><strong>再生が追いつかないときは効果を自動で軽くします</strong>：コマ落ちが 5% を超えると、フレーム補間をオフ → 軽い拡大に変更 → 拡大をオフ → なめらかな再生をオフ、の順に下げてお知らせを表示します。</li>
+<li>2160p 以上の動画には拡大シェーダーを適用しません。</li>
+<li>別途ダウンロードが必要なコンポーネント（シェーダー、フレーム補間）は、インストール済みの場合だけ使われます。モードを切り替えても効果が重なることはなく、ご自身の設定も変更しません。</li>
+</ul>
+<h3 id="_9">ハードウェア自動調整</h3>
+<p>右クリック › シーンモード › ハードウェア情報とおすすめ…：</p>
+<ul>
+<li>起動時に <strong>GPU</strong>（メーカー、単体／内蔵、ビデオメモリ）、<strong>HDR ディスプレイ</strong>、<strong>リフレッシュレート</strong>、<strong>既定のオーディオデバイス</strong>（チャンネル数、Bluetooth、HDMI）、<strong>バッテリー</strong>を検出します。</li>
+<li><code>mpv.conf</code> に書かれていないハードウェア関連のオプションを自動で設定します：ハードウェアデコード、GPU を 2 つ持つノート PC では単体 GPU を使用、HDR のそのまま出力、Bluetooth 用にバッファーを拡大、サラウンド出力ですべてのチャンネルを使用。
+  <strong><code>mpv.conf</code> に書かれている項目は、必ずその設定が優先されます。</strong></li>
+<li><strong>設定チェック</strong>：<code>mpv.conf</code> の中でこの PC と合わない設定（例：5.1 のデバイスをつないでいるのに <code>stereo</code>、HDR ディスプレイなのに HDR 出力がオフ、ソフトウェアデコードのみ）を見つけ、
+  理由を説明し、ワンクリックでおすすめの値を適用できます。</li>
+<li>Bluetooth ヘッドホンの低音質な「ハンズフリー」モード、Bluetooth の遅延、内蔵 GPU で重いシェーダーを使っている、といったよくある問題も知らせます。</li>
+</ul>
+<h3 id="_10">画質</h3>
+<ul>
+<li><strong>高画質化（シェーダー）</strong>：分かりやすい名前のプリセット（ArtCNN アニメ拡大、Anime4K、ESRGAN、FSRCNNX、NNEDI3、適応シャープ、QCOM）を用意し、
+  メニューには目安となる GPU の性能も表示します（例：「RTX 3060 程度以上」「内蔵 GPU でも可」）。任意の <code>.glsl</code> を個別に選ぶこともできます。足りないファイルは「更新を確認」からワンクリックでダウンロードできます（提供元：mpv_PlayKit）。
+  <code>shaders\</code> フォルダーに追加・削除したシェーダーは「個別シェーダー」に自動で反映されます。自分の組み合わせを作るには「カスタムプリセットを編集…」で <code>shaders\presets.ini</code> に「名前 = ファイル1 ; ファイル2」と 1 行書くだけで、再コンパイルは不要です。</li>
+<li><strong>60fps フレーム補間</strong>：互換性を確認済みの組み合わせ（VapourSynth R73＋Python 3.12.10 embeddable＋MVTools v24）をワンクリックで <code>vapoursynth\</code> にインストールします。システムには影響せず、最大 60fps まで補間します。</li>
+<li><strong>RIFE AI フレーム補間</strong>（別途ダウンロード、約 30 MB）：GPU（Vulkan）を使って 24fps を 48fps に補間します。高性能 GPU は RIFE 4.26、そのほかは 4.25 lite。中程度の GPU は 720p 以下に限定し、内蔵 GPU では使えません。ダウンロードするファイルはバージョンを固定し、SHA-256 で確認します。</li>
+<li><strong>NVIDIA RTX ビデオスーパーレゾリューション／RTX HDR</strong>：RTX の GPU でのみ表示されます。拡大や HDR 変換をドライバーに任せ、オンのときはシェーダーによる拡大とフレーム補間を自動でオフにします。オン／オフは記憶され、次の再生にも自動で適用されます。</li>
+<li><strong>クイックフィルター</strong>：ノイズ除去、シャープ、ブロックノイズ除去、インターレース解除。<strong>色のプリセット</strong>、<strong>黒帯の切り取り</strong>（自動検出あり）、<strong>3D 動画</strong>、<strong>360°／VR</strong>（ドラッグで視点を移動）。</li>
+<li><strong>映像／音声の調整</strong>（F7）：明るさ、コントラスト、彩度、ガンマ、色相、10 バンドイコライザー。</li>
+</ul>
+<h3 id="hdrdolby-vision">HDR、Dolby Vision とホームシアター</h3>
+<ul>
+<li><strong>フォーマットバッジ</strong>：再生を始めると右上に数秒間表示されます。映像は Dolby Vision（プロファイル付き）、HDR10+、HDR10、HLG、SDR のどれか、HDR 動画が実際に「HDR 出力」か「SDR に変換」か。
+  音声は Dolby Atmos、TrueHD、DTS:X、AAC などの形式とチャンネル数、パススルーか PC でデコードか。すべての動画で表示、HDR やサラウンドのときだけ、オフから選べます。</li>
+<li><strong>ソース情報バー</strong>：フローティングコントロールバーが出ると、左下に小さなタグが並びます。ハードウェア／ソフトウェアデコード、解像度、HDR／SDR、コーデック、フレームレート、音声形式、ビットレート。オンライン動画ではダウンロード速度も表示します。オフにできます。</li>
+<li><strong>HDR と Dolby Vision の設定ページ</strong>（«設定 › HDR と Dolby Vision»）：出力方法（自動／常に HDR／常に SDR に変換）、ディスプレイのピーク輝度、トーンマッピング、シーンごとの輝度検出、テキスト字幕と画像字幕の明るさ。</li>
+<li><strong>2 層の Dolby Vision（Profile 7 FEL）</strong>：mpv 0.42 以降のコアと gpu-next の組み合わせで、エンハンスメントレイヤーを映像に合成します。追加の設定は不要です。</li>
+<li><strong>音声パススルー</strong>：「自動」は音声デバイスに対応形式を問い合わせ、AV アンプ、サウンドバー、テレビが受け取れる形式だけパススルーし、残りは PC でデコードします。AC3＋DTS やすべてを手動で選ぶこともできます。既定ではオフです。</li>
+<li><strong>リフレッシュレートを動画に合わせる</strong>（既定ではオフ）：再生中、リフレッシュレートを動画のフレームレートの整数倍に切り替えます（24 fps なら 120 Hz や 144 Hz）。再生を止めると元に戻します。</li>
+<li><strong>HDR が使われていないときに通知</strong>：ディスプレイの HDR がオンなのに設定で SDR に変換されている、または HDR 対応なのに Windows の HDR がオフのとき、画面に一度だけ表示します。実験的な「Windows の HDR を自動でオン」もあります（既定ではオフ）。</li>
+<li><strong>DVD／Blu-ray のメニュー</strong>：ディスクのフォルダーや ISO を開くと、まずディスク自身のメニューが表示され、マウスや方向キーで操作できます。再生中は «再生 › ディスクメニュー» でルートメニューに戻れます。
+  mpv 0.42 以降のコアが必要です。Blu-ray の対話型メニュー（BD-J）には Java が必要で、メニューを開始できない場合は本編を直接再生します。</li>
+</ul>
+<h3 id="_11">音声</h3>
+<ul>
+<li><strong>AI ボーカル除去（カラオケ）</strong>：UVR MDX-Net モデル（Inst HQ3、またはコーラスを残す KARA 2）を使います。</li>
+<li>初めて使うときに、実行環境（約 15 MB）とモデル（51～64 MB）を自動でダウンロードします。</li>
+<li>NVIDIA／AMD／Intel の GPU による高速化（DirectML）に対応し、使えないときは自動で CPU に切り替えます。</li>
+<li>処理中はフィルターで代用し、終わると「AI 伴奏」トラックに自動で切り替わります。「AI ボーカル」トラックもあります。結果はキャッシュされ、プレイリストの次の曲は先に処理しておきます。</li>
+<li>保護されたストリームは処理しません。</li>
+<li><strong>セリフ強調</strong>：5.1／7.1 の音源ではセンターチャンネルを強め、ステレオの音源では dialoguenhance を使います。<strong>音量平均化</strong>：夜間モード。小さい音を上げ、爆発音を抑えます。</li>
+<li><strong>ピッチ（キーの上げ下げ）</strong>、<strong>チャンネルツール</strong>（左右入れ替え、モノラル、左だけ／右だけ）、<strong>音量を記憶</strong>、オーディオデバイスの切り替え。</li>
+<li><strong>音楽モード</strong>：音声のみのファイルではスペクトラムや波形などのビジュアライザーを表示し、ジャケットがあればジャケットを表示します。同じ名前の <code>.lrc</code> 歌詞は自動で読み込みます。</li>
+</ul>
+<h3 id="_12">字幕</h3>
+<ul>
+<li><strong>字幕の自動選択</strong>：言語とタイトルから判断します。繁体字 2 か国語 &gt; 繁体字 &gt; 簡体字 2 か国語 &gt; 簡体字 &gt; 日本語 &gt; 英語の順で、外部字幕を優先します。</li>
+<li><strong>字幕リスト</strong>：すべての台詞を一覧表示し、検索でき、クリックするとその場面へジャンプします。MKV の埋め込み字幕はファイルから直接読み取るので、ほぼ一瞬です。</li>
+<li><strong>2 か国語字幕</strong>：主字幕と第 2 字幕を同時に表示し、言語に合わせて自動で選びます。</li>
+<li><strong>オンライン字幕検索</strong>：射手網、OpenSubtitles（トークン／API キーは Windows DPAPI で暗号化して保存）。</li>
+<li><strong>字幕フォントの自動読み込み</strong>（SubtitleFontHelper に相当）、<strong>フォントチェック</strong>（ListAssFonts に相当）、<strong>フォント整理</strong>（重複の削除、名前の変更、分類、元に戻すことも可能）。</li>
+<li><strong>音声による自動同期</strong>（Sushi に相当）：TV 版用の字幕を BD 版に合わせるとき、音声を比較してずれを自動で求めます。</li>
+<li><strong>タイミング調整／結合</strong>（AdjustAssTime に相当）：時間の移動、FPS 変換、結合。元の文字コードを保ちます。</li>
+<li><strong>字幕の機械翻訳</strong>、<strong>字幕を黒帯に表示</strong>、字幕の余白調整。</li>
+<li><strong>弾幕</strong>（右クリック › 字幕 › 弾幕（コメント））：</li>
+<li>URL を開くと自動で取得します：<strong>巴哈姆特動画瘋</strong>（公式の弾幕）、<strong>bilibili</strong>、<strong>ニコニコ動画</strong>、<strong>YouTube のチャットリプレイ</strong>（後ろの 3 つは yt-dlp 経由）。</li>
+<li>ローカルの動画の隣に同じ名前の弾幕ファイル（bilibili の <code>.xml</code>、<code>.danmaku.xml</code>、<code>.live_chat.json</code>、ニコニコ動画の <code>.comments.json</code>）があれば自動で読み込みます。「弾幕ファイルを読み込む…」で手動でも読み込めます。</li>
+<li>透明度、文字サイズ、速度、表示範囲、重なりを許すかどうか、上部／下部／カラーのコメントを隠すかどうか、ブロックするキーワード（<code>portable_config\danmaku-block.txt</code>）を設定できます。</li>
+<li>弾幕は第 2 字幕として表示するので、一時停止、シーク、速度変更にもぴったり合います。下部のコメントはふつうの字幕の上に表示され、字幕を隠しません。</li>
+<li><strong>AI 字幕生成（音声認識）</strong>：字幕のない動画のセリフを、自分の PC 上で字幕にします。アップロードは不要です。</li>
+<li>モデルは <strong>Alibaba SenseVoice</strong>（中国語、日本語、韓国語、広東語、英語。CPU だけでも高速）または <strong>Whisper</strong>（高速 base／標準 small／高品質 large-v3-turbo）から選べます。</li>
+<li>まず人の声を検出して 1 文ずつ認識し、音声に合わせて各行の表示開始と終了の時間をそろえます。現在の位置から始めて、見ながら生成し、作った部分は保存されます。</li>
+<li>言語は自動、中国語、英語、日本語、韓国語から選べます。中国語の結果は、表示言語に合わせて繁体字または簡体字に自動で変換します。</li>
+<li><strong>同時に翻訳して第 2 字幕にする</strong>（繁体字、簡体字、英語、日本語、韓国語。Google 翻訳を使用）こともでき、原文と訳文を一緒に見られます。</li>
+<li>NVIDIA GPU による高速化（CUDA 12）に対応し、GPU が使えないときは自動で CPU に切り替えます。認識中は優先度を自動で下げるので、再生には影響しません。</li>
+<li>「字幕のない動画は自動で生成」を設定でき、結果を動画の隣に <code>.srt</code> として保存することもできます。</li>
+<li>プログラムとモデルは初めて使うときにダウンロードするので、使わなければ容量を取りません。保護されたストリーム（動画瘋など）では使えません。</li>
+</ul>
+<h3 id="_13">ネットワーク</h3>
+<ul>
+<li><strong>URL を開く</strong>（Ctrl+U）、またはそのまま <strong>Ctrl+V で貼り付け</strong>：YouTube、bilibili などは yt-dlp に任せます。bilibili や抖音（Douyin）の共有テキストからは URL を自動で取り出します。</li>
+<li><strong>動画サイトのログイン</strong>：内蔵のプライベートブラウザーで公式ページからログインし、Cookie だけを保存します（bilibili、iQIYI、Youku など）。</li>
+<li><strong>YouTube のログイン</strong>：ブラウザー（Firefox を推奨）の Cookie を直接読み取る、cookies.txt を取り込む、内蔵ウィンドウで Google にログインする、のいずれかで、年齢制限付きやメンバー限定の動画を見たり、「ロボットではないことの確認」を通過したりできます。サブアカウントの利用をおすすめします。</li>
+<li><strong>巴哈姆特動画瘋（Bahamut Anime）</strong>：URL を貼り付けるだけで視聴でき、そのシーズンの全話がプレイリストに入ります。有料会員はログインすればそのまま再生できます。ゲストと無料会員は、各話の前に表示される公式の再生ページで広告を最後まで見ると、本編が Amber Player で再生されます。
+  利用規約を守ります：広告を飛ばさない、ダウンロードは提供しない、最高 2 倍速まで。</li>
+<li><strong>ネット動画・音楽をダウンロード</strong>（右クリック › ネットワーク／LAN › ネット動画・音楽をダウンロード…）：URL を貼り付けるだけで（1 行に 1 つ。プレイリストも可）ダウンロードできます。機能は YTDL-GUI と同等です。</li>
+<li>順番待ちと同時ダウンロード。進み具合、速度、残り時間を表示。停止と再試行ができ、完了した項目はダブルクリックでそのまま再生できます。</li>
+<li>コントロールバーのダウンロードボタン：左クリックで再生中の動画を設定どおりにダウンロード、右クリックで音声だけをダウンロード、中クリックでダウンロードウィンドウを開きます。</li>
+<li>動画：画質、MKV／MP4／WebM、優先するコーデック。音楽：MP3／M4A／Opus／FLAC／WAV、ジャケットと曲情報の埋め込み。</li>
+<li>字幕、ファイル名の規則、SponsorBlock、速度制限、プレイリストの範囲、追加の引数などは「設定 › ダウンロード（一般）／ダウンロード詳細」にあります。</li>
+<li>結合や変換が必要なときは FFmpeg を使います。ない場合は最初に確認のうえ自動でダウンロードします（約 120 MB）。</li>
+<li>巴哈姆特動画瘋のダウンロードは提供していません。</li>
+<li><strong>プライベート再生</strong>（最近使ったファイル › プライベート再生）：最近使ったファイル、開いた URL、再開位置を記録せず、保存済みのログイン情報（Cookie）と動画瘋のアカウントも使いません。プライベート再生中にログインした情報は、プライベート再生を終了するまでしか使われず、保存されません。タイトルバーに「プライベート」と表示されます。</li>
+<li><strong>DLNA</strong>：LAN 内のメディアサーバー（NAS、Plex、Jellyfin…）を参照できます。</li>
+<li><strong>テレビにキャスト</strong>：再生中のローカル動画を DLNA 対応テレビや Chromecast（Google TV、Chromecast 内蔵テレビを含む）に送ります。テレビで再生できない形式は自動で変換し、再エンコードせずに済む場合は再エンコードしません。表示中の字幕は映像に焼き込みます。変換には FFmpeg を使い、ない場合は自動でダウンロードします。</li>
+<li><strong>ネットワークカメラ／監視カメラ</strong>：<code>rtsp://ユーザー名:パスワード@IP:554/パス</code> を直接開けます（rtsps、rtmp、srt、udp にも対応）。既定で低遅延、切断時は自動で再接続（最大 5 回）し、パスワードはタイトルやリストに表示されません。接続できないときは理由を説明します（ユーザー名・パスワードの誤り、パスの誤り、転送方式）。RTSP の転送方式（TCP／UDP）は設定 › ネットワークにあります。URL のショートカット（.url）やファイルのショートカット（.lnk）をドロップしても再生できます。「ファイルの関連付け」で rtsp://、rtmp:// などの URL を Amber Player で開くようにできます。</li>
+<li><strong>IPTV</strong>：m3u のチャンネルリストをグループごとにメニューに表示します。<strong>よく使う LAN フォルダー</strong>：<code>\\NAS\Video</code> をワンクリックで再生。</li>
+<li><strong>スマホリモコン</strong>：スマホで QR コードを読み取ると Web のリモコンが開きます。URL にはランダムなキーが付きます。</li>
+</ul>
+<h3 id="_14">ツール</h3>
+<ul>
+<li><strong>スクリーンショット</strong>：コントロールバーのカメラボタンを左クリックで撮影（字幕入り、動画の元の解像度）、右クリックで保存先フォルダーを開きます。ほかに、クリップボードへのコピー（字幕入り）、連続撮影、サムネイル一覧（4×4～6×6）もあります。</li>
+<li><strong>クリップの書き出し</strong>：A-B 区間を MP4、GIF、MP3 に書き出し、またはファイル全体を変換します。表示中の字幕を映像に焼き込めます。保護されたストリームでは書き出しとキャストは使えません。</li>
+<li><strong>不完全・破損した動画も再生</strong>：ダウンロード途中のファイル（BitTorrent の <code>.!qB</code>、ブラウザーの <code>.part</code>）、途中が欠けたファイル、途切れたファイルをそのまま再生できます。シークバーには欠けている区間を赤で表示します。欠けた部分に来ると次の区間へ飛び、どれだけ飛ばしたかを知らせます。続きのデータがまだないときは止まって待ち、次の話には進みません。ファイルがそろうと自動で続きを再生します。ファイルの先頭や MP4 のインデックスがまだダウンロードされていないときは、再生できない理由を説明します。</li>
+<li><strong>メディア情報</strong>（Ctrl+I）：コンテナー、コーデック、色、HDR、各音声トラックと字幕。右クリックで mpv の統計情報に切り替えます。</li>
+<li><strong>yt-dlp のバージョン確認</strong>：URL の再生時に yt-dlp が最新でないとお知らせします。URL の再生に失敗し、yt-dlp が古すぎる（またはインストールされていない）ときは、自動で更新してもう一度再生します（更新ウィンドウでオフにできます）。</li>
+<li><strong>ワンクリック更新</strong>：Amber Player 本体（GitHub Releases から新しいバージョンをダウンロード。更新後すぐに再起動して続きから再生できます）、mpv（CPU が AVX2 に対応していれば v3 版を自動で選択）、yt-dlp、シェーダー。古い libmpv は自動でバックアップし、ワンクリックで元に戻せます。起動時の新バージョン確認は 1 日に 1 回までで、更新ウィンドウでオフにできます。</li>
+<li><strong>設定フォルダーの整理</strong>：すでに内蔵されている、または不要になった mpv スクリプトを見つけて <code>_disabled\</code> に移します（削除はしないので元に戻せます）。</li>
+<li><strong>ファイルの関連付けとアイコン</strong>：86 種類の形式、4 種類のアイコンスタイル。現在のユーザーにだけ書き込みます（管理者権限は不要）。</li>
+<li><strong>ショートカットの設定</strong>：機能をダブルクリックして新しいキーを押すと、すぐに有効になり <code>input.conf</code> に書き戻されます。どのメニュー項目にもショートカットを割り当てられます（<code>script-message rs-cmd &lt;番号&gt;</code>）。</li>
+</ul>
+<hr />
+<h2 id="_15">ダウンロードとインストール</h2>
+<ol>
+<li><a href="https://github.com/Hiura-Souji/AmberPlayer/releases">Releases</a> から最新版の圧縮ファイルをダウンロードし、好きなフォルダー（例：<code>D:\AmberPlayer</code>）に展開します。</li>
+<li><code>AmberPlayer.exe</code> を実行すればすぐに使えます。圧縮ファイルには調整済みの既定の設定（<code>portable_config\</code>）が入っています：画面表示と字幕に霞鶩文楷（LXGW WenKai）、淡い黄色の字幕、繁体字＋日本語の 2 か国語字幕を優先、よく使う高画質化シェーダーなど。表示言語は、ようこそ設定（ヘルプ › ようこそ設定）または設定で選べます。</li>
+<li>必要に応じて、「右クリック › ヘルプ › 更新を確認」から yt-dlp（ネット動画）、シェーダー（高画質化）、VapourSynth（フレーム補間）をダウンロードします。
+   AI ボーカル除去と AI 字幕のプログラムとモデルは、その機能を初めて使うときに自動でダウンロードされます。</li>
+</ol>
+<p><strong>更新</strong>：「右クリック › ヘルプ › 更新を確認」を使うか、新しい <code>AmberPlayer.exe</code> だけを差し替えます。<strong>新しいバージョンをまるごと上書き展開しないでください</strong>。<code>portable_config\</code> の中のご自身の設定が上書きされます。操作マニュアル、背景画像、ファイルアイコンが足りないときは、新しいバージョンの起動後に自動でダウンロードして補います。</p>
+<p><strong>容量と履歴の整理</strong>：「右クリック › ヘルプ › キャッシュ・履歴・スクリーンショットを消去…」で、再生キャッシュ、AI キャッシュ、再開位置、最近使ったファイル、URL の履歴、スクリーンショットを個別に消去できます（スクリーンショットはごみ箱に移動します）。</p>
+<p><strong>動作環境</strong>：Windows 10／11（64 ビット）。</p>
+<ul>
+<li><strong>AI ボーカル除去</strong>には <a href="https://aka.ms/vs/17/release/vc_redist.x64.exe">Microsoft Visual C++ 再頒布可能パッケージ</a> が必要です（ほとんどの PC にはインストール済みです。ない場合はプログラムが知らせ、ダウンロードページを開きます）。</li>
+<li><strong>動画サイトのログインと動画瘋</strong>には WebView2 ランタイムが必要です（Windows 11 には標準で入っています）。</li>
+</ul>
+<h3 id="_16">初めて使うとき</h3>
+<ul>
+<li>動画をウィンドウにドラッグするか、右クリックしてファイルを開きます。</li>
+<li>機能の場所が分からないときは、<strong>F1 を押して検索してください。</strong></li>
+<li>アニメや映画に合った画質にしたいときは、右クリックの「シーンモード」を使うか、「内容に合わせて自動で選ぶ」をオンのままにします。</li>
+<li>すでに自分の mpv 設定がある場合は、設定 ›「設定とフォルダー」で外部の mpv 設定フォルダー（例：<code>G:\mpv\portable_config</code>）を使うようにできます。</li>
+</ul>
+<hr />
+<h2 id="_17">既定のショートカット</h2>
+<p>設定 ›「操作とショートカット」または <code>input.conf</code> で変更できます。</p>
+<table>
+<thead>
+<tr>
+<th>キー</th>
+<th>機能</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>F1</strong>、Ctrl+K</td>
+<td><strong>機能を検索</strong></td>
+</tr>
+<tr>
+<td>Space</td>
+<td>再生／一時停止</td>
+</tr>
+<tr>
+<td>Enter、ダブルクリック</td>
+<td>全画面</td>
+</tr>
+<tr>
+<td>Esc</td>
+<td>全画面を終了</td>
+</tr>
+<tr>
+<td>← →</td>
+<td>巻き戻し／早送り（<strong>→ の長押しで一時的に倍速</strong>）</td>
+</tr>
+<tr>
+<td>↑ ↓、ホイール</td>
+<td>音量</td>
+</tr>
+<tr>
+<td>PgUp／PgDn</td>
+<td>前へ／次へ</td>
+</tr>
+<tr>
+<td>C／X／Z</td>
+<td>速く／遅く／速度を戻す</td>
+</tr>
+<tr>
+<td><code>.</code>／<code>,</code></td>
+<td>次のコマ／前のコマ</td>
+</tr>
+<tr>
+<td>M、中ボタン</td>
+<td>ミュート</td>
+</tr>
+<tr>
+<td>Ctrl+O</td>
+<td>ファイルを開く</td>
+</tr>
+<tr>
+<td>Ctrl+U</td>
+<td>URL を開く</td>
+</tr>
+<tr>
+<td>Ctrl+V</td>
+<td>URL を貼り付けて再生</td>
+</tr>
+<tr>
+<td>Ctrl+E</td>
+<td>スクリーンショット</td>
+</tr>
+<tr>
+<td>Ctrl+G</td>
+<td>指定時間へ移動</td>
+</tr>
+<tr>
+<td>Ctrl+B</td>
+<td>ブックマークを追加</td>
+</tr>
+<tr>
+<td>Ctrl+I</td>
+<td>メディア情報</td>
+</tr>
+<tr>
+<td>Ctrl+T</td>
+<td>常に手前に表示</td>
+</tr>
+<tr>
+<td>Ctrl+M</td>
+<td>ミニモード</td>
+</tr>
+<tr>
+<td>F5</td>
+<td>設定</td>
+</tr>
+<tr>
+<td>F6</td>
+<td>プレイリスト</td>
+</tr>
+<tr>
+<td>F7</td>
+<td>映像／音声の調整</td>
+</tr>
+<tr>
+<td>右クリック</td>
+<td>メニュー</td>
+</tr>
+</tbody>
+</table>
+<p><code>input.conf</code> で定義していないキーは、mpv の既定値のままです。</p>
+<h2 id="_18">フォルダー構成</h2>
+<pre><code>AmberPlayer\
+├─ AmberPlayer.exe
+├─ AmberPlayer.chm        ← 図解の操作マニュアル（繁体字中国語）
+├─ AmberPlayer.*.chm      ← ほかの言語の操作マニュアル（ja、en、zh-CN）
+├─ libmpv-2.dll           ← mpv コア（「更新を確認」で更新可）
+├─ yt-dlp\                ← 任意：ネット動画（「更新を確認」で自動ダウンロード）
+├─ vapoursynth\           ← 任意：フレーム補間（「VapourSynth をインストール」で自動作成）
+├─ ai\                    ← 任意：AI ボーカル除去と AI 字幕のプログラムとモデル（初回使用時に自動ダウンロード）
+├─ WebView2Loader.dll     ← 動画サイトのログイン用
+├─ icons\                 ← 拡張子のアイコン
+├─ lang\                  ← 任意：言語ファイルの上書き・追加
+├─ licenses\              ← サードパーティコンポーネントのライセンス全文
+└─ portable_config\       ← 設定フォルダー（配布パッケージに既定の設定を同梱）
+   ├─ mpv.conf            ← mpv の設定（設定ウィンドウはここに書き込みます）
+   ├─ input.conf          ← ショートカット
+   ├─ AmberPlayer.ini     ← 画面の設定（テーマ、プレイリスト、シーンモード…）
+   ├─ profiles.conf       ← 動画に応じて自動適用する条件付き設定（低ビットレートのバンディング除去、HDR など）
+   ├─ fonts\              ← 字幕と画面表示用のフォント（霞鶩文楷、jf open 粉圓、Noto）。インストール不要
+   ├─ shaders\            ← GLSL シェーダー
+   ├─ backgrounds\        ← 背景画像（自分の画像をここに入れるとメニューに表示されます）
+   ├─ themes\             ← カスタムテーマ
+   ├─ playlists\          ← マイリスト
+   ├─ scripts\            ← mpv の lua／js スクリプト（stats_plus を同梱：i キーでより詳しい統計情報を表示）
+   └─ _cache\             ← シェーダーのキャッシュ、再開位置
+</code></pre>
+<h2 id="_19">よくある質問</h2>
+<p><strong>再生がカクつく</strong>
+右クリック › シーンモード › ハードウェア情報とおすすめ… を開き、「この PC に合わない可能性のある設定」がないか確認してください。または「省電力」モードに切り替えて、効果が重すぎないか確かめてください。</p>
+<p><strong>Bluetooth ヘッドホンの音が悪い、途切れる</strong>
+Windows のサウンド設定で、出力デバイスを「Hands-Free」ではなく「ヘッドホン（Stereo）」に変更してください。音と映像がずれるときは、Ctrl＋＋／Ctrl＋－ で音声の遅延を調整できます。</p>
+<p><strong>AI ボーカル除去で Visual C++ が必要と表示される</strong>
+<a href="https://aka.ms/vs/17/release/vc_redist.x64.exe">Visual C++ 再頒布可能パッケージ</a> をインストールしてから、もう一度起動してください。</p>
+<p><strong>Windows に「Windows によって PC が保護されました」と表示される</strong>
+このプログラムには現在コード署名がありません。「詳細情報 › 実行」を押してください。</p>
+<p><strong>今までの mpv の設定を使いたい</strong>
+<code>mpv.conf</code>、<code>input.conf</code>、<code>scripts\</code> をそのまま <code>portable_config\</code> に入れるか、「設定ファイル」メニューで外部のフォルダーを指定してください。</p>
+<p><strong>既定の字幕スタイルが好みでない</strong>
+F5 の「設定」で調整するか、<code>portable_config\mpv.conf</code> の <code>sub-font</code>、<code>sub-color</code> などを編集してください。<code>mpv.conf</code> を削除すると既定値に戻ります。</p>
+<hr />
+<h2 id="_20">謝辞</h2>
+<p>Amber Player は多くの優れたオープンソースプロジェクトの上に成り立っています。各コンポーネントは、それぞれのライセンスに従って利用しています。</p>
+<ul>
+<li><a href="https://mpv.io/">mpv</a> / libmpv、<a href="https://ffmpeg.org/">FFmpeg</a>、<a href="https://code.videolan.org/videolan/libplacebo">libplacebo</a></li>
+<li><a href="https://github.com/shinchiro/mpv-winbuild-cmake">shinchiro/mpv-winbuild-cmake</a>（Windows 版 libmpv）</li>
+<li><a href="https://github.com/yt-dlp/yt-dlp">yt-dlp</a></li>
+<li><a href="https://onnxruntime.ai/">ONNX Runtime</a>、DirectML</li>
+<li><a href="https://github.com/ggml-org/whisper.cpp">whisper.cpp</a>、OpenAI Whisper モデル、Silero VAD</li>
+<li><a href="https://github.com/k2-fsa/sherpa-onnx">sherpa-onnx</a>、Alibaba の <a href="https://github.com/FunAudioLLM/SenseVoice">SenseVoice</a> モデル</li>
+<li><a href="https://github.com/Anjok07/ultimatevocalremovergui">Ultimate Vocal Remover</a> の MDX-Net モデル</li>
+<li><a href="https://www.vapoursynth.com/">VapourSynth</a>、<a href="https://github.com/dubhater/vapoursynth-mvtools">MVTools</a></li>
+<li>シェーダー：<a href="https://github.com/hooke007/mpv_PlayKit">mpv_PlayKit</a> に収録されている ArtCNN、Anime4K、FSRCNNX、NNEDI3、Adaptive Sharpen など。既定の設定は mpv-lazy を参考にしています</li>
+<li>フォント：<a href="https://github.com/lxgw/LxgwWenkaiTC">霞鶩文楷 TC</a>、<a href="https://github.com/justfont/open-huninn-font">jf open 粉圓</a>、<a href="https://github.com/notofonts">Noto</a></li>
+<li>UI の着想：PotPlayer、IINA、ModernX、Windows Media Player</li>
+</ul>
+<h2 id="_21">ライセンス</h2>
+<p>Amber Player は <a href="https://github.com/Hiura-Souji/AmberPlayer/blob/main/LICENSE">GNU General Public License v3.0</a>（GPL-3.0）またはそれ以降のバージョンでライセンスされています。
+自由に利用、改変、再配布できますが、改変版を配布するときは、同じく GPL-3.0 でソースコードを公開する必要があります。</p>
+<p>同梱しているサードパーティコンポーネント（libmpv、FFmpeg、フォント、シェーダーなど）と、使用時にダウンロードするコンポーネント（yt-dlp、ONNX Runtime、AI モデルなど）は、それぞれのライセンスに従って配布されます。詳しくは<a href="THIRD_PARTY_NOTICES.md">サードパーティコンポーネントとライセンス</a>（中国語）をご覧ください。なお、Ani4Kv2／AniSD シェーダーのモデルの重みは CC BY-NC 4.0 で、商用利用は禁止されています。</p>
+<h2 id="_22">作者</h2>
+<p><strong>格雷資訊</strong> · <a href="https://grayfree.tw">grayfree.tw</a> · GitHub <a href="https://github.com/Hiura-Souji">@Hiura-Souji</a></p>
+<p>このプレーヤーがお役に立ちましたら、<a href="https://portaly.cc/grayfree/support">ご支援</a>いただけるとうれしいです ☕</p>
+<p id="none">該当する説明が見つかりません。別のキーワードで試すか、プレーヤーに戻って F1 で機能を検索してください。</p>
+</main>
+</div>
+<script>
+// 依 h2 分段：搜尋時只顯示有符合的段落，並標出關鍵字
+const doc = document.getElementById('doc');
+const sections = [];
+let cur = null;
+// 以 h2／h3 分段；h3 小節記住所屬的 h2，小節符合時大標題也一起顯示
+let h2 = null;
+for (const el of Array.from(doc.children)) {
+  if (el.id === 'none') continue;
+  if (el.tagName === 'H2') { h2 = el; cur = { els: [el], parent: null }; sections.push(cur); continue; }
+  if (el.tagName === 'H3' || !cur) { cur = { els: [], parent: h2 }; sections.push(cur); }
+  cur.els.push(el);
+}
+const orig = new Map();
+sections.forEach(s => s.els.forEach(e => orig.set(e, e.innerHTML)));
+function esc(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+function run(q) {
+  q = q.trim();
+  const words = q.split(/\s+/).filter(Boolean);
+  let shown = 0;
+  sections.forEach(s => {
+    s.els.forEach(e => e.innerHTML = orig.get(e));
+    const text = s.els.map(e => e.textContent).join(' ').toLowerCase();
+    const ok = words.every(w => text.includes(w.toLowerCase()));
+    s.els.forEach(e => e.classList.toggle('hide', !ok));
+    if (ok) {
+      shown++;
+      if (words.length) {
+        const re = new RegExp('(' + words.map(esc).join('|') + ')', 'gi');
+        s.els.forEach(e => {
+          const walk = n => {
+            if (n.nodeType === 3) {
+              if (re.test(n.data)) {
+                const span = document.createElement('span');
+                span.innerHTML = n.data.replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])).replace(re, '<mark>$1</mark>');
+                n.replaceWith(span);
+              }
+              re.lastIndex = 0;
+            } else if (n.nodeType === 1 && n.tagName !== 'MARK') {
+              Array.from(n.childNodes).forEach(walk);
+            }
+          };
+          walk(e);
+        });
+      }
+    }
+  });
+  // 有小節符合時，所屬的大標題也要顯示
+  sections.forEach(s => { if (s.parent && !s.els[0].classList.contains('hide') && words.length) s.parent.classList.remove('hide'); });
+  document.getElementById('none').style.display = shown ? 'none' : 'block';
+  document.getElementById('count').textContent = q ? shown + ' 件' : '';
+  if (q) { const m = doc.querySelector('mark'); if (m) m.scrollIntoView({ block: 'center' }); }
+}
+const box = document.getElementById('q');
+box.addEventListener('input', () => run(box.value));
+// 播放器傳來的關鍵字：help.html#q=字幕
+function fromHash() {
+  const m = location.hash.match(/^#q=(.*)$/);
+  if (m) { box.value = decodeURIComponent(m[1]); run(box.value); }
+}
+// 播放器開啟時直接寫進頁面的關鍵字（Windows 開本機網頁會丟掉 #）
+if (window.AMBER_Q) { box.value = window.AMBER_Q; run(box.value); }
+fromHash();
+addEventListener('hashchange', fromHash);
+// 目錄跟著捲動標示目前章節
+const links = Array.from(document.querySelectorAll('#toc a'));
+const heads = links.map(a => document.getElementById(a.getAttribute('href').slice(1)));
+addEventListener('scroll', () => {
+  let i = heads.findIndex(h => h && h.getBoundingClientRect().top > 90) - 1;
+  if (i < 0) i = heads.length - 1;
+  links.forEach((a, j) => a.classList.toggle('on', j === i));
+});
+</script>
+</body>
+</html>

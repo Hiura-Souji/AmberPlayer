@@ -71,8 +71,23 @@ pub const LANGS: &[&str] = &["auto", "zh", "en", "ja", "ko"];
 // ───────────── 設定 ─────────────
 
 pub fn model() -> &'static WModel {
-    let k = appcfg::ext("aisub_model", "base");
-    MODELS.iter().find(|m| m.key == k).unwrap_or(&MODELS[0])
+    let k = appcfg::ext("aisub_model", "");
+    MODELS.iter().find(|m| m.key == k).unwrap_or_else(default_model)
+}
+
+/// 還沒選過模型時用哪一個：中文、日文、韓文介面用 SenseVoice（這幾種語言辨識比較準、速度快、不會亂冒字），
+/// 其他語言用 Whisper base。已經下載過 Whisper base 的（以前的預設）繼續用，不會突然再要求下載另一個
+fn default_model() -> &'static WModel {
+    let base = &MODELS[0];
+    if wdir().join(base.file).is_file() {
+        return base;
+    }
+    let l = crate::lang::code();
+    if ["zh", "ja", "ko"].iter().any(|p| l.starts_with(p)) {
+        MODELS.iter().find(|m| m.key == "sensevoice").unwrap_or(base)
+    } else {
+        base
+    }
 }
 
 pub fn lang() -> String {

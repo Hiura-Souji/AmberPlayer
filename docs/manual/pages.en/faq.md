@@ -1,0 +1,60 @@
+# FAQ
+> help
+
+## Playback stutters
+
+1. Choose «Right-click › Scene mode › Power saving» and see whether it gets smoother.
+2. If it does, the effects are too heavy. Turn off frame interpolation or use a lighter video enhancement.
+3. If it still stutters, check the settings in «Right-click › Scene mode › Hardware info & advice».
+
+## Sound but no picture, or a corrupted picture
+
+Go to «Preferences › Decoders & passthrough» and change "Hardware decoding" to "Off". On old graphics cards, also change "Video output" to `gpu` on the "Video" page.
+
+## No sound
+
+- Make sure it is not muted; press [[M]] to toggle.
+- Choose the right device in «Right-click › Audio › Audio output device».
+- "Audio passthrough" must be off unless an AV receiver is connected; if a receiver is connected but there is no sound, choose "Auto".
+
+## It is turned on in Preferences, but frames are not interpolated
+
+The setting in Preferences is "Smooth motion (frame blending)", which does not create new frames. For real interpolation see [Video enhancement and frame interpolation](shader).
+
+## YouTube does not play
+
+Try in this order: update yt-dlp, [log in to YouTube](url), use another network.
+
+## Subtitles show boxes or garbled text
+
+- Garbled text: change the [subtitle encoding](sub).
+- Boxes: a font is missing; find it with the [subtitle font check](subtools).
+
+## This manual opens blank
+
+Windows blocks CHM files downloaded from the internet. When you open the manual from «Right-click › Help › Illustrated manual», the program removes the block automatically.
+
+If you opened it by double-clicking the file, close the manual, right-click the file and choose "Properties", tick "Unblock" at the bottom, click OK and open it again.
+
+## Reporting a problem
+
+Report it at [GitHub Issues](https://github.com/Hiura-Souji/AmberPlayer/issues) and include:
+
+- The version, shown in «Right-click › Help › About Amber Player»
+- What you did when it happened
+- For a crash, the `crash.log` next to the program
+
+## Can a partly downloaded video with missing parts be played?
+
+Yes. Just drag the file in, for example a `.!qB` file a BitTorrent client is still downloading, or a browser's `.part` file.
+
+![The red sections on the seek bar are the missing parts](partial)
+
+- **Red sections on the seek bar** are the parts that are missing or not downloaded yet.
+- **When playback reaches a missing part**, it jumps to the next position that has data and shows how much was skipped.
+- **When nothing after that has been downloaded yet**, playback stops and waits instead of moving to the next episode. It continues automatically once the data arrives.
+- **When it cannot play at all**, the beginning of the file is usually missing, or the MP4 index at the end of the file has not been downloaded yet; the reason is shown on screen.
+
+Turning on "sequential download" in the BitTorrent client makes watching while downloading smoother.
+
+!note After a missing part is skipped, the picture may freeze for a few seconds with sound only, until the next keyframe arrives. This comes from how video is compressed; it is not a crash.

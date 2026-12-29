@@ -144,6 +144,8 @@ pub fn system_default() -> String {
 
 pub fn set(code: &str) {
     let code = if code.is_empty() { system_default() } else { code.to_string() };
+    // 介面字型跟著語言走
+    crate::util::set_ui_lang(&code);
     let l = Arc::new(load(&code));
     if let Ok(mut g) = CUR.write() {
         *g = Some(l);

@@ -190,6 +190,17 @@ const ID_SHOT_DIR: u32 = 8891;
 const ID_DL: u32 = 8892;
 const ID_PRIVATE: u32 = 8893;
 const ID_LIBRARY: u32 = 8894;
+const ID_REVEAL: u32 = 8895;
+const ID_BAR_BTNS: u32 = 8896;
+const ID_PREFS_AI: u32 = 8897;
+const ID_PREFS_DM: u32 = 8898;
+const ID_BADGE: u32 = 8860;
+const ID_DISC_MENU: u32 = 8861;
+const ID_DISC_POPUP: u32 = 8862;
+const ID_DISC_TITLE: u32 = 8863;
+const ID_PREFS_HDR: u32 = 8866;
+/// 控制列「⋯」選單：MORE_BASE + 在 ALL_BTNS 裡的位置
+const MORE_BASE: u32 = 8950;
 const ID_CAST_SYNC: u32 = 8659;
 const CAST_TX_BASE: u32 = 8660;
 const ID_CAST_BURN: u32 = 8663;
@@ -360,6 +371,7 @@ fn build() -> M {
     root.add(ID_PALETTE, &format!("{}\tF1", tr("pal.menu")));
     root.sep();
     root.add(ID_OPEN, &format!("{}\tCtrl+O", tr("menu.open")));
+    root.add(ID_OPEN_URL_DLG, &format!("{}\tCtrl+U", tr("menu.open_url_dlg")));
     root.add(ID_DISC, &tr("ext.disc"));
     let rec = M::new();
     let recent = crate::recent::list();
@@ -375,8 +387,10 @@ fn build() -> M {
     rec.item(ID_RECENT_CLEAR, &tr("menu.recent_clear"), false, !recent.is_empty());
     root.sub(&tr("menu.recent"), rec);
     root.add(ID_LIBRARY, &tr("menu.library"));
+    // 在檔案總管中顯示目前檔案（本機檔案才有）
+    let path_now = mp.get_str("path").unwrap_or_default();
+    root.item(ID_REVEAL, &tr("menu.reveal"), false, loaded && !path_now.is_empty() && !path_now.contains("://"));
     let net = M::new();
-    net.add(ID_OPEN_URL_DLG, &format!("{}\tCtrl+U", tr("menu.open_url_dlg")));
     net.add(ID_OPEN_URL, &tr("menu.open_url"));
     net.add(ID_DL, &tr("menu.dl"));
     net.add(ID_DLNA, &tr("menu.dlna"));
@@ -471,6 +485,15 @@ fn build() -> M {
     root.sep();
 
     let play = M::new();
+    // 正在播光碟（DVD／藍光）：原盤選單
+    if loaded && crate::disc::is_disc() && crate::disc::supported() {
+        let dm = M::new();
+        dm.add(ID_DISC_MENU, &tr("disc.root"));
+        dm.add(ID_DISC_POPUP, &tr("disc.popup"));
+        dm.add(ID_DISC_TITLE, &tr("disc.title"));
+        play.sub(&tr("disc.menu"), dm);
+        play.sep();
+    }
     play.item(ID_PLAYPAUSE, &format!("{}\tSpace", tr("menu.playpause")), false, loaded);
     play.item(ID_STOP, &tr("menu.stop"), false, loaded);
     play.add(ID_PREV, &format!("{}\tPgUp", tr("menu.prev")));
@@ -598,7 +621,7 @@ fn build() -> M {
     sh.add(ID_SH_USER, &tr("sh.user_edit"));
     sh.add(ID_SH_DIR, &tr("sh.dir"));
     sh.sep();
-    sh.add(ID_UPDATE, &tr("menu.update"));
+    sh.add(ID_UPDATE, &tr("sh.update"));
     vid.sub(&tr("sh.menu"), sh);
     let view = M::new();
     view.item(ID_ROT_CW, &tr("ext.rot_cw"), false, loaded);
@@ -626,7 +649,10 @@ fn build() -> M {
     // 濾鏡（本次播放，要永久生效請到偏好設定的「濾鏡」頁）
     let qf = M::new();
     for (i, (key, on)) in crate::feats::quick_filters().iter().enumerate() {
-        qf.item(QFLT_BASE + i as u32, &tr(key), *on, loaded);
+        // 這裡只列視訊濾鏡；音訊的（耳機柔化）放在「音訊 › 音效」
+        if crate::decfilt::FILTERS[i].1 == "vf" {
+            qf.item(QFLT_BASE + i as u32, &tr(key), *on, loaded);
+        }
     }
     qf.item(ID_DEBAND, &tr("qf.deband"), mp.get_bool("deband"), true);
     qf.sep();
@@ -683,6 +709,9 @@ fn build() -> M {
     exp.item(ID_CONV_MP3, &tr("mo.conv_mp3"), false, clip_ok);
     vid.item(ID_MEDIAINFO, &format!("{}\tCtrl+I", tr("mi.menu")), false, loaded);
     vid.item(ID_STATS, &format!("{}\tI", tr("mi.stats")), false, loaded);
+    vid.item(ID_BADGE, &tr("bd.menu"), false, loaded);
+    vid.sep();
+    vid.add(ID_PREFS_HDR, &tr("pf.hdr_dlg"));
     root.sub(&tr("menu.video"), vid);
 
     let aud = M::new();
@@ -704,6 +733,12 @@ fn build() -> M {
     let fx = M::new();
     fx.item(ID_AFX_VOICE, &tr("afx.voice"), crate::audiofx::voice_on(), true);
     fx.item(ID_AFX_NORM, &tr("afx.norm"), crate::audiofx::norm_on(), true);
+    // 音訊類的快速濾鏡（本次播放）：以前和視訊濾鏡一起列在「視訊 › 進階畫面 › 濾鏡」
+    for (i, (key, on)) in crate::feats::quick_filters().iter().enumerate() {
+        if crate::decfilt::FILTERS[i].1 == "af" {
+            fx.item(QFLT_BASE + i as u32, &tr(key), *on, loaded);
+        }
+    }
     fx.add(ID_ADJUST, &format!("{}\tF7", tr("menu.eq")));
     fx.sep();
     let pm = M::new();
@@ -746,7 +781,17 @@ fn build() -> M {
     aim.sep();
     aim.add(ID_AI_CLEAR, &trf("ai.clear", &[&format!("{:.0}", crate::vocal::cache_mb())]));
     aim.add(ID_AI_DIR, &tr("ai.open_dir"));
-    voc.sub(&tr("ai.settings"), aim);
+    if PALETTE_BUILD.with(|c| c.get()) {
+        voc.sub(&tr("ai.settings"), aim);
+    } else {
+        // 模型、只用 CPU、預先處理下一首是不常改的設定，放在偏好設定；選單只留會用到的動作
+        unsafe {
+            DestroyMenu(aim.0);
+        }
+        voc.add(ID_PREFS_AI, &tr("ai.settings_dlg"));
+        voc.add(ID_AI_CLEAR, &trf("ai.clear", &[&format!("{:.0}", crate::vocal::cache_mb())]));
+        voc.add(ID_AI_DIR, &tr("ai.open_dir"));
+    }
     aud.sub(&tr("menu.vocal"), voc);
     let ad = M::new();
     ad.add(ID_ADELAY_UP, &tr("menu.adelay_up"));
@@ -815,6 +860,7 @@ fn build() -> M {
     dm.item(ID_DM_HIDE_BOTTOM, &tr("dm.hide_bottom"), crate::danmaku::hide_bottom(), true);
     dm.item(ID_DM_HIDE_COLOR, &tr("dm.hide_color"), crate::danmaku::hide_color(), true);
     dm.add(ID_DM_BLOCK, &tr("dm.block"));
+    dm.add(ID_PREFS_DM, &tr("dm.prefs"));
     let whm = M::new();
     if let Some(st) = crate::aisub::status_text() {
         whm.item(ID_WH_STATUS, &st, false, false);
@@ -895,7 +941,20 @@ fn build() -> M {
     sub.sub(&tr("menu.sub_adjust"), sadj);
     let sai = M::new();
     sai.item(ID_WH, &tr("wh.menu"), crate::aisub::active(), loaded);
-    sai.sub(&tr("wh.settings"), whm);
+    if PALETTE_BUILD.with(|c| c.get()) {
+        sai.sub(&tr("wh.settings"), whm);
+    } else {
+        // 語言、模型、運算方式等 17 項設定搬到偏好設定的「AI 字幕與消人聲」分頁；選單只留動作
+        unsafe {
+            DestroyMenu(whm.0);
+        }
+        if let Some(st) = crate::aisub::status_text() {
+            sai.item(ID_WH_STATUS, &st, false, false);
+        }
+        sai.item(ID_WH_SAVE, &tr("wh.save"), false, crate::aisub::active());
+        sai.add(ID_WH_DIR, &tr("wh.open_dir"));
+        sai.add(ID_PREFS_AI, &tr("wh.settings_dlg"));
+    }
     sai.sep();
     sai.sub(&tr("ft.tr"), trm);
     sub.sub(&tr("menu.sub_ai"), sai);
@@ -993,17 +1052,21 @@ fn build() -> M {
     tm.item(ID_THEME_DARK, &tr("menu.mode_dark"), cur_dark, !builtin || theme::variant(&cur_fam, true).is_some());
     tm.item(ID_THEME_LIGHT, &tr("menu.mode_light"), !cur_dark, !builtin || theme::variant(&cur_fam, false).is_some());
     tm.sep();
+    // 佈景主題清單收在子選單裡（標題帶著目前用的那一個），外觀這一層才不會太長
     let all = theme::all();
+    let tl = M::new();
     for (n, fam) in theme::FAMILIES.iter().enumerate() {
         // 分隔：琥珀｜播放器風格｜網站風格｜配色
         if n == 2 || n == 9 || n == 11 {
-            tm.sep();
+            tl.sep();
         }
         let Some(id) = theme::variant(fam, cur_dark).or_else(|| theme::variant(fam, !cur_dark)) else { continue };
         let Some(i) = all.iter().position(|t| t.id == id) else { continue };
-        tm.item(THEME_BASE + i as u32, &tr(&format!("tf.{fam}")), cur_fam == *fam && builtin, true);
+        tl.item(THEME_BASE + i as u32, &tr(&format!("tf.{fam}")), cur_fam == *fam && builtin, true);
     }
-    tm.sep();
+    let cur_name = if builtin { tr(&format!("tf.{cur_fam}")) } else { all.iter().find(|t| t.id == cur).map(|t| t.name.replace('&', "&&")).unwrap_or_default() };
+    let tl_title = if cur_name.is_empty() { tr("menu.themes") } else { trf("menu.themes_cur", &[&cur_name]) };
+    tm.sub(&tl_title, tl);
     // 主題色
     let am = M::new();
     let cur_acc = crate::appcfg::ext("accent", "").to_uppercase();
@@ -1049,8 +1112,16 @@ fn build() -> M {
     for (i, b) in crate::bar::ALL_BTNS.iter().enumerate() {
         bb.item(BARBTN_BASE + i as u32, &crate::bar::btn_label(*b).replace('&', "&&"), !crate::bar::btn_hidden(*b), *b != crate::bar::Btn::Play);
     }
-    bs.sub(&tr("bs.buttons"), bb);
+    if PALETTE_BUILD.with(|c| c.get()) {
+        bs.sub(&tr("bs.buttons"), bb);
+    } else {
+        unsafe {
+            DestroyMenu(bb.0);
+        }
+    }
     tm.sub(&tr("bs.menu"), bs);
+    // 24 顆按鈕放在選單裡每勾一次選單就關掉，改成一個可以連續勾選的視窗
+    tm.add(ID_BAR_BTNS, &tr("bs.buttons_dlg"));
     tm.item(ID_SHOW_BAR, &tr("menu.show_bar"), crate::appcfg::get().show_bar, true);
     tm.item(ID_BAR_FLOAT, &tr("menu.bar_float"), crate::appcfg::get().bar_float, true);
     if crate::side::available() {
@@ -1059,14 +1130,15 @@ fn build() -> M {
     root.sub(&tr("menu.look"), tm);
     root.sep();
     root.add(ID_SETTINGS, &format!("{}\tF5", tr("menu.settings")));
-    root.add(ID_CLEANUP, &tr("cu.menu"));
-    root.add(ID_UPDATE, &tr("menu.update"));
     let hm = M::new();
     if crate::help::manual().is_some() {
         hm.add(ID_MANUAL, &tr("help.manual"));
     }
     hm.add(ID_HELP, &format!("{}\tShift+F1", tr("help.menu")));
     hm.add(ID_WELCOME, &tr("wel.menu"));
+    hm.sep();
+    hm.add(ID_UPDATE, &tr("menu.update"));
+    hm.add(ID_CLEANUP, &tr("cu.menu"));
     hm.sep();
     hm.add(ID_ABOUT, &tr("menu.about"));
     root.sub(&tr("menu.help"), hm);
@@ -1159,6 +1231,8 @@ fn build() -> M {
 /// 選單有時會被主視窗蓋住，只露出視窗外的部分
 pub unsafe fn track(menu: HMENU, flags: u32, x: i32, y: i32, owner: windows_sys::Win32::Foundation::HWND) -> i32 {
     unsafe extern "system" fn raise(_: windows_sys::Win32::Foundation::HWND, _: u32, _: usize, _: u32) {
+        // 每個選單視窗的外框上色：選單互相重疊時才分得出邊界
+        crate::menuaim::outline_open_menus();
         // 從最上層往下走一遍 Z 順序：記下本程式的選單視窗（子選單也是一個），直到碰到主視窗為止。
         // 只有選單掉到主視窗底下時才處理，而且照原本的上下順序一起拉回去；
         // 每次都硬拉的話，主選單和子選單會輪流蓋來蓋去，重疊的地方就會閃爍
@@ -1193,7 +1267,10 @@ pub unsafe fn track(menu: HMENU, flags: u32, x: i32, y: i32, owner: windows_sys:
     }
     MENU_OPEN.store(true, std::sync::atomic::Ordering::Relaxed);
     let t = SetTimer(std::ptr::null_mut(), 0, 50, Some(raise));
+    // 滑鼠斜著移向子選單時，不讓途中經過的項目把子選單換掉
+    crate::menuaim::begin();
     let c = TrackPopupMenu(menu, flags, x, y, 0, owner, std::ptr::null());
+    crate::menuaim::end();
     KillTimer(std::ptr::null_mut(), t);
     MENU_OPEN.store(false, std::sync::atomic::Ordering::Relaxed);
     c
@@ -1295,6 +1372,22 @@ pub fn show_tracks(kind: &str) {
     popup(m);
 }
 
+/// 控制列的「⋯」按鈕：列出沒有顯示在控制列上的按鈕，點了等同按那個按鈕
+pub fn show_bar_more() {
+    let m = M::new();
+    let hidden = crate::bar::hidden_list();
+    for b in &hidden {
+        if let Some(i) = crate::bar::ALL_BTNS.iter().position(|x| x == b) {
+            m.add(MORE_BASE + i as u32, &crate::bar::btn_short(*b).replace('&', "&&"));
+        }
+    }
+    if !hidden.is_empty() {
+        m.sep();
+    }
+    m.add(ID_BAR_BTNS, &tr("bs.buttons_dlg"));
+    popup(m);
+}
+
 /// 控制列的章節按鈕
 pub fn show_chapters() {
     let mp = mpv();
@@ -1354,11 +1447,28 @@ fn flatten() -> Vec<Cmd> {
 }
 
 /// 把整個右鍵選單（含子選單）攤平成指令清單；不能用的（灰色）項目略過
+/// 選單文字還原成一般文字：「&&」是真正的 & 符號（例如英文的「Screenshots && export」），單獨的 & 是快速鍵標記，拿掉
+fn plain_label(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut it = s.chars().peekable();
+    while let Some(c) = it.next() {
+        if c == '&' {
+            if it.peek() == Some(&'&') {
+                it.next();
+                out.push('&');
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 pub fn commands() -> Vec<Cmd> {
     let mut out = flatten();
     out.retain(|c| c.id != ID_PALETTE);
-    // 同一個選單用另一種語言再建一次，依位置對應取得別名
-    let alt_lang = if crate::lang::code().starts_with("zh") { "en" } else { "zh-TW" };
+    // 同一個選單用另一種語言再建一次，依位置對應取得別名：英文以外的介面都能用英文搜尋，英文介面則加上中文
+    let alt_lang = if crate::lang::code().starts_with("en") { "zh-TW" } else { "en" };
     let mut alt = crate::lang::with_lang(alt_lang, flatten);
     alt.retain(|c| c.id != ID_PALETTE);
     if alt.len() == out.len() {
@@ -1388,8 +1498,8 @@ unsafe fn walk(h: HMENU, path: &str, out: &mut Vec<Cmd>) {
         }
         let text = String::from_utf16_lossy(&buf[..buf.iter().position(|&c| c == 0).unwrap_or(buf.len())]);
         let (label, key) = match text.split_once('\t') {
-            Some((a, b)) => (a.replace('&', ""), b.trim().to_string()),
-            None => (text.replace('&', ""), String::new()),
+            Some((a, b)) => (plain_label(a), b.trim().to_string()),
+            None => (plain_label(&text), String::new()),
         };
         let label = label.trim().trim_end_matches('…').trim_end_matches("...").trim().to_string();
         if label.is_empty() {
@@ -1420,6 +1530,23 @@ pub fn show_context() {
     if cmd > 0 {
         run(cmd as u32);
     }
+}
+
+/// 在檔案總管中選取目前播放的檔案
+fn reveal_current() {
+    let p = mpv().get_str("path").unwrap_or_default();
+    if p.is_empty() || p.contains("://") {
+        return;
+    }
+    // mpv 給的可能是相對路徑或用正斜線
+    let full = std::path::Path::new(&p).canonicalize().map(|x| x.display().to_string()).unwrap_or(p);
+    // canonicalize 會加上 \\?\ 前綴，檔案總管不認得；區網路徑是 \\?\UNC\主機\分享
+    let full = match full.strip_prefix(r"\\?\UNC\") {
+        Some(rest) => format!(r"\\{rest}"),
+        None => full.trim_start_matches(r"\\?\").to_string(),
+    }
+    .replace('/', "\\");
+    shell_open("explorer.exe", Some(&format!("/select,\"{full}\"")));
 }
 
 fn edit_in_notepad(path: &std::path::Path) {
@@ -1538,6 +1665,20 @@ pub fn run(cmd: u32) {
         ID_CROP_OFF => crate::feats::set_crop_ratio(None),
         ID_3D_OFF => crate::feats::set_stereo(None),
         ID_PREFS_FILTER => crate::prefs::open_named("pf.page.filter"),
+        ID_PREFS_AI => crate::prefs::open_named("pf.page.ai"),
+        ID_PREFS_DM => crate::prefs::open_named("pf.page.dm"),
+        ID_PREFS_HDR => crate::prefs::open_named("pf.page.hdr"),
+        c if (MORE_BASE..MORE_BASE + crate::bar::ALL_BTNS.len() as u32).contains(&c) => crate::bar::press(crate::bar::ALL_BTNS[(c - MORE_BASE) as usize]),
+        ID_BADGE => {
+            if !crate::badge::show() {
+                m.cmd(&["show-text", &tr("bd.none"), "2500"]);
+            }
+        }
+        ID_DISC_MENU => crate::disc::nav("menu"),
+        ID_DISC_POPUP => crate::disc::nav("popup"),
+        ID_DISC_TITLE => crate::disc::nav("title-menu"),
+        ID_BAR_BTNS => crate::barbtns::open(),
+        ID_REVEAL => reveal_current(),
         c if (QFLT_BASE..QFLT_BASE + 20).contains(&c) => crate::feats::toggle_quick_filter((c - QFLT_BASE) as usize),
         c if (CROP_BASE..CROP_BASE + crate::feats::CROP_RATIOS.len() as u32).contains(&c) => crate::feats::set_crop_ratio(Some((c - CROP_BASE) as usize)),
         c if (S3D_BASE..S3D_BASE + crate::feats::STEREO_MODES.len() as u32).contains(&c) => crate::feats::set_stereo(Some((c - S3D_BASE) as usize)),
@@ -1807,4 +1948,15 @@ fn bg_menu() -> M {
     m.item(ID_IC_BG, &tr("ic.bg"), cur.is_some() && !listed, true);
     m.item(ID_IC_BG_CLEAR, &tr("ic.bg_clear"), false, cur.is_some());
     m
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn menu_text_to_plain_label() {
+        assert_eq!(super::plain_label("Screenshots && export"), "Screenshots & export");
+        assert_eq!(super::plain_label("&Open file"), "Open file");
+        assert_eq!(super::plain_label("截圖與匯出"), "截圖與匯出");
+        assert_eq!(super::plain_label("A &&& B"), "A & B");
+    }
 }

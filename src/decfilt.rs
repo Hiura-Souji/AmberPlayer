@@ -195,3 +195,19 @@ pub fn apply(name: &str, v: &str, conf: &mut ConfFile) -> Result<bool, String> {
     }
     Ok(true)
 }
+
+#[cfg(test)]
+mod filter_label_tests {
+    /// 右鍵選單「濾鏡（本次播放）」用 pf.flt_名稱 當顯示文字：每個濾鏡在每種語言都要有這個字串，
+    /// 否則選單會直接顯示代號（crossfeed 就曾經這樣顯示成 pf.flt_crossfeed）
+    #[test]
+    fn every_quick_filter_has_a_label_in_every_language() {
+        for code in ["zh-TW", "zh-CN", "en", "ja"] {
+            for (name, ..) in super::FILTERS {
+                let key = format!("pf.flt_{name}");
+                let text = crate::lang::with_lang(code, || crate::lang::tr(&key));
+                assert_ne!(text, key, "{code} 少了 {key}");
+            }
+        }
+    }
+}

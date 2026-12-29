@@ -15,6 +15,67 @@ fn w(s: &str) -> Vec<u16> {
 #[derive(Default, Clone)]
 pub struct Jar {
     pub map: BTreeMap<String, String>,
+    /// 伺服器這次給的到期時間（Unix 秒）。只有回應裡看得到期限的 Cookie 才有；沒寫期限的不會出現在這裡
+    pub exp: BTreeMap<String, u64>,
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// Set-Cookie 的到期時間：Max-Age 優先，其次 Expires（「Wed, 21 Oct 2026 07:28:00 GMT」或「21-Oct-2026」）
+fn cookie_expiry(set_cookie: &str, now: u64) -> Option<u64> {
+    let mut expires = None;
+    for attr in set_cookie.split(';').skip(1) {
+        let Some((k, v)) = attr.trim().split_once('=') else { continue };
+        match k.trim().to_ascii_lowercase().as_str() {
+            "max-age" => {
+                if let Ok(n) = v.trim().parse::<i64>() {
+                    return Some(if n <= 0 { 0 } else { now + n as u64 });
+                }
+            }
+            // 看不懂的日期格式：寫 1970 年的仍然當成刪除
+            "expires" => expires = http_date(v.trim()).or_else(|| v.contains("1970").then_some(0)),
+            _ => {}
+        }
+    }
+    expires
+}
+
+/// HTTP 日期轉成 Unix 秒（只處理 GMT）
+fn http_date(s: &str) -> Option<u64> {
+    const MONTHS: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+    let (mut day, mut month, mut year, mut hms) = (None, None, None, None);
+    for t in s.split([' ', ',', '-']).filter(|t| !t.is_empty()) {
+        let low = t.to_ascii_lowercase();
+        if t.contains(':') {
+            let p: Vec<u64> = t.split(':').filter_map(|x| x.parse().ok()).collect();
+            if p.len() == 3 {
+                hms = Some(p[0] * 3600 + p[1] * 60 + p[2]);
+            }
+        } else if let Some(m) = MONTHS.iter().position(|m| low.starts_with(m)) {
+            month = Some(m as i64 + 1);
+        } else if let Ok(n) = t.parse::<i64>() {
+            if day.is_none() && (1..=31).contains(&n) {
+                day = Some(n);
+            } else if year.is_none() {
+                // 兩位數的年份：70 以後是 19xx，其餘是 20xx
+                year = Some(if n < 70 { n + 2000 } else if n < 100 { n + 1900 } else { n });
+            }
+        }
+    }
+    let (d, m, y) = (day?, month?, year?);
+    // 西元日期換成從 1970-01-01 起算的天數
+    let y2 = if m <= 2 { y - 1 } else { y };
+    let era = if y2 >= 0 { y2 } else { y2 - 399 } / 400;
+    let yoe = y2 - era * 400;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146097 + doe - 719468;
+    if days < 0 {
+        return Some(0);
+    }
+    Some(days as u64 * 86400 + hms.unwrap_or(0))
 }
 
 impl Jar {
@@ -38,12 +99,18 @@ impl Jar {
             let first = rest.split(';').next().unwrap_or("").trim();
             if let Some((k, v)) = first.split_once('=') {
                 let (k, v) = (k.trim().to_string(), v.trim().to_string());
-                let low = rest.to_ascii_lowercase();
-                // 刪除 Cookie 的寫法：Max-Age=0／負值、過期日在 1970 年、值為空或 deleted
-                let expired = low.contains("max-age=0") || low.contains("max-age=-") || low.contains("1970") || v.is_empty() || v == "deleted";
+                let now = now_secs();
+                let exp = cookie_expiry(rest, now);
+                // 刪除 Cookie 的寫法：Max-Age=0／負值、過期日已經過了（通常寫 1970 年）、值為空或 deleted
+                let expired = exp.is_some_and(|t| t <= now) || v.is_empty() || v == "deleted";
                 if expired {
                     self.map.remove(&k);
+                    self.exp.remove(&k);
                 } else {
+                    match exp {
+                        Some(t) => self.exp.insert(k.clone(), t),
+                        None => self.exp.remove(&k),
+                    };
                     self.map.insert(k, v);
                 }
             }
@@ -262,5 +329,27 @@ mod tests {
         assert_eq!(j.map.get("BAHARUNE").map(String::as_str), Some("new"));
         assert!(!j.map.contains_key("X"));
         assert_eq!(j.map.get("BAHAENUR").map(String::as_str), Some("e"));
+    }
+
+    #[test]
+    fn cookie_expiry_from_server() {
+        use super::{cookie_expiry, http_date};
+        // 2026-12-29 00:00:00 GMT
+        assert_eq!(http_date("Tue, 29 Dec 2026 00:00:00 GMT"), Some(1798502400));
+        assert_eq!(http_date("Tue, 29-Dec-2026 00:00:00 GMT"), Some(1798502400));
+        assert_eq!(http_date("Thu, 01 Jan 1970 00:00:00 GMT"), Some(0));
+        assert_eq!(http_date("soon"), None);
+        // Max-Age 優先於 Expires；沒寫期限的是 None
+        assert_eq!(cookie_expiry("A=1; expires=Tue, 29 Dec 2026 00:00:00 GMT; Max-Age=60; path=/", 1000), Some(1060));
+        assert_eq!(cookie_expiry("A=1; path=/; expires=Tue, 29-Dec-2026 00:00:00 GMT", 1000), Some(1798502400));
+        assert_eq!(cookie_expiry("A=1; path=/; HttpOnly", 1000), None);
+        assert_eq!(cookie_expiry("A=1; Max-Age=0", 1000), Some(0));
+
+        let mut j = Jar::parse_header("OLD=1");
+        j.absorb("Set-Cookie: KEEP=v; Max-Age=3600\r\nSet-Cookie: SESSION=s; path=/\r\nSet-Cookie: OLD=x; expires=Wed, 01-Jan-2020 00:00:00 GMT\r\n");
+        // 有期限的記下來，沒期限的不記；過期日已經過了＝刪除
+        assert!(j.exp.get("KEEP").is_some_and(|t| *t > 1_700_000_000));
+        assert!(j.map.contains_key("SESSION") && !j.exp.contains_key("SESSION"));
+        assert!(!j.map.contains_key("OLD"));
     }
 }

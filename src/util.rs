@@ -122,10 +122,117 @@ pub fn font_key(dpi: u32) -> u32 {
     dpi | (FONT_GEN.load(std::sync::atomic::Ordering::Relaxed) << 20)
 }
 
+static UI_LANG: std::sync::RwLock<String> = std::sync::RwLock::new(String::new());
+
+/// 介面語言改變：字型要跟著換，快取的字型全部失效
+pub fn set_ui_lang(code: &str) {
+    if let Ok(mut g) = UI_LANG.write() {
+        *g = code.to_string();
+    }
+    FONT_GEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// 各語言預設的介面字型。主題和各視窗指定的是繁體中文用的字型（微軟正黑體等）；
+/// 其他語言改用 Windows 在該語言的預設介面字型，字形、標點和假名才是那個語言的樣子。
+/// 圖示字型、等寬字型和主題特別指定的其他字型不動。
+pub fn lang_face<'a>(lang: &str, face: &'a str) -> &'a str {
+    let general = matches!(face, "Microsoft JhengHei UI" | "Microsoft JhengHei" | "Microsoft YaHei UI" | "Microsoft YaHei" | "Segoe UI");
+    if !general {
+        return face;
+    }
+    let l = lang.to_ascii_lowercase();
+    if l.is_empty() || l == "zh" || l.starts_with("zh-tw") || l.starts_with("zh-hk") || l.starts_with("zh-mo") || l.starts_with("zh-hant") {
+        face
+    } else if l.starts_with("zh") {
+        "Microsoft YaHei UI"
+    } else if l.starts_with("ja") {
+        "Yu Gothic UI"
+    } else if l.starts_with("ko") {
+        "Malgun Gothic"
+    } else {
+        "Segoe UI"
+    }
+}
+
+/// 畫在影片上的小標籤（規格角標、來源資訊列）用的字型：和介面同一個，不跟著 OSD 字型。
+/// OSD 字型可能是等寬或手寫風的字型，字寬差很多，底框和文字會對不上
+pub fn overlay_face() -> String {
+    let (over, _) = ui_font();
+    if !over.is_empty() {
+        return over;
+    }
+    const BASE: &str = "Microsoft JhengHei UI";
+    let lang = UI_LANG.read().map(|g| g.clone()).unwrap_or_default();
+    let by_lang = lang_face(&lang, BASE);
+    if by_lang != BASE && font_exists(by_lang) {
+        by_lang.to_string()
+    } else {
+        BASE.to_string()
+    }
+}
+
+/// 用指定字型量一段文字有多寬，單位是「字級的倍數」（字級＝字的格子高度，和 ASS 的 \fs 同一種算法）。
+/// 量不到（沒有這個字型的 DC 等）回傳 None
+pub fn text_width_em(face: &str, text: &str, bold: bool) -> Option<f64> {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    use windows_sys::Win32::Foundation::SIZE;
+    use windows_sys::Win32::Graphics::Gdi::{CreateCompatibleDC, DeleteDC, DeleteObject, GetTextExtentPoint32W, SelectObject};
+    if text.is_empty() {
+        return Some(0.0);
+    }
+    type Key = (String, String, bool);
+    static CACHE: Mutex<Option<HashMap<Key, f64>>> = Mutex::new(None);
+    let key: Key = (face.to_string(), text.to_string(), bold);
+    if let Some(v) = CACHE.lock().ok().and_then(|g| g.as_ref().and_then(|m| m.get(&key).copied())) {
+        return Some(v);
+    }
+    // 用大一點的字量，四捨五入的誤差才小
+    const H: i32 = 200;
+    let f = w(face);
+    let t: Vec<u16> = text.encode_utf16().collect();
+    let width = unsafe {
+        let dc = CreateCompatibleDC(std::ptr::null_mut());
+        if dc.is_null() {
+            return None;
+        }
+        // 高度給正數＝整個字格的高度（上緣＋下緣）
+        let font = CreateFontW(H, 0, 0, 0, if bold { FW_BOLD } else { FW_NORMAL } as _, 0, 0, 0, DEFAULT_CHARSET as _, 0, 0, CLEARTYPE_QUALITY as _, 0, f.as_ptr());
+        let old = SelectObject(dc, font as _);
+        let mut sz = SIZE { cx: 0, cy: 0 };
+        let ok = GetTextExtentPoint32W(dc, t.as_ptr(), t.len() as i32, &mut sz) != 0;
+        SelectObject(dc, old);
+        DeleteObject(font as _);
+        DeleteDC(dc);
+        if !ok {
+            return None;
+        }
+        sz.cx as f64 / H as f64
+    };
+    if let Ok(mut g) = CACHE.lock() {
+        let m = g.get_or_insert_with(HashMap::new);
+        // 碼率、網速這些數字一直變，別讓快取無限長大
+        if m.len() > 400 {
+            m.clear();
+        }
+        m.insert(key, width);
+    }
+    Some(width)
+}
+
 pub fn make_font(px: i32, dpi: u32, face: &str) -> HFONT {
     let (over, scale) = ui_font();
     let icon = ["MDL2", "Fluent", "Icons", "Symbol", "Consolas"].iter().any(|k| face.contains(k));
-    let face = if !over.is_empty() && !icon { over.as_str() } else { face };
+    let lang = UI_LANG.read().map(|g| g.clone()).unwrap_or_default();
+    let by_lang = lang_face(&lang, face);
+    // 使用者自己指定的字型優先；語言預設字型沒安裝時維持原本的
+    let face = if !over.is_empty() && !icon {
+        over.as_str()
+    } else if by_lang != face && font_exists(by_lang) {
+        by_lang
+    } else {
+        face
+    };
     let px = if icon { px } else { px * scale.max(70) / 100 };
     let f = w(face);
     unsafe {
@@ -665,5 +772,30 @@ mod sha_tests {
         assert_eq!(super::sha256_hex(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
         let long = vec![b'a'; 1000];
         assert_eq!(super::sha256_hex(&long), "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3");
+    }
+}
+
+#[cfg(test)]
+mod lang_face_tests {
+    use super::lang_face;
+
+    #[test]
+    fn each_language_gets_its_own_ui_font() {
+        // 繁體中文：照主題原本指定的
+        assert_eq!(lang_face("zh-TW", "Microsoft JhengHei UI"), "Microsoft JhengHei UI");
+        assert_eq!(lang_face("zh-TW", "Segoe UI"), "Segoe UI");
+        assert_eq!(lang_face("", "Microsoft JhengHei UI"), "Microsoft JhengHei UI");
+        // 其他語言：換成該語言的預設介面字型
+        assert_eq!(lang_face("zh-CN", "Microsoft JhengHei UI"), "Microsoft YaHei UI");
+        assert_eq!(lang_face("zh-CN", "Segoe UI"), "Microsoft YaHei UI");
+        assert_eq!(lang_face("ja", "Microsoft JhengHei UI"), "Yu Gothic UI");
+        assert_eq!(lang_face("ja", "Microsoft YaHei UI"), "Yu Gothic UI");
+        assert_eq!(lang_face("en", "Microsoft JhengHei UI"), "Segoe UI");
+        assert_eq!(lang_face("ko", "Microsoft JhengHei"), "Malgun Gothic");
+        assert_eq!(lang_face("fr", "Microsoft JhengHei UI"), "Segoe UI");
+        // 圖示、等寬和主題特別指定的字型不動
+        assert_eq!(lang_face("ja", "Segoe MDL2 Assets"), "Segoe MDL2 Assets");
+        assert_eq!(lang_face("en", "Consolas"), "Consolas");
+        assert_eq!(lang_face("ja", "LXGW WenKai TC"), "LXGW WenKai TC");
     }
 }
