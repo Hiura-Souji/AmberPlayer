@@ -680,8 +680,9 @@ unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                     }
                 }
                 IDC_RULES => {
+                    // 檔案不存在時 rules() 會先寫出預設規則
                     let _ = rules();
-                    shell_open("notepad.exe", Some(&format!("\"{}\"", rules_path().display())));
+                    crate::textedit::open(&rules_path(), crate::textedit::Kind::FontRules);
                 }
                 2 => {
                     DestroyWindow(h);

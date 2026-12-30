@@ -1,7 +1,7 @@
 # 自動編譯與發佈
 # - 推送 v 開頭的標籤（例如 git tag v0.1.0 && git push origin v0.1.0）→ 編譯、打包、發佈到 Releases
 # - 也可以在 Actions 頁面手動執行（只編譯打包，不發佈），下載 Artifacts 試用
-# 打包內容：AmberPlayer.exe、libmpv-2.dll（shinchiro 最新版）、WebView2Loader.dll、icons、操作手冊、portable_config（預設設定、字型、著色器、背景圖片）、授權文件
+# 打包內容：AmberPlayer.exe、libmpv-2.dll（shinchiro 最新版）、WebView2Loader.dll、icons、操作手冊、mascot（看板娘圖片）、portable_config（預設設定、字型、著色器、背景圖片）、授權文件
 # 除錯資訊另外打包成 AmberPlayer-<版本>-debug.zip，當機回報時用來對照位址
 name: release
 
@@ -15,7 +15,7 @@ permissions:
 
 env:
   TARGET: x86_64-pc-windows-gnu
-  WEBVIEW2_VER: "1.0.4314.35"
+  WEBVIEW2_VER: "1.0.4443.33"
 
 jobs:
   build:
@@ -52,11 +52,11 @@ jobs:
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
-      - name: 編譯
-        run: cargo build --release --target $TARGET
-
-      - name: 拆出除錯資訊（exe 約 21MB → 5MB）
-        run: tools/split_debug.sh target/$TARGET/release/AmberPlayer.exe
+      # 隨附的著色器、WebView2、Rust 套件上游有沒有更新：只列出來，不擋發版也不自動換
+      # （要換的話在本機跑 python3 tools/check_updates.py --apply，測過再發）
+      - name: 檢查隨附元件有沒有更新（只回報）
+        continue-on-error: true
+        run: python3 tools/check_updates.py || echo "::warning::有隨附元件可以更新，清單見這一步的輸出"
 
       - name: 下載 libmpv 與 WebView2Loader
         env:
@@ -69,8 +69,31 @@ jobs:
           echo "libmpv: $URL"
           curl -fsSL -o dl/mpv-dev.7z "$URL"
           7z e -y -odl dl/mpv-dev.7z libmpv-2.dll
+          # Vulkan 執行元件（官方 LunarG 版，可隨程式散布）：libmpv-2.dll 一定要 vulkan-1.dll 才載得進來，
+          # 但它是跟著顯示卡驅動程式安裝的；沒裝驅動、虛擬機、遠端桌面的電腦沒有，程式會開不起來。
+          # 放在 runtime\，系統沒有時才用（系統有的那一份優先）
+          curl -fsSL -o dl/vulkan-rt.zip "https://sdk.lunarg.com/sdk/download/latest/windows/vulkan-runtime-components.zip"
+          unzip -j -o dl/vulkan-rt.zip "*/x64/vulkan-1.dll" "*/VulkanRT-License.txt" -d dl
+          test -s dl/vulkan-1.dll && test -s dl/VulkanRT-License.txt
           curl -fsSL -o dl/webview2.zip "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$WEBVIEW2_VER/microsoft.web.webview2.$WEBVIEW2_VER.nupkg"
           unzip -j -o dl/webview2.zip "build/native/x64/WebView2Loader.dll" -d dl
+          # 這一版附的 libmpv-2.dll 的 SHA-256 編進主程式：啟動修復自動下載播放核心時，雜湊要一樣才收
+          echo "AMBER_MPV_SHA256=$(sha256sum dl/libmpv-2.dll | cut -d' ' -f1)" >> "$GITHUB_ENV"
+
+      # 要排在「下載 libmpv」後面：AMBER_MPV_SHA256 是那一步算出來的
+      - name: 編譯
+        run: |
+          echo "libmpv sha256: $AMBER_MPV_SHA256"
+          test -n "$AMBER_MPV_SHA256"
+          cargo build --release --target $TARGET
+
+      - name: 拆出除錯資訊（exe 約 21MB → 5MB）
+        run: tools/split_debug.sh target/$TARGET/release/AmberPlayer.exe
+
+      # 霞鶩文楷、粉圓的字型檔不放版本庫（一百 MB）：照 tools/fonts.json 的版本下載並核對 SHA-256，
+      # 順便確認預設 mpv.conf 引用的字型名稱在 fonts 資料夾裡找得到；有一項不對就不打包
+      - name: 下載字型
+        run: python3 tools/fetch_fonts.py
 
       - name: 打包
         run: |
@@ -79,16 +102,21 @@ jobs:
           mkdir -p "$PKG"
           cp target/$TARGET/release/AmberPlayer.exe dl/libmpv-2.dll dl/WebView2Loader.dll AmberPlayer*.chm LICENSE README.md "$PKG/"
           cp -r icons "$PKG/"
+          # 看板娘「琥珀娘」的圖片（立繪、主題穿搭、節慶服裝）；偏好設定可以關掉不顯示
+          cp -r dist/mascot "$PKG/mascot"
           # 預設設定（mpv.conf、字型、著色器），解壓就能直接用
           cp -r dist/portable_config "$PKG/portable_config"
           cp -r dist/licenses "$PKG/licenses"
           cp THIRD_PARTY_NOTICES.md "$PKG/"
+          mkdir -p "$PKG/runtime"
+          cp dl/vulkan-1.dll "$PKG/runtime/"
+          cp dl/VulkanRT-License.txt "$PKG/licenses/"
           zip -r -9 "$PKG.zip" "$PKG"
-          # 附屬檔案包（圖示、操作手冊、背景圖片、授權）：程式啟動時發現缺檔會自動下載這個補上
+          # 附屬檔案包（圖示、操作手冊、看板娘圖片、背景圖片、授權）：程式啟動時發現缺檔會自動下載這個補上
           F=AmberPlayer-$V-files
           mkdir -p "$F/portable_config"
           cp AmberPlayer*.chm LICENSE README.md THIRD_PARTY_NOTICES.md "$F/"
-          cp -r icons dist/licenses "$F/"
+          cp -r icons dist/licenses dist/mascot "$F/"
           cp -r dist/portable_config/backgrounds "$F/portable_config/"
           zip -r -9 "$F.zip" "$F"
           ( cd target/$TARGET/release && zip -9 "$GITHUB_WORKSPACE/AmberPlayer-$V-debug.zip" AmberPlayer.debug )

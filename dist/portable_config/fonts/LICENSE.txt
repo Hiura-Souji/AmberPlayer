@@ -4,10 +4,10 @@
 - 霞鶩文楷 TC、霞鶩文楷等寬 TC（LXGWWenKaiTC-*.ttf、LXGWWenKaiMonoTC-*.ttf）
   Copyright 2022-2026 LXGW (https://github.com/lxgw/LxgwWenkaiTC)
   Copyright 2020 The Klee Project Authors (https://github.com/fontworks-fonts/Klee)
-- jf open 粉圓 1.1（jf-openhuninn-1.1.ttf）
-  [Kosugi Maru] Copyright(c)2010 MOTOYA CO.,LTD.
-  [Varela Round] Copyright 2011-2016 The Varela Round Project Authors (https://github.com/alefalefalef/Varela-Round-Hebrew/), with Reserved Font Names 'Varela' and 'Varela Round'.
-  [jf open huninn] 2020(c) The jf open huninn font is redistributed by justfont CO.,LTD, with Reserved Font Names 'open huninn' and 'huninn', under SIL Open Font License. The Hanzi part of this project was derived from Kosugi Maru under Apache-2.0.
+- jf open 粉圓 2.1（jf-openhuninn-2.1.ttf）
+  [Kosugi Maru] Copyright (c) 2010 MOTOYA CO.,LTD.
+  [Varela Round] Copyright (c) 2011-2016 The Varela Round Project Authors (https://github.com/alefalefalef/Varela-Round-Hebrew/), with Reserved Font Names 'Varela' and 'Varela Round'.
+  [jf open huninn] Copyright (c) 2020-2024 The jf open huninn font is redistributed by justfont Co., LTD., with Reserved Font Names 'open huninn' and 'huninn'. under SIL Open Font License. The Hanzi part of this project was derived from Kosugi Maru under Apache-2.0 (https://www.apache.org/licenses/LICENSE-2.0).
   https://github.com/justfont/open-huninn-font
 - Noto Emoji（NotoEmoji-Regular.ttf）
   Copyright 2013 Google Inc. All Rights Reserved.

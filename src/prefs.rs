@@ -1,13 +1,17 @@
-//! 簡易偏好設定：像一般播放器一樣用分頁＋勾選框、下拉選單、滑桿設定常用項目。
-//! 每個項目對應一個 mpv 選項（寫入 mpv.conf）或琥珀影音自己的設定（AmberPlayer.ini）。
+//! 偏好設定：左邊是分類（可以搜尋），右邊是一張張圓角卡片，每張放幾個相關的設定。
+//! 分類底下不只一頁時，右邊上方有標籤可以切換。
+//! 每個項目對應一個 mpv 選項（寫入 mpv.conf）或琥珀影音自己的設定（AmberPlayer.ini）；
+//! 「待機畫面」那一頁改的是 idle.ini，改了立刻生效，按「取消」會還原。
 //! 想調整其他 mpv 選項時，按「進階（所有 mpv 選項）…」開啟完整的設定視窗。
 
 use crate::app::{self, hmain, mpv};
 use crate::conf::{self, ConfFile};
+use crate::gfx::{argb, mix, G};
 use crate::lang::{self, tr};
+use crate::skin;
 use crate::util::*;
 use crate::{appcfg, theme};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicIsize, Ordering};
 use windows_sys::Win32::Foundation::*;
@@ -16,6 +20,7 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Controls::Dialogs::{ChooseColorW, CC_FULLOPEN, CC_RGBINIT, CHOOSECOLORW};
 use windows_sys::Win32::UI::Controls::*;
 use windows_sys::Win32::UI::HiDpi::AdjustWindowRectExForDpi;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 const CLASS: &str = "AmberPlayerPrefs";
@@ -24,12 +29,20 @@ const IDC_PAGES: u32 = 700;
 const IDC_ADVANCED: u32 = 701;
 const IDC_DEFAULTS: u32 = 702;
 const IDC_APPLY: u32 = 703;
+const IDC_SEARCH: u32 = 704;
+const IDC_PREVIEW: u32 = 705;
+const IDC_SEARCH_CLEAR: u32 = 706;
+/// 分類底下各頁的標籤：IDC_TAB_BASE＋第幾頁
+const IDC_TAB_BASE: u32 = 720;
+const IDC_TAB_END: u32 = 740;
 const ROW_BASE: u32 = 1000;
 const TBM_GETPOS: u32 = WM_USER;
+/// 「待機畫面」頁的內容變了（多了一張自訂背景、恢復預設）：整頁重排
+const WM_IDLE_REBUILD: u32 = WM_APP + 41;
 
 #[derive(Clone, Copy)]
 enum Kind {
-    /// 勾選：（勾選時的值, 不勾時的值）
+    /// 開關：（開的值, 關的值）
     Check(&'static str, &'static str),
     /// 下拉：（值, 顯示文字或語言鍵）
     Choice(&'static [(&'static str, &'static str)]),
@@ -39,15 +52,21 @@ enum Kind {
     Slider(i32, i32, i32, &'static str),
     Text,
     Folder,
+    /// 圖片檔的路徑＋「瀏覽」按鈕（留空＝用內建的）
+    Image,
     Font,
     Color,
+    /// 顏色，另外有「預設」按鈕可以回到跟著主題
+    ColorOpt,
+    /// 背景圖片的縮圖格（待機畫面）
+    Tiles,
     /// 按鈕：執行一個選單指令（檔案關聯、快捷鍵等原本在右鍵選單的功能）
     Action(u32),
 }
 
 #[derive(Clone, Copy)]
 struct Item {
-    /// mpv 選項名稱（多個用 | 分隔，取第一個存在的）；「app:xxx」為琥珀影音設定
+    /// mpv 選項名稱（多個用 | 分隔，取第一個存在的）；「app:xxx」為琥珀影音設定；「idle:xxx」為待機畫面（idle.ini）
     key: &'static str,
     /// 語言鍵：pf.<id> 為名稱、pf.<id>.d 為說明
     id: &'static str,
@@ -60,21 +79,62 @@ const fn it(key: &'static str, id: &'static str, kind: Kind) -> Item {
 
 const AUTOLOAD: &[(&str, &str)] = &[("no", "pf.al.no"), ("exact", "pf.al.exact"), ("fuzzy", "pf.al.fuzzy"), ("all", "pf.al.all")];
 
-/// 一頁不用捲動能放幾項：分頁高 506、每項 62。超過的分頁會出現垂直捲軸（滾輪也能捲）
-const VISIBLE_ROWS: usize = 8;
-/// 一頁最多放幾項（測試會檢查）：再多就該拆成兩頁
+/// 一頁最多放幾項（測試會檢查）：再多就該拆成兩頁。超過視窗高度時分頁會出現垂直捲軸（滾輪也能捲）
 #[cfg(test)]
-const MAX_ROWS: usize = 12;
+const MAX_ROWS: usize = 18;
 
-/// 左邊分頁清單的高度、每個分頁名稱的高度：清單不能捲動，分頁太多會看不到最後幾個（測試會檢查）
-const NAV_AREA: i32 = 548;
-const NAV_H: i32 = 26;
-/// 每個項目「名稱」那一行的高度；說明文字緊接在它下面（而且疊在右邊控制項的上層）。
-/// 右邊有邊框的控制項（按鈕、顏色鈕）高度不能超過這個值，否則下邊框會被說明文字蓋掉
-const NAME_H: i32 = 29;
+// ── 版面（100% 時的像素；實際大小＝DPI × 介面大小） ──
+// 版面有兩種，使用者可以在「外觀」頁切換：
+// 新版＝左邊分類（可搜尋）＋右邊卡片；傳統＝原本的樣子（左邊一長串分頁、每項固定高度）。
+// 兩種共用同一套設定項目和套用的程式，只有排版不同；C_ 開頭的是傳統版面的尺寸。
+/// 偏好設定視窗的內容大小
+const BASE_W: i32 = 996;
+const BASE_H: i32 = 640;
+const C_BASE_W: i32 = 840;
+const C_BASE_H: i32 = 620;
+/// 傳統版面：左邊分頁清單的高度、每個分頁名稱的高度（清單不能捲動，測試會檢查放不放得下）
+const C_NAV_AREA: i32 = 548;
+const C_NAV_H: i32 = 24;
+/// 傳統版面：分頁容器的位置，每一項的高度、名稱那一行的高度、右邊控制項的位置和寬度
+const C_PANEL_X: i32 = 184;
+const C_PANEL_Y: i32 = 56;
+const C_PANEL_W: i32 = 650;
+const C_PANEL_H: i32 = 506;
+const C_ROW_H: i32 = 62;
+const C_NAME_H: i32 = 29;
+const C_CTL_X: i32 = 306;
+const C_CTL_W: i32 = 330;
+const C_PREVIEW_H: i32 = 150;
+/// 左邊側欄的寬度
+const SIDE_W: i32 = 232;
+/// 側欄的分類清單從哪裡開始、每個分類和每個小標題的高度
+const NAV_Y: i32 = 52;
+const NAV_ENTRY_H: i32 = 32;
+const NAV_CAP_H: i32 = 30;
+/// 右邊內容區的位置
+const CONTENT_X: i32 = 252;
+const CONTENT_W: i32 = 724;
+/// 標題、說明下面：標籤（有的話）、預覽（待機畫面）、設定卡片從這裡開始往下排
+const TOP_Y: i32 = 72;
+const TAB_H: i32 = 28;
+const PREVIEW_H: i32 = 176;
+/// 設定卡片那一區的下緣；再下面是按鈕
+const PANEL_BOTTOM: i32 = 584;
+const BTN_Y: i32 = 596;
+/// 卡片：內距、卡片之間的距離；每一項上下留的空白、最小高度；名稱那一行的高度
+const CARD_PAD: i32 = 18;
+const CARD_GAP: i32 = 12;
+const ROW_PAD: i32 = 9;
+const ROW_MIN: i32 = 52;
+const NAME_H: i32 = 22;
+/// 右邊控制項的寬度（下拉選單、按鈕會依文字長短在範圍內調整）、和左邊文字的間距
+const CTL_W: i32 = 260;
+const CTL_MIN: i32 = 170;
+const CTL_MAX: i32 = 330;
+const COL_GAP: i32 = 20;
 
 const PAGES: &[(&str, &[Item])] = &[
-    // 順序：一般、播放｜影像、解碼、濾鏡、音訊｜字幕相關｜AI、彈幕｜視窗、外觀、提示、操作｜網路、下載｜設定檔
+    // 這裡的順序不影響畫面：哪一頁放在側欄的哪個分類、排第幾，看下面的 NAV
     (
         "pf.page.general",
         &[
@@ -299,6 +359,8 @@ const PAGES: &[(&str, &[Item])] = &[
             it("act:ui_font", "ui_font", Kind::Action(crate::menu::ID_UI_FONT)),
             it("app:ui_scale", "ui_scale", Kind::Choice(&[("90", "90%"), ("100", "100%"), ("110", "110%"), ("125", "125%"), ("150", "150%"), ("175", "175%")])),
             it("app:opacity", "opacity", Kind::Choice(&[("100", "100%"), ("90", "90%"), ("80", "80%"), ("70", "70%"), ("60", "60%"), ("50", "50%")])),
+            it("app:prefs_layout", "prefs_layout", Kind::Choice(&[("modern", "pf.pl.modern"), ("classic", "pf.pl.classic")])),
+            it("app:ctl_style", "ctl_style", Kind::Choice(&[("modern", "pf.cs.modern"), ("classic", "pf.cs.classic")])),
             it("app:use_uosc", "use_uosc", Kind::Check("yes", "no")),
             it(
                 "app:festival_logo",
@@ -306,17 +368,52 @@ const PAGES: &[(&str, &[Item])] = &[
                 Kind::Choice(&[
                     ("auto", "fest.auto"),
                     ("off", "fest.off"),
+                    // 照一年裡的先後排
                     ("newyear", "fest.newyear"),
                     ("cny", "fest.cny"),
+                    ("setsubun", "fest.setsubun"),
                     ("lantern", "fest.lantern"),
                     ("valentine", "fest.valentine"),
+                    ("hinamatsuri", "fest.hinamatsuri"),
+                    ("children", "fest.children"),
+                    ("mothers", "fest.mothers"),
                     ("dragonboat", "fest.dragonboat"),
+                    ("tanabata", "fest.tanabata"),
+                    ("natsumatsuri", "fest.natsumatsuri"),
                     ("midautumn", "fest.midautumn"),
+                    ("teachers", "fest.teachers"),
+                    ("doubleninth", "fest.doubleninth"),
                     ("halloween", "fest.halloween"),
                     ("xmas", "fest.xmas"),
                 ]),
             ),
-            it("act:idle", "idle_cfg", Kind::Action(crate::menu::ID_IC_EDIT)),
+            it(
+                "app:festival_region",
+                "festival_region",
+                Kind::Choice(&[("auto", "fr.auto"), ("tw", "fr.tw"), ("cn", "fr.cn"), ("jp", "fr.jp"), ("uk", "fr.uk"), ("intl", "fr.intl")]),
+            ),
+            it("app:mascot", "mascot", Kind::Check("yes", "no")),
+        ],
+    ),
+    (
+        "pf.page.idle",
+        &[
+            it("idle:logo_on", "ic_logo_on", Kind::Check("yes", "no")),
+            it("idle:logo", "ic_logo", Kind::Image),
+            it("idle:logo_scale", "ic_logo_scale", Kind::Slider(30, 300, 1, "%")),
+            it("idle:title_on", "ic_title_on", Kind::Check("yes", "no")),
+            it("idle:title", "ic_title", Kind::Text),
+            it("idle:title_size", "ic_title_size", Kind::Slider(50, 300, 1, "%")),
+            it("idle:title_color", "ic_title_color", Kind::ColorOpt),
+            it("idle:subtitle_on", "ic_sub_on", Kind::Check("yes", "no")),
+            it("idle:subtitle", "ic_sub", Kind::Text),
+            it("idle:hint_on", "ic_hint_on", Kind::Check("yes", "no")),
+            it("idle:hint", "ic_hint", Kind::Text),
+            it("idle:text_color", "ic_text_color", Kind::ColorOpt),
+            it("idle:background_image", "ic_bg", Kind::Tiles),
+            it("idle:background", "ic_bg_color", Kind::ColorOpt),
+            it("idle:background_dim", "ic_bg_dim", Kind::Slider(0, 90, 1, "%")),
+            it("act:idle_file", "ic_file", Kind::Action(crate::menu::ID_IC_FILE)),
         ],
     ),
     (
@@ -398,6 +495,99 @@ const PAGES: &[(&str, &[Item])] = &[
     ),
 ];
 
+/// 側欄的一個分類：底下一頁或多頁（多頁時右邊上方有標籤可以切換）
+struct Entry {
+    /// 名稱的語言鍵；頁首那行說明是 <key>.d
+    key: &'static str,
+    /// 圖示（Segoe Fluent Icons／Segoe MDL2 Assets 的字碼）
+    icon: u16,
+    pages: &'static [&'static str],
+    /// 這個分類前面的小標題（空字串＝沒有）
+    cap: &'static str,
+}
+
+const fn en(key: &'static str, icon: u16, pages: &'static [&'static str], cap: &'static str) -> Entry {
+    Entry { key, icon, pages, cap }
+}
+
+const NAV: &[Entry] = &[
+    en("pf.page.general", 0xE713, &["pf.page.general"], "pf.cap.general"),
+    en("pf.page.play", 0xE768, &["pf.page.play"], ""),
+    en("pf.page.control", 0xE765, &["pf.page.control"], ""),
+    en("pf.nav.video", 0xE7F4, &["pf.page.video", "pf.page.filter", "pf.page.decode", "pf.page.hdr"], "pf.cap.av"),
+    en("pf.page.audio", 0xE767, &["pf.page.audio"], ""),
+    en("pf.nav.sub", 0xED1E, &["pf.page.sub", "pf.page.sub2", "pf.page.subfont", "pf.page.substyle"], ""),
+    en("pf.nav.ai", 0xE99A, &["pf.page.ai", "pf.page.dm"], ""),
+    en("pf.nav.look", 0xE771, &["pf.page.ui", "pf.page.window"], "pf.cap.look"),
+    en("pf.page.idle", 0xE80F, &["pf.page.idle"], ""),
+    en("pf.page.osd", 0xE8BD, &["pf.page.osd"], ""),
+    en("pf.page.net", 0xE774, &["pf.page.net"], "pf.cap.net"),
+    en("pf.nav.dl", 0xE896, &["pf.page.dl", "pf.page.dl2"], ""),
+    en("pf.page.conf", 0xE8B7, &["pf.page.conf"], ""),
+];
+
+/// 一頁裡的設定分成幾張卡片：新的一張從第幾項開始（相關的放同一張，比較好找）
+fn breaks(page_key: &str) -> &'static [usize] {
+    match page_key {
+        "pf.page.general" => &[3, 6],
+        "pf.page.play" => &[6, 7],
+        "pf.page.video" => &[2, 5],
+        "pf.page.hdr" => &[4, 6],
+        "pf.page.decode" => &[2, 7],
+        "pf.page.filter" => &[5],
+        "pf.page.audio" => &[3, 6],
+        "pf.page.sub" => &[4],
+        "pf.page.subfont" => &[3],
+        "pf.page.substyle" => &[2, 6],
+        "pf.page.ai" => &[6],
+        "pf.page.dm" => &[5, 7],
+        "pf.page.window" => &[5, 6],
+        "pf.page.ui" => &[5, 8],
+        "pf.page.idle" => &[3, 7, 12, 15],
+        "pf.page.osd" => &[4, 6],
+        "pf.page.control" => &[3],
+        "pf.page.net" => &[1, 4],
+        "pf.page.dl" => &[2],
+        "pf.page.dl2" => &[3, 5],
+        "pf.page.conf" => &[4, 6],
+        _ => &[],
+    }
+}
+
+/// 名稱後面標上「實驗性」的設定（做了但沒有設備可以實測）
+const EXPERIMENTAL: &[&str] = &["app:auto_hdr", "app:refresh_follow", "app:disc_menu"];
+
+fn page_index(key: &str) -> usize {
+    PAGES.iter().position(|(k, _)| *k == key).unwrap_or(0)
+}
+
+/// 這一頁屬於側欄的哪個分類
+fn entry_of(page: usize) -> usize {
+    let key = PAGES[page].0;
+    NAV.iter().position(|e| e.pages.contains(&key)).unwrap_or(0)
+}
+
+// ── 搜尋：名稱或說明裡有這些字就算符合（不分大小寫） ──
+
+fn item_matches(item: &Item, q: &str) -> bool {
+    tr(&format!("pf.{}", item.id)).to_lowercase().contains(q) || tr(&format!("pf.{}.d", item.id)).to_lowercase().contains(q)
+}
+
+fn page_matches(key: &str, q: &str) -> bool {
+    tr(key).to_lowercase().contains(q) || PAGES[page_index(key)].1.iter().any(|i| item_matches(i, q))
+}
+
+fn entry_matches(e: &Entry, q: &str) -> bool {
+    q.is_empty() || tr(e.key).to_lowercase().contains(q) || e.pages.iter().any(|k| page_matches(k, q))
+}
+
+/// 這個分類要先開哪一頁：正在搜尋時開第一個有符合項目的那頁
+fn first_page(entry: usize, q: &str) -> usize {
+    let pages = NAV[entry].pages;
+    let key = if q.is_empty() { pages[0] } else { pages.iter().copied().find(|k| page_matches(k, q)).unwrap_or(pages[0]) };
+    page_index(key)
+}
+
 fn accents() -> Vec<(String, String)> {
     let mut v = vec![(String::new(), tr("menu.accent_theme"))];
     for (i, hx) in theme::ACCENTS.iter().enumerate() {
@@ -428,34 +618,108 @@ struct Row {
     /// 下拉選單的值（含不在清單中的目前值）
     values: Vec<String>,
     color: COLORREF,
+    /// 可以回到預設的顏色（ColorOpt）：現在有沒有指定顏色
+    has_color: bool,
     initial: String,
 }
 
 struct P {
     win: HWND,
-    pages: HWND,
+    nav: HWND,
+    search: HWND,
+    /// 搜尋框右邊的 ×（有字才顯示）
+    search_clear: HWND,
     title: HWND,
-    font: HFONT,
-    bold: HFONT,
-    small: HFONT,
+    sub: HWND,
+    /// 待機畫面的預覽（只有那一頁有）
+    preview: HWND,
+    /// 目前分類底下各頁的標籤（只有一頁時是空的）
+    tabs: Vec<HWND>,
+    /// 目前這一頁（PAGES 的索引）和它所屬的分類（NAV 的索引；usize::MAX＝還沒建立）
     page: usize,
-    /// 目前頁面建立的子視窗（換頁時刪除）
-    owned: Vec<HWND>,
+    entry: usize,
+    /// 側欄清單上次選的那一列（按上下鍵時用來跳過小標題）
+    nav_sel: isize,
+    /// 搜尋的字（已轉小寫）
+    query: String,
     descs: Vec<HWND>,
+    /// 符合搜尋的項目名稱（用強調色顯示）
+    hits: Vec<HWND>,
     rows: Vec<Row>,
     /// 目前分頁的容器
     panel: HWND,
     conf: ConfFile,
-    brush: HBRUSH,
 }
 
 thread_local! {
     static ST: RefCell<Option<P>> = const { RefCell::new(None) };
 }
 
+/// 視窗用的字型。另外放（不放在 P 裡）：重畫時隨時要用，不受 P 正在被借用影響
+#[derive(Clone, Copy)]
+struct Fonts {
+    font: HFONT,
+    bold: HFONT,
+    small: HFONT,
+    /// 圖示字型（系統沒有就是空的，側欄不畫圖示）
+    icon: HFONT,
+}
+
+/// 分頁容器底下要畫的東西（位置都是捲動前的座標）
+#[derive(Default, Clone)]
+struct Decor {
+    cards: Vec<RECT>,
+    /// 項目之間的分隔線：（左, 右, y）
+    lines: Vec<(i32, i32, i32)>,
+    /// 「實驗性」標籤
+    tags: Vec<RECT>,
+}
+
+thread_local! {
+    static FONTS: Cell<Fonts> = const { Cell::new(Fonts { font: null_mut(), bold: null_mut(), small: null_mut(), icon: null_mut() }) };
+    static DECOR: RefCell<Decor> = RefCell::new(Decor::default());
+    /// 側欄、卡片的筆刷：（側欄筆刷, 側欄顏色, 卡片筆刷, 卡片顏色）；主題換了就重做
+    static BRUSH: Cell<(HBRUSH, COLORREF, HBRUSH, COLORREF)> = const { Cell::new((null_mut(), 0, null_mut(), 0)) };
+}
+
 static HWND_PREFS: AtomicIsize = AtomicIsize::new(0);
-/// 版面的放大比例（%）。「介面大小」調大時字會變大，欄位、列高、視窗也要跟著放大，
-/// 不然文字會被切掉；但最多放大到螢幕工作區放得下為止。開啟視窗時決定。
+/// 這次開的視窗用的是不是傳統版面（開啟視窗時決定）
+static CLASSIC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn classic() -> bool {
+    CLASSIC.load(Ordering::Relaxed)
+}
+
+/// 設定裡選的版面：modern（預設）或 classic
+pub fn layout_mode() -> String {
+    let v = appcfg::ext("prefs_layout", "modern");
+    if v == "classic" {
+        v
+    } else {
+        "modern".into()
+    }
+}
+
+/// 視窗內容的大小（100% 時）
+fn base_size() -> (i32, i32) {
+    if classic() {
+        (C_BASE_W, C_BASE_H)
+    } else {
+        (BASE_W, BASE_H)
+    }
+}
+
+/// 設定項目底下那一塊的顏色：新版是卡片的顏色，傳統版面就是視窗背景
+pub fn surface_color() -> COLORREF {
+    if classic() {
+        skin::pal().bg
+    } else {
+        skin::card_color()
+    }
+}
+
+/// 版面的縮放比例（%）。「介面大小」調大時字會變大，欄位、列高、視窗也要跟著放大，
+/// 不然文字會被切掉；但最多放大到螢幕工作區放得下為止，螢幕太小放不下時反過來縮小。開啟視窗時決定。
 static ZOOM: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(100);
 
 fn zoom() -> i32 {
@@ -463,40 +727,34 @@ fn zoom() -> i32 {
 }
 
 /// 版面尺寸：DPI 縮放再乘上 zoom()
-fn zs(v: i32, dpi: u32) -> i32 {
+pub fn zs(v: i32, dpi: u32) -> i32 {
     sc(v * zoom() / 100, dpi)
 }
 
 /// 字型：實際大小＝px × zoom()。make_font 會自己乘上「介面大小」，
-/// 放大時先除回來，才不會在視窗放不下、zoom 比介面大小小的時候字比欄位大
+/// 先除回來，才不會在視窗放不下、zoom 和介面大小不一樣的時候字比欄位大
 fn zfont(px: i32, dpi: u32, face: &str) -> HFONT {
     let scale = ui_font().1.max(70);
-    make_font(if scale > 100 { px * zoom() / scale } else { px }, dpi, face)
+    make_font(if scale > 100 || zoom() < 100 { px * zoom() / scale } else { px }, dpi, face)
 }
 
-/// 依「介面大小」和螢幕工作區決定放大比例；回傳工作區（放大時用來把視窗擺在裡面）
+/// 依「介面大小」和螢幕工作區決定縮放比例；回傳工作區（用來把視窗擺在裡面）
 unsafe fn pick_zoom(d: u32, style: u32) -> RECT {
     let mut mi: MONITORINFO = std::mem::zeroed();
     mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
     GetMonitorInfoW(MonitorFromWindow(hmain(), MONITOR_DEFAULTTONEAREST), &mut mi);
     let work = mi.rcWork;
-    let mut z = ui_font().1.clamp(100, 200);
-    if z > 100 {
-        // 視窗外框不跟著放大，先扣掉再算放得下幾 %
-        let mut nc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
-        AdjustWindowRectExForDpi(&mut nc, style, 0, 0, d);
-        let (ncw, nch) = (nc.right - nc.left, nc.bottom - nc.top);
-        let fit_w = (work.right - work.left - ncw) * 100 / sc(BASE_W, d).max(1);
-        let fit_h = (work.bottom - work.top - nch) * 100 / sc(BASE_H, d).max(1);
-        z = z.min(fit_w).min(fit_h).max(100);
-    }
+    // 視窗外框不跟著縮放，先扣掉再算放得下幾 %
+    let mut nc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+    AdjustWindowRectExForDpi(&mut nc, style, 0, 0, d);
+    let (ncw, nch) = (nc.right - nc.left, nc.bottom - nc.top);
+    let (bw, bh) = base_size();
+    let fit_w = (work.right - work.left - ncw) * 100 / sc(bw, d).max(1);
+    let fit_h = (work.bottom - work.top - nch) * 100 / sc(bh, d).max(1);
+    let z = ui_font().1.clamp(100, 200).min(fit_w).min(fit_h).max(70);
     ZOOM.store(z, Ordering::Relaxed);
     work
 }
-
-/// 偏好設定視窗（100% 時）的內容大小
-const BASE_W: i32 = 840;
-const BASE_H: i32 = 620;
 
 pub fn hwnd() -> HWND {
     HWND_PREFS.load(Ordering::Relaxed) as HWND
@@ -504,6 +762,40 @@ pub fn hwnd() -> HWND {
 
 fn with<R>(f: impl FnOnce(&mut P) -> R) -> Option<R> {
     ST.with(|c| c.try_borrow_mut().ok().and_then(|mut g| g.as_mut().map(f)))
+}
+
+fn fonts() -> Fonts {
+    FONTS.with(|f| f.get())
+}
+
+/// 側欄的底色：比視窗背景稍微亮（淺色主題稍微暗）一點
+fn side_color() -> COLORREF {
+    let p = skin::pal();
+    if p.dark {
+        mix(p.bg, p.text, 0.03)
+    } else {
+        mix(p.bg, 0x000000, 0.04)
+    }
+}
+
+/// （側欄筆刷, 卡片筆刷）
+fn brushes() -> (HBRUSH, HBRUSH) {
+    let (sc_, cc) = (side_color(), skin::card_color());
+    BRUSH.with(|c| {
+        let (sb, s0, cb, c0) = c.get();
+        if !sb.is_null() && s0 == sc_ && c0 == cc {
+            return (sb, cb);
+        }
+        unsafe {
+            if !sb.is_null() {
+                DeleteObject(sb as _);
+                DeleteObject(cb as _);
+            }
+            let n = (CreateSolidBrush(sc_), CreateSolidBrush(cc));
+            c.set((n.0, sc_, n.1, cc));
+            n
+        }
+    })
 }
 
 pub fn register(hinst: HINSTANCE) {
@@ -528,10 +820,14 @@ pub fn register(hinst: HINSTANCE) {
         let wc2 = WNDCLASSEXW { lpfnWndProc: Some(page_proc), lpszClassName: pc.as_ptr(), hIcon: null_mut(), ..wc };
         RegisterClassExW(&wc2);
     }
+    crate::idleui::register(hinst);
 }
 
 /// 分頁目前的捲動位置、最大位置
 unsafe fn page_pos(h: HWND) -> (i32, i32) {
+    if GetWindowLongW(h, GWL_STYLE) as u32 & WS_VSCROLL == 0 {
+        return (0, 0);
+    }
     let mut si: SCROLLINFO = std::mem::zeroed();
     si.cbSize = std::mem::size_of::<SCROLLINFO>() as u32;
     si.fMask = SIF_ALL;
@@ -565,7 +861,8 @@ unsafe fn ensure_visible(panel: HWND, ctrl: HWND) {
     let mut rc: RECT = std::mem::zeroed();
     GetClientRect(panel, &mut rc);
     let d = dpi_of(panel);
-    let (top, bottom) = (r.top - zs(4, d), r.top + zs(62, d));
+    // 控制項在那一項的中間，上下各多留一點才看得到整項
+    let (top, bottom) = (r.top - zs(28, d), r.bottom.min(r.top + zs(40, d)) + zs(28, d));
     let (pos, _) = page_pos(panel);
     if top < 0 {
         page_scroll_to(panel, pos + top);
@@ -585,12 +882,53 @@ unsafe extern "system" fn row_sub(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _id
     windows_sys::Win32::UI::Shell::DefSubclassProc(h, msg, wp, lp)
 }
 
+/// 分頁的底：一張張圓角卡片、項目之間的分隔線、「實驗性」標籤
+unsafe fn paint_panel(h: HWND, dc: HDC) {
+    let pl = skin::pal();
+    let mut rc: RECT = std::mem::zeroed();
+    GetClientRect(h, &mut rc);
+    FillRect(dc, &rc, skin::bg_brush());
+    let d = dpi_of(h);
+    let (pos, _) = page_pos(h);
+    let Some(dec) = DECOR.with(|c| c.try_borrow().ok().map(|g| g.clone())) else { return };
+    let card = skin::card_color();
+    let Some(g) = G::new(dc) else { return };
+    let edge = mix(card, pl.text, if pl.dark { 0.1 } else { 0.14 });
+    for c in &dec.cards {
+        let r = rect(c.left, c.top - pos, c.right - 1, c.bottom - pos - 1);
+        if r.bottom < 0 || r.top > rc.bottom {
+            continue;
+        }
+        g.round_rect(&r, zs(10, d), argb(card, 255));
+        g.round_outline(&r, zs(10, d), argb(edge, 255), 1.0);
+    }
+    let lb = CreateSolidBrush(mix(card, pl.text, if pl.dark { 0.09 } else { 0.12 }));
+    for (l, r, y) in &dec.lines {
+        FillRect(dc, &rect(*l, y - pos, *r, y - pos + 1), lb);
+    }
+    DeleteObject(lb as _);
+    if !dec.tags.is_empty() {
+        // 琥珀色：深色主題用亮的，淺色主題用暗的
+        let (tc, bc) = if pl.dark { (0x0079_C8F2, 0x002E_8AB8) } else { (0x0000_5A8A, 0x002E_96C9) };
+        let of = SelectObject(dc, fonts().small as _);
+        SetBkMode(dc, TRANSPARENT as _);
+        SetTextColor(dc, tc);
+        let t: Vec<u16> = tr("pf.tag_exp").encode_utf16().collect();
+        for tg in &dec.tags {
+            let mut r = rect(tg.left, tg.top - pos, tg.right, tg.bottom - pos);
+            g.round_outline(&rect(r.left, r.top, r.right - 1, r.bottom - 1), (r.bottom - r.top) / 2, argb(bc, 255), 1.0);
+            DrawTextW(dc, t.as_ptr(), t.len() as i32, &mut r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        }
+        SelectObject(dc, of);
+    }
+}
+
 /// 分頁容器：控制項的通知轉給偏好設定視窗處理
 unsafe extern "system" fn page_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         // 分頁自己的捲軸（lp＝0；滑桿的通知 lp 是滑桿的視窗，照舊轉給偏好設定視窗）
         WM_VSCROLL if lp == 0 => {
-            let row = zs(62, dpi_of(h));
+            let row = zs(56, dpi_of(h));
             let (pos, max) = page_pos(h);
             let mut rc: RECT = std::mem::zeroed();
             GetClientRect(h, &mut rc);
@@ -616,15 +954,18 @@ unsafe extern "system" fn page_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
         WM_MOUSEWHEEL if GetWindowLongW(h, GWL_STYLE) as u32 & WS_VSCROLL != 0 => {
             let delta = ((wp >> 16) & 0xffff) as u16 as i16 as i32;
             let (pos, _) = page_pos(h);
-            page_scroll_to(h, pos - delta * zs(62, dpi_of(h)) / 120);
+            page_scroll_to(h, pos - delta * zs(64, dpi_of(h)) / 120);
             0
         }
         WM_COMMAND | WM_HSCROLL | WM_VSCROLL | WM_DRAWITEM | WM_NOTIFY | WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX | WM_CTLCOLORBTN => SendMessageW(GetParent(h), msg, wp, lp),
         WM_ERASEBKGND => {
-            let mut rc: RECT = std::mem::zeroed();
-            GetClientRect(h, &mut rc);
-            FillRect(wp as HDC, &rc, crate::skin::bg_brush());
+            paint_panel(h, wp as HDC);
             1
+        }
+        // 開關、下拉選單等自己畫的控制項會來要「底下是什麼顏色」
+        WM_PRINTCLIENT => {
+            paint_panel(h, wp as HDC);
+            0
         }
         _ => DefWindowProcW(h, msg, wp, lp),
     }
@@ -639,6 +980,19 @@ pub fn close() {
     }
 }
 
+/// 取消：待機畫面那一頁改的還沒寫進檔案（只在記憶體裡），丟掉就回到原來的樣子
+fn cancel() {
+    crate::idlecfg::end_preview();
+    close();
+}
+
+/// 程式要結束了：偏好設定還開著就當成按了取消
+pub fn close_for_exit() {
+    if !hwnd().is_null() {
+        cancel();
+    }
+}
+
 pub fn open() {
     open_page(0);
 }
@@ -646,16 +1000,205 @@ pub fn open() {
 /// 開啟指定分頁（語言鍵，例如 pf.page.sub2）；已開啟時切到該頁
 pub fn open_named(key: &str) {
     let Some(i) = PAGES.iter().position(|(k, _)| *k == key) else { return open() };
-    if !hwnd().is_null() {
+    if !hwnd().is_null() && with(|p| p.page) != Some(i) {
         apply_page();
         build_page(i);
-        if let Some(lb) = with(|p| p.pages) {
+        nav_fill();
+    }
+    open_page(i);
+}
+
+/// 「待機畫面」的設定從別的地方改了（右鍵選單）：預覽跟著重畫
+pub fn idle_changed() {
+    if hwnd().is_null() {
+        return;
+    }
+    if let Some(pv) = with(|p| p.preview) {
+        if !pv.is_null() {
             unsafe {
-                SendMessageW(lb, LB_SETCURSEL, i, 0);
+                InvalidateRect(pv, null(), 0);
             }
         }
     }
-    open_page(i);
+}
+
+/// mpv.conf 被別的地方改了（內建的文字編輯器存檔）：重新讀進來，這一頁的值也跟著更新。
+/// 不重讀的話，之後在這裡按「套用」會用舊的內容把剛存的修改蓋掉
+pub fn conf_changed() {
+    if hwnd().is_null() {
+        return;
+    }
+    if let Some(page) = with(|p| {
+        p.conf = ConfFile::load(conf::mpv_conf_path());
+        p.page
+    }) {
+        build_page(page);
+    }
+}
+
+/// 「待機畫面」那一頁要整頁重排（背景圖多了一張、恢復預設）。
+/// 用 PostMessage：呼叫的人可能就是那一頁上的控制項，等它的訊息處理完再重建
+pub fn idle_rebuild() {
+    let h = hwnd();
+    if !h.is_null() {
+        unsafe {
+            PostMessageW(h, WM_IDLE_REBUILD, 0, 0);
+        }
+    }
+}
+
+/// 側欄清單的內容：平常列出全部分類和小標題；搜尋時只列有符合項目的分類
+fn nav_fill() {
+    let Some((nav, q, entry, d)) = with(|p| (p.nav, p.query.clone(), p.entry, dpi_of(p.win))) else { return };
+    unsafe {
+        SendMessageW(nav, WM_SETREDRAW, 0, 0);
+        SendMessageW(nav, LB_RESETCONTENT, 0, 0);
+        let mut sel = -1isize;
+        let add = |text: &str, data: isize, h: i32| -> isize {
+            let t = w(text);
+            let i = SendMessageW(nav, LB_ADDSTRING, 0, t.as_ptr() as isize);
+            SendMessageW(nav, LB_SETITEMDATA, i as usize, data);
+            SendMessageW(nav, LB_SETITEMHEIGHT, i as usize, h as isize);
+            i
+        };
+        if classic() {
+            // 傳統版面：所有分頁排成一串（entry 就是分頁的索引）
+            for (i, (k, _)) in PAGES.iter().enumerate() {
+                let idx = add(&tr(k), i as isize, zs(C_NAV_H, d));
+                if i == entry {
+                    sel = idx;
+                }
+            }
+        } else {
+            for (i, e) in NAV.iter().enumerate() {
+                if !entry_matches(e, &q) {
+                    continue;
+                }
+                if q.is_empty() && !e.cap.is_empty() {
+                    add(&tr(e.cap), NAV_CAPTION, zs(NAV_CAP_H, d));
+                }
+                let idx = add(&tr(e.key), i as isize, zs(NAV_ENTRY_H, d));
+                if i == entry {
+                    sel = idx;
+                }
+            }
+            // 搜尋沒有任何符合的：說一聲，不要留一片空白
+            if !q.is_empty() && SendMessageW(nav, LB_GETCOUNT, 0, 0) == 0 {
+                add(&tr("pf.search_none"), NAV_CAPTION, zs(NAV_ENTRY_H, d));
+            }
+        }
+        SendMessageW(nav, LB_SETCURSEL, sel as usize, 0);
+        SendMessageW(nav, WM_SETREDRAW, 1, 0);
+        InvalidateRect(nav, null(), 1);
+        with(|p| p.nav_sel = sel);
+    }
+}
+
+/// 側欄清單裡小標題那一列的資料值（分類是 NAV 的索引，0 以上）
+const NAV_CAPTION: isize = -2;
+
+/// 在側欄選了一列
+fn nav_select() {
+    let Some((nav, last, cur, q)) = with(|p| (p.nav, p.nav_sel, p.entry, p.query.clone())) else { return };
+    unsafe {
+        let mut sel = SendMessageW(nav, LB_GETCURSEL, 0, 0);
+        if sel < 0 {
+            return;
+        }
+        let count = SendMessageW(nav, LB_GETCOUNT, 0, 0);
+        let data = |i: isize| SendMessageW(nav, LB_GETITEMDATA, i as usize, 0);
+        if data(sel) < 0 {
+            // 小標題不能選：往移動的方向跳到下一個分類；那邊沒有了就留在原來那一列
+            let step = if sel >= last { 1 } else { -1 };
+            let mut i = sel + step;
+            while i >= 0 && i < count && data(i) < 0 {
+                i += step;
+            }
+            sel = if i >= 0 && i < count { i } else { last };
+            SendMessageW(nav, LB_SETCURSEL, sel as usize, 0);
+            if sel < 0 {
+                return;
+            }
+        }
+        with(|p| p.nav_sel = sel);
+        let e = data(sel);
+        if e < 0 || e as usize == cur {
+            return;
+        }
+        let page = if classic() {
+            e as usize
+        } else if (e as usize) < NAV.len() {
+            first_page(e as usize, &q)
+        } else {
+            return;
+        };
+        if page >= PAGES.len() {
+            return;
+        }
+        // 換頁前先保留這一頁的修改
+        apply_page();
+        build_page(page);
+    }
+}
+
+/// 搜尋框裡有字時，右邊讓出位置顯示 ×；沒字時 × 收起來、搜尋框佔滿
+fn search_layout() {
+    let Some((win, search, clear)) = with(|p| (p.win, p.search, p.search_clear)) else { return };
+    if search.is_null() || clear.is_null() {
+        return;
+    }
+    unsafe {
+        let d = dpi_of(win);
+        let s = |v: i32| zs(v, d);
+        let has = GetWindowTextLengthW(search) > 0;
+        if has == (IsWindowVisible(clear) != 0) {
+            return;
+        }
+        let full = SIDE_W - 24;
+        MoveWindow(search, s(12), s(12), s(if has { full - 30 } else { full }), s(28), 1);
+        MoveWindow(clear, s(12 + full - 28), s(12), s(28), s(28), 1);
+        ShowWindow(clear, if has { SW_SHOW } else { SW_HIDE });
+    }
+}
+
+/// 清掉搜尋的字，游標回到搜尋框
+fn search_clear() {
+    let Some(search) = with(|p| p.search) else { return };
+    if search.is_null() {
+        return;
+    }
+    unsafe {
+        SetWindowTextW(search, w("").as_ptr());
+        on_search();
+        SetFocus(search);
+    }
+}
+
+/// 搜尋框的字變了
+fn on_search() {
+    search_layout();
+    let Some((search, entry, page)) = with(|p| (p.search, p.entry, p.page)) else { return };
+    let q = get_text(search).trim().to_lowercase();
+    let same = with(|p| {
+        let same = p.query == q;
+        p.query = q.clone();
+        same
+    })
+    .unwrap_or(true);
+    if same {
+        return;
+    }
+    // 目前這一頁有符合的就留在這頁；沒有就換到第一個有符合項目的分類
+    let target = if q.is_empty() || PAGES[page].1.iter().any(|i| item_matches(i, &q)) {
+        page
+    } else if entry < NAV.len() && entry_matches(&NAV[entry], &q) {
+        first_page(entry, &q)
+    } else {
+        NAV.iter().position(|e| entry_matches(e, &q)).map_or(page, |e| first_page(e, &q))
+    };
+    apply_page();
+    build_page(target);
+    nav_fill();
 }
 
 fn open_page(page: usize) {
@@ -668,15 +1211,18 @@ fn open_page(page: usize) {
         return;
     }
     unsafe {
+        CLASSIC.store(layout_mode() == "classic", Ordering::Relaxed);
+        let old = classic();
+        let (bw, bh) = base_size();
         let d = dpi_of(hmain());
         let style = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
         let work = pick_zoom(d, style);
         let s = |v: i32| zs(v, d);
-        let mut rc = RECT { left: 0, top: 0, right: s(BASE_W), bottom: s(BASE_H) };
+        let mut rc = RECT { left: 0, top: 0, right: s(bw), bottom: s(bh) };
         AdjustWindowRectExForDpi(&mut rc, style, 0, 0, d);
-        // 放大後視窗比較大，直接擺在工作區正中間，不會有一部分跑到螢幕外
+        // 縮放過的視窗直接擺在工作區正中間，不會有一部分跑到螢幕外
         let (ww, wh) = (rc.right - rc.left, rc.bottom - rc.top);
-        let (wx, wy) = if zoom() > 100 { ((work.left + work.right - ww) / 2, ((work.top + work.bottom - wh) / 2).max(work.top)) } else { (CW_USEDEFAULT, CW_USEDEFAULT) };
+        let (wx, wy) = if zoom() != 100 { ((work.left + work.right - ww) / 2, ((work.top + work.bottom - wh) / 2).max(work.top)) } else { (CW_USEDEFAULT, CW_USEDEFAULT) };
         let cls = w(CLASS);
         let title = w(&tr("pf.title"));
         let win = CreateWindowExW(
@@ -699,57 +1245,102 @@ fn open_page(page: usize) {
         HWND_PREFS.store(win as isize, Ordering::Relaxed);
         let face = theme::font_face(&theme::cur());
         let font = zfont(14, d, face);
-        let bold = zfont(20, d, face);
         let small = zfont(12, d, face);
-        let pages = create_ctrl(
+        // 頁首的標題：大一點；新版再粗一點
+        let big = zfont(if old { 20 } else { 21 }, d, face);
+        let bold = if old {
+            big
+        } else {
+            let mut lf: LOGFONTW = std::mem::zeroed();
+            GetObjectW(big as _, std::mem::size_of::<LOGFONTW>() as i32, &mut lf as *mut _ as *mut _);
+            lf.lfWeight = 600;
+            let b = CreateFontIndirectW(&lf);
+            DeleteObject(big as _);
+            b
+        };
+        let icon_face = crate::bar::icon_font();
+        let icon = if !old && font_exists(icon_face) { make_font(16 * zoom() / 100, d, icon_face) } else { null_mut() };
+        FONTS.with(|f| f.set(Fonts { font, bold, small, icon }));
+        // 建立的順序就是按 Tab 鍵移動的順序：搜尋 → 分類 →（標籤、設定，換頁時插在這裡）→ 下面的按鈕
+        let mut search = null_mut();
+        let mut search_clear = null_mut();
+        if !old {
+            search = create_ctrl(win, "EDIT", "", WS_TABSTOP | ES_AUTOHSCROLL as u32, WS_EX_CLIENTEDGE, IDC_SEARCH, font);
+            MoveWindow(search, s(12), s(12), s(SIDE_W - 24), s(28), 0);
+            skin::set_cue(search, &tr("pf.search"));
+            // 清除搜尋的 ×：有字才顯示（位置在 search_layout 排）
+            search_clear = create_ctrl(win, "BUTTON", &tr("pf.search_clear"), WS_TABSTOP | BS_PUSHBUTTON as u32, 0, IDC_SEARCH_CLEAR, font);
+            skin::set_kind(search_clear, skin::KIND_CLOSE);
+            ShowWindow(search_clear, SW_HIDE);
+        }
+        let nav = create_ctrl(
             win,
             "LISTBOX",
             "",
-            WS_TABSTOP | (LBS_NOTIFY as u32) | (LBS_NOINTEGRALHEIGHT as u32) | (LBS_OWNERDRAWFIXED as u32) | (LBS_HASSTRINGS as u32),
+            WS_TABSTOP | (LBS_NOTIFY as u32) | (LBS_NOINTEGRALHEIGHT as u32) | (LBS_OWNERDRAWVARIABLE as u32) | (LBS_HASSTRINGS as u32),
             0,
             IDC_PAGES,
             font,
         );
-        MoveWindow(pages, s(12), s(12), s(160), s(NAV_AREA), 0);
-        SendMessageW(pages, LB_SETITEMHEIGHT, 0, s(NAV_H) as isize);
-        for (k, _) in PAGES {
-            let t = w(&tr(k));
-            SendMessageW(pages, LB_ADDSTRING, 0, t.as_ptr() as isize);
-        }
         let title = create_ctrl(win, "STATIC", "", 0x80, 0, 0, bold);
-        MoveWindow(title, s(196), s(14), s(620), s(34), 0);
-        let btn = |text: &str, id: u32, x: i32, wdt: i32, def: bool| {
+        let mut sub = null_mut();
+        let btn = |text: &str, id: u32, x: i32, y: i32, wdt: i32, def: bool| -> HWND {
             let b = create_ctrl(win, "BUTTON", text, WS_TABSTOP | if def { BS_DEFPUSHBUTTON as u32 } else { BS_PUSHBUTTON as u32 }, 0, id, font);
-            MoveWindow(b, s(x), s(576), s(wdt), s(32), 0);
+            MoveWindow(b, s(x), s(y), s(wdt), s(32), 0);
+            b
         };
-        btn(&tr("pf.advanced"), IDC_ADVANCED, 12, 210, false);
-        btn(&tr("pf.defaults"), IDC_DEFAULTS, 232, 130, false);
-        btn(&tr("pf.ok"), 1, 528, 96, true);
-        btn(&tr("pf.cancel"), 2, 630, 96, false);
-        btn(&tr("pf.apply"), IDC_APPLY, 732, 96, false);
-        let brush = CreateSolidBrush(GetSysColor(COLOR_WINDOW));
+        if old {
+            MoveWindow(nav, s(12), s(12), s(160), s(C_NAV_AREA), 0);
+            MoveWindow(title, s(196), s(14), s(620), s(34), 0);
+            btn(&tr("pf.advanced"), IDC_ADVANCED, 12, 576, 210, false);
+            btn(&tr("pf.defaults"), IDC_DEFAULTS, 232, 576, 130, false);
+            btn(&tr("pf.ok"), 1, 528, 576, 96, true);
+            btn(&tr("pf.cancel"), 2, 630, 576, 96, false);
+            btn(&tr("pf.apply"), IDC_APPLY, 732, 576, 96, false);
+        } else {
+            MoveWindow(nav, s(8), s(NAV_Y), s(SIDE_W - 16), s(BASE_H - NAV_Y - 8), 0);
+            MoveWindow(title, s(CONTENT_X), s(12), s(CONTENT_W), s(30), 0);
+            sub = create_ctrl(win, "STATIC", "", 0x80 | 0x4000, 0, 0, small);
+            MoveWindow(sub, s(CONTENT_X), s(44), s(CONTENT_W), s(20), 0);
+            // 左邊兩個是不常用的：沒有底色的文字按鈕
+            let adv = btn(&tr("pf.advanced"), IDC_ADVANCED, CONTENT_X, BTN_Y, 216, false);
+            let def = btn(&tr("pf.defaults"), IDC_DEFAULTS, CONTENT_X + 222, BTN_Y, 136, false);
+            skin::set_kind(adv, skin::KIND_GHOST);
+            skin::set_kind(def, skin::KIND_GHOST);
+            let right = CONTENT_X + CONTENT_W;
+            let ok = btn(&tr("pf.ok"), 1, right - 96 * 3 - 16, BTN_Y, 96, true);
+            skin::set_kind(ok, skin::KIND_PRIMARY);
+            btn(&tr("pf.cancel"), 2, right - 96 * 2 - 8, BTN_Y, 96, false);
+            btn(&tr("pf.apply"), IDC_APPLY, right - 96, BTN_Y, 96, false);
+        }
         let conf = ConfFile::load(conf::mpv_conf_path());
         ST.with(|c| {
             *c.borrow_mut() = Some(P {
                 win,
-                pages,
+                nav,
+                search,
+                search_clear,
                 title,
-                font,
-                bold,
-                small,
+                sub,
+                preview: null_mut(),
+                tabs: Vec::new(),
                 page,
-                owned: Vec::new(),
+                entry: usize::MAX,
+                nav_sel: -1,
+                query: String::new(),
                 descs: Vec::new(),
+                hits: Vec::new(),
                 rows: Vec::new(),
                 panel: null_mut(),
                 conf,
-                brush,
             })
         });
-        SendMessageW(pages, LB_SETCURSEL, page, 0);
+        // 待機畫面的修改從現在起先放在記憶體，按「確定」「套用」才寫檔
+        crate::idlecfg::begin_preview();
         build_page(page);
-        crate::skin::apply(win);
-        crate::skin::show_ready(win);
+        nav_fill();
+        skin::apply(win);
+        skin::show_ready(win);
     }
 }
 
@@ -796,11 +1387,14 @@ fn app_value(key: &str) -> String {
         "ui_scale" => crate::util::ui_font().1.to_string(),
         "opacity" => crate::more::opacity().to_string(),
         "use_uosc" => yn(appcfg::ext_on("use_uosc", false)),
+        "prefs_layout" => layout_mode(),
+        "ctl_style" => skin::style_mode(),
         "wheel_mode" => crate::more::wheel_mode(),
         "gestures" => yn(crate::input::gestures_on()),
         "hold_speed" => yn(crate::input::hold_on()),
         "pause_min" => yn(crate::feats::pause_minimize_on()),
         "festival_logo" => crate::festival::mode(),
+        "festival_region" => crate::festival::region_mode(),
         "time_mode" => crate::bar::time_mode().to_string(),
         "app_update_check" => yn(appcfg::ext_on("app_update_check", true)),
         "ytdlp_auto" => yn(crate::update::ytdlp_auto_on()),
@@ -817,6 +1411,7 @@ fn app_value(key: &str) -> String {
         "refresh_follow" => crate::display::follow_mode(),
         "auto_hdr" => yn(crate::display::auto_hdr()),
         "hdr_tip" => yn(crate::badge::hdr_tip_on()),
+        "mascot" => yn(crate::mascot::on()),
         "fmt_badge" => crate::badge::mode(),
         "src_strip" => yn(crate::srcinfo::enabled()),
         "disc_menu" => yn(crate::disc::boot_menu()),
@@ -840,6 +1435,12 @@ fn current(p: &P, name: &str) -> String {
     }
     if let Some(k) = name.strip_prefix("app:") {
         return app_value(k);
+    }
+    if let Some(k) = name.strip_prefix("idle:") {
+        return crate::idleui::value(k);
+    }
+    if name.starts_with("act:") {
+        return String::new();
     }
     if let Some(v) = p.conf.map().get(name) {
         return v.clone();
@@ -865,70 +1466,348 @@ fn same(a: &str, b: &str) -> bool {
     matches!((a.parse::<f64>(), b.parse::<f64>()), (Ok(x), Ok(y)) if (x - y).abs() < 1e-6)
 }
 
+unsafe fn measure_w(dc: HDC, font: HFONT, t: &str) -> i32 {
+    let u: Vec<u16> = t.encode_utf16().collect();
+    let of = SelectObject(dc, font as _);
+    let mut sz = SIZE { cx: 0, cy: 0 };
+    if !u.is_empty() {
+        GetTextExtentPoint32W(dc, u.as_ptr(), u.len() as i32, &mut sz);
+    }
+    SelectObject(dc, of);
+    sz.cx
+}
+
+/// 寬 width 時這段文字（自動換行）要多高
+unsafe fn measure_h(dc: HDC, font: HFONT, t: &str, width: i32) -> i32 {
+    let u: Vec<u16> = t.encode_utf16().collect();
+    if u.is_empty() {
+        return 0;
+    }
+    let of = SelectObject(dc, font as _);
+    let mut r = rect(0, 0, width.max(1), 0);
+    DrawTextW(dc, u.as_ptr(), u.len() as i32, &mut r, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX | DT_EXPANDTABS);
+    SelectObject(dc, of);
+    r.bottom
+}
+
+/// 一項設定排在哪裡
+struct Geo {
+    /// 這一項的上緣、高度（捲動前的座標）
+    top: i32,
+    h: i32,
+    /// 左邊文字欄的寬度、說明的高度
+    lw: i32,
+    dh: i32,
+}
+
+/// 標題、說明、分類底下各頁的標籤、待機畫面的預覽；回傳設定卡片那一區的上緣（100% 時的像素）
+unsafe fn build_head(win: HWND, page: usize, entry: usize, entry_changed: bool) -> i32 {
+    let d = dpi_of(win);
+    let s = |v: i32| zs(v, d);
+    let f = fonts();
+    let Some((title, sub, nav, old_tabs, old_preview)) = with(|p| (p.title, p.sub, p.nav, if entry_changed { std::mem::take(&mut p.tabs) } else { Vec::new() }, p.preview)) else { return TOP_Y };
+    if classic() {
+        // 傳統版面：標題就是分頁名稱；沒有標籤
+        set_text(title, &tr(PAGES[page].0));
+        let mut top = C_PANEL_Y;
+        if PAGES[page].0 == "pf.page.idle" {
+            let pv = if old_preview.is_null() {
+                let h = create_ctrl(win, "STATIC", "", 0x0D, 0, IDC_PREVIEW, f.font);
+                with(|p| p.preview = h);
+                h
+            } else {
+                old_preview
+            };
+            MoveWindow(pv, s(196), s(top), s(624), s(C_PREVIEW_H), 1);
+            top += C_PREVIEW_H + 8;
+        } else if !old_preview.is_null() {
+            with(|p| p.preview = null_mut());
+            DestroyWindow(old_preview);
+        }
+        return top;
+    }
+    let e = &NAV[entry];
+    let mut top = TOP_Y;
+    if entry_changed {
+        set_text(title, &tr(e.key));
+        set_text(sub, &tr(&format!("{}.d", e.key)));
+        for t in old_tabs {
+            DestroyWindow(t);
+        }
+        let mut tabs = Vec::new();
+        if e.pages.len() > 1 {
+            let dc = GetDC(win);
+            let names: Vec<String> = e.pages.iter().map(|k| tr(k)).collect();
+            let mut widths: Vec<i32> = names.iter().map(|n| measure_w(dc, f.font, n) + s(28)).collect();
+            ReleaseDC(win, dc);
+            // 標籤太多放不下時一起縮窄（文字會用…結尾）
+            let gap = s(6);
+            let total: i32 = widths.iter().sum::<i32>() + gap * (widths.len() as i32 - 1);
+            if total > s(CONTENT_W) {
+                let avail = s(CONTENT_W) - gap * (widths.len() as i32 - 1);
+                let sum: i32 = widths.iter().sum();
+                for wd in widths.iter_mut() {
+                    *wd = *wd * avail / sum.max(1);
+                }
+            }
+            let mut x = s(CONTENT_X);
+            let mut after = nav;
+            for (i, n) in names.iter().enumerate() {
+                let b = create_ctrl(win, "BUTTON", n, WS_TABSTOP | BS_PUSHBUTTON as u32, 0, IDC_TAB_BASE + i as u32, f.font);
+                MoveWindow(b, x, s(TOP_Y), widths[i], s(TAB_H), 0);
+                skin::set_kind(b, skin::KIND_TAB);
+                skin::apply_control(b);
+                // Tab 鍵的順序：排在分類清單（或前一個標籤）後面
+                SetWindowPos(b, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                after = b;
+                x += widths[i] + gap;
+                tabs.push(b);
+            }
+        }
+        with(|p| p.tabs = tabs);
+    }
+    let (tabs, query) = with(|p| (p.tabs.clone(), p.query.clone())).unwrap_or_default();
+    for (i, t) in tabs.iter().enumerate() {
+        let key = e.pages.get(i).copied();
+        // 搜尋中：另一個標籤裡也有符合的項目時，用強調色標出來，不會以為只有眼前這幾個
+        let kind = if key == Some(PAGES[page].0) {
+            skin::KIND_TAB_ON
+        } else if !query.is_empty() && key.is_some_and(|k| page_matches(k, &query)) {
+            skin::KIND_TAB_HIT
+        } else {
+            skin::KIND_TAB
+        };
+        skin::set_kind(*t, kind);
+    }
+    if !tabs.is_empty() {
+        top += TAB_H + 8;
+    }
+    // 待機畫面：預覽固定在上面，不跟著設定一起捲動
+    let want_preview = PAGES[page].0 == "pf.page.idle";
+    if want_preview {
+        let pv = if old_preview.is_null() {
+            let h = create_ctrl(win, "STATIC", "", 0x0D, 0, IDC_PREVIEW, f.font);
+            with(|p| p.preview = h);
+            h
+        } else {
+            old_preview
+        };
+        MoveWindow(pv, s(CONTENT_X), s(top), s(CONTENT_W), s(PREVIEW_H), 1);
+        // 預覽是固定的、下面的設定會捲動：中間多留一段，並畫一條分隔線（paint 時畫），捲到一半的卡片才不會像被切掉
+        top += PREVIEW_H + CARD_GAP + 6;
+    } else if !old_preview.is_null() {
+        with(|p| p.preview = null_mut());
+        DestroyWindow(old_preview);
+    }
+    top
+}
+
 fn build_page(page: usize) {
-    // 借用狀態時不能呼叫會同步重畫的 API（WM_CTLCOLORSTATIC 會再進來借用），先把要刪的視窗取出
-    let Some((win, font, small, title, old_panel)) = with(|p| {
+    // 借用狀態時不能呼叫會同步重畫的 API（WM_CTLCOLORSTATIC 會再進來借用），先把要用的東西取出
+    let old = classic();
+    // 傳統版面沒有分類：直接用分頁的索引
+    let entry = if old { page } else { entry_of(page) };
+    let Some((win, old_panel, old_entry, query)) = with(|p| {
         p.descs.clear();
+        p.hits.clear();
         p.rows.clear();
-        p.owned.clear();
+        let old = p.entry;
         p.page = page;
-        (p.win, p.font, p.small, p.title, p.panel)
+        p.entry = entry;
+        (p.win, p.panel, old, p.query.clone())
     }) else {
         return;
     };
-    // 新的一頁先建在隱藏的容器裡，全部畫好後再一次換上，不會一個一個冒出來
-    let d0 = dpi_of(win);
-    let (ox, oy) = (zs(184, d0), zs(56, d0));
-    // 項目比一頁放得下的多：分頁加上垂直捲軸
-    let n_rows = PAGES[page].1.len();
-    let scroll = n_rows > VISIBLE_ROWS;
-    let panel = unsafe {
-        let style = if scroll { WS_CLIPCHILDREN | WS_VSCROLL } else { WS_CLIPCHILDREN };
-        let p = create_ctrl(win, PAGE_CLASS, "", style, WS_EX_CONTROLPARENT | WS_EX_COMPOSITED, 0, font);
-        ShowWindow(p, SW_HIDE);
-        MoveWindow(p, ox, oy, zs(650, d0), zs(506, d0), 0);
-        p
-    };
+    let f = fonts();
     let d = dpi_of(win);
     let s = |v: i32| zs(v, d);
-    // 有捲軸時右邊讓出捲軸的寬度
-    let sb = if scroll { (unsafe { GetSystemMetrics(SM_CXVSCROLL) }) + s(6) } else { 0 };
-    let mut owned = Vec::new();
-    let mut descs = Vec::new();
-    let mut rows = Vec::new();
-    for (i, item) in PAGES[page].1.iter().enumerate() {
-        let name = if item.key.starts_with("app:") { item.key.to_string() } else { resolve(item.key) };
-        let initial = ST.with(|c| c.borrow().as_ref().map(|p| current(p, &name)).unwrap_or_default());
-        let y = s(60 + i as i32 * 62);
-        let id = ROW_BASE + i as u32 * 4;
-        unsafe {
-            let lbl = create_ctrl(panel, "STATIC", &tr(&format!("pf.{}", item.id)), 0x80 | 0x200, 0, 0, font);
-            MoveWindow(lbl, s(196) - ox, y - oy, s(280), s(NAME_H), 0);
-            let desc = create_ctrl(panel, "STATIC", &tr(&format!("pf.{}.d", item.id)), 0x80, 0, 0, small);
-            MoveWindow(desc, s(196) - ox, y + s(NAME_H) - oy, s(624) - sb, s(33), 0);
-            owned.push(lbl);
-            owned.push(desc);
-            descs.push(desc);
-            let (cx, cw) = (s(490), s(330) - sb);
-            let mut row = Row { item: *item, name: name.clone(), ctrl: null_mut(), value_label: null_mut(), values: Vec::new(), color: 0, initial: initial.clone() };
+    let page_key = PAGES[page].0;
+    let items = PAGES[page].1;
+    let top = unsafe { build_head(win, page, entry, old_entry != entry) };
+    let (ox, oy, pw, ph) = if old { (s(C_PANEL_X), s(top), s(C_PANEL_W), s(C_PANEL_Y + C_PANEL_H - top)) } else { (s(CONTENT_X), s(top), s(CONTENT_W), s(PANEL_BOTTOM - top)) };
+    let is_idle = page_key == "pf.page.idle";
+    if is_idle {
+        crate::idleui::reload();
+    }
+
+    // ── 先算好每一項的文字和控制項要多寬 ──
+    let names: Vec<String> = items.iter().map(|i| tr(&format!("pf.{}", i.id))).collect();
+    let descs: Vec<String> = items.iter().map(|i| tr(&format!("pf.{}.d", i.id))).collect();
+    let lists: Vec<Vec<(String, String)>> = items
+        .iter()
+        .map(|i| match i.kind {
+            Kind::Choice(l) => l.iter().map(|(v, k)| (v.to_string(), tr(k))).collect(),
+            Kind::Dynamic(f) => f(),
+            _ => Vec::new(),
+        })
+        .collect();
+    let initials: Vec<(String, String)> = items
+        .iter()
+        .map(|item| {
+            let name = if item.key.contains(':') { item.key.to_string() } else { resolve(item.key) };
+            let initial = ST.with(|c| c.borrow().as_ref().map(|p| current(p, &name)).unwrap_or_default());
+            (name, initial)
+        })
+        .collect();
+    let dc = unsafe { GetDC(win) };
+    let cws: Vec<i32> = items
+        .iter()
+        .enumerate()
+        .map(|(i, item)| unsafe {
             match item.kind {
+                // 傳統版面：控制項都一樣寬（實際寬度在排版時再扣掉捲軸）
+                _ if old => s(C_CTL_W),
+                Kind::Check(..) => s(46),
+                // 下拉選單：放得下最長的那個選項
+                Kind::Choice(_) | Kind::Dynamic(_) => {
+                    let mut m = lists[i].iter().map(|(_, t)| measure_w(dc, f.font, t)).max().unwrap_or(0);
+                    if !lists[i].iter().any(|(v, _)| same(v, &initials[i].1)) {
+                        m = m.max(measure_w(dc, f.font, &format!("{}：{}", tr("pf.custom"), initials[i].1)));
+                    }
+                    (m + s(44)).clamp(s(CTL_MIN), s(CTL_MAX))
+                }
+                Kind::Action(_) => (measure_w(dc, f.font, &tr(&format!("pf.{}.b", item.id))) + s(36)).clamp(s(CTL_MIN), s(CTL_MAX)),
+                Kind::Color => s(150),
+                Kind::ColorOpt => s(150 + 8 + 68),
+                Kind::Tiles => 0,
+                _ => s(CTL_W),
+            }
+        })
+        .collect();
+    let tag_w = unsafe { measure_w(dc, f.small, &tr("pf.tag_exp")) } + s(16);
+    let name_ws: Vec<i32> = names.iter().map(|n| unsafe { measure_w(dc, f.font, n) }).collect();
+    let pad = if old { s(12) } else { s(CARD_PAD) };
+    let brk: &[usize] = if old { &[] } else { breaks(page_key) };
+    // 排版：sb＝右邊讓給捲軸的寬度。回傳每一項的位置、每張卡片的上下緣、整頁的高度
+    let plan = |sb: i32| -> (Vec<Geo>, Vec<(i32, i32)>, i32) {
+        let inner = pw - sb - pad * 2;
+        let mut geos = Vec::new();
+        let mut cards = Vec::new();
+        if old {
+            // 傳統版面：每一項固定高度，說明佔整列寬、兩行高；背景圖片的縮圖格排在說明下面
+            let mut y = s(4);
+            for item in items.iter() {
+                let h = if matches!(item.kind, Kind::Tiles) { s(C_ROW_H) + crate::idleui::height(inner, d) + s(10) } else { s(C_ROW_H) };
+                geos.push(Geo { top: y, h, lw: inner, dh: s(C_ROW_H - C_NAME_H) });
+                y += h;
+            }
+            return (geos, cards, y + s(2));
+        }
+        let mut y = 0;
+        let mut card_top = 0;
+        for (i, item) in items.iter().enumerate() {
+            if i > 0 && brk.contains(&i) {
+                cards.push((card_top, y));
+                y += s(CARD_GAP);
+                card_top = y;
+            }
+            let full = matches!(item.kind, Kind::Tiles);
+            let lw = if full { inner } else { inner - cws[i] - s(COL_GAP) };
+            let dh = unsafe { measure_h(dc, f.small, &descs[i], lw) };
+            let text_h = s(NAME_H) + dh;
+            let h = if full {
+                s(ROW_PAD) * 2 + text_h + s(8) + crate::idleui::height(inner, d)
+            } else {
+                (text_h.max(s(30)) + s(ROW_PAD) * 2).max(s(ROW_MIN))
+            };
+            geos.push(Geo { top: y, h, lw, dh });
+            y += h;
+        }
+        cards.push((card_top, y));
+        (geos, cards, y)
+    };
+    let (mut geos, mut cards, mut total) = plan(0);
+    let scroll = total > ph;
+    // 有捲軸時右邊讓出捲軸的寬度
+    let sb = if scroll { (unsafe { GetSystemMetrics(SM_CXVSCROLL) }) + s(8) } else { 0 };
+    if scroll {
+        (geos, cards, total) = plan(sb);
+    }
+    unsafe {
+        ReleaseDC(win, dc);
+    }
+
+    // 新的一頁先建在隱藏的容器裡，全部畫好後再一次換上，不會一個一個冒出來
+    let panel = unsafe {
+        let style = if scroll { WS_CLIPCHILDREN | WS_VSCROLL } else { WS_CLIPCHILDREN };
+        let p = create_ctrl(win, PAGE_CLASS, "", style, WS_EX_CONTROLPARENT | WS_EX_COMPOSITED, 0, f.font);
+        ShowWindow(p, SW_HIDE);
+        MoveWindow(p, ox, oy, pw, ph, 0);
+        p
+    };
+    let right = pw - sb - pad;
+    let mut dec = Decor { cards: cards.iter().map(|(t, b)| rect(0, *t, pw - sb, *b)).collect(), ..Default::default() };
+    let name_h = if old { s(C_NAME_H) } else { s(NAME_H) };
+    let mut desc_wnds = Vec::new();
+    let mut hits = Vec::new();
+    let mut rows = Vec::new();
+    let mut first_hit: HWND = null_mut();
+    for (i, item) in items.iter().enumerate() {
+        let g = &geos[i];
+        let (name, initial) = initials[i].clone();
+        let id = ROW_BASE + i as u32 * 4;
+        // 同一張卡片裡，項目之間畫一條細線
+        if !old && i > 0 && !brk.contains(&i) {
+            dec.lines.push((pad, right, g.top));
+        }
+        let full = matches!(item.kind, Kind::Tiles);
+        // 新版：文字（名稱＋說明）在這一項裡垂直置中，整列寬的項目從上面排起；傳統版面一律從上面排起
+        let text_h = name_h + g.dh;
+        let ty = if old {
+            g.top
+        } else if full {
+            g.top + s(ROW_PAD)
+        } else {
+            g.top + (g.h - text_h) / 2
+        };
+        let exp = !old && EXPERIMENTAL.contains(&item.key);
+        unsafe {
+            // 先建說明、再建名稱、最後建控制項：螢幕閱讀程式會把緊接在控制項前面的文字當成它的名稱
+            let desc = create_ctrl(panel, "STATIC", &descs[i], 0x80, 0, 0, f.small);
+            MoveWindow(desc, pad, ty + name_h, g.lw, if old { g.dh } else { g.dh + s(2) }, 0);
+            desc_wnds.push(desc);
+            let nw = if old { s(280) } else { (name_ws[i] + s(4)).min(g.lw - if exp { tag_w + s(8) } else { 0 }) };
+            let lbl = create_ctrl(panel, "STATIC", &names[i], 0x80 | 0x200 | 0x4000, 0, 0, f.font);
+            MoveWindow(lbl, pad, ty, nw, name_h, 0);
+            if exp {
+                dec.tags.push(rect(pad + nw + s(6), ty + s(1), pad + nw + s(6) + tag_w, ty + name_h - s(1)));
+            }
+            if !query.is_empty() && item_matches(item, &query) {
+                hits.push(lbl);
+            }
+            let mut row = Row { item: *item, name: name.clone(), ctrl: null_mut(), value_label: null_mut(), values: Vec::new(), color: 0, has_color: false, initial: initial.clone() };
+            // 傳統版面：控制項在右邊固定的位置，和名稱同一行
+            let cw = if old { cws[i] - sb } else { cws[i] };
+            let cx = if old { s(C_CTL_X) } else { right - cw };
+            // 控制項高 ch：新版在這一項裡垂直置中
+            let mid = |ch: i32| if old { g.top } else { g.top + (g.h - ch) / 2 };
+            match item.kind {
+                Kind::Check(on, _) if old => {
+                    let c = create_ctrl(panel, "BUTTON", &tr("pf.enable"), WS_TABSTOP | BS_AUTOCHECKBOX as u32, 0, id, f.font);
+                    MoveWindow(c, cx, g.top, cw, s(30), 0);
+                    let checked = same(&initial, on) || (on == "inf" && initial != "no" && !initial.is_empty());
+                    SendMessageW(c, BM_SETCHECK, if checked { BST_CHECKED as usize } else { 0 }, 0);
+                    row.ctrl = c;
+                }
                 Kind::Check(on, _) => {
-                    let c = create_ctrl(panel, "BUTTON", &tr("pf.enable"), WS_TABSTOP | BS_AUTOCHECKBOX as u32, 0, id, font);
-                    MoveWindow(c, cx - ox, y - oy, cw, s(30), 0);
+                    // 畫成開關；文字（給螢幕閱讀程式念的）是這一項的名稱
+                    let c = create_ctrl(panel, "BUTTON", &names[i], WS_TABSTOP | BS_AUTOCHECKBOX as u32, 0, id, f.font);
+                    MoveWindow(c, cx, mid(s(28)), cw, s(28), 0);
+                    skin::set_kind(c, skin::KIND_SWITCH);
                     let checked = same(&initial, on) || (on == "inf" && initial != "no" && !initial.is_empty());
                     SendMessageW(c, BM_SETCHECK, if checked { BST_CHECKED as usize } else { 0 }, 0);
                     row.ctrl = c;
                 }
                 Kind::Choice(_) | Kind::Dynamic(_) => {
-                    let list: Vec<(String, String)> = match item.kind {
-                        Kind::Choice(l) => l.iter().map(|(v, k)| (v.to_string(), tr(k))).collect(),
-                        Kind::Dynamic(f) => f(),
-                        _ => Vec::new(),
-                    };
-                    let c = create_ctrl(panel, "COMBOBOX", "", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST as u32, 0, id, font);
-                    MoveWindow(c, cx - ox, y - oy, cw, s(320), 0);
+                    let c = create_ctrl(panel, "COMBOBOX", "", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST as u32, 0, id, f.font);
+                    if !old {
+                        // 收合時高 30（選取欄 24＋邊框），清單每一項高 28
+                        SendMessageW(c, CB_SETITEMHEIGHT, usize::MAX, s(24) as isize);
+                        SendMessageW(c, CB_SETITEMHEIGHT, 0, s(28) as isize);
+                    }
+                    MoveWindow(c, cx, mid(s(24) + 6), cw, s(360), 0);
                     let mut sel = None;
-                    for (j, (v, label)) in list.iter().enumerate() {
+                    for (j, (v, label)) in lists[i].iter().enumerate() {
                         let t = w(label);
                         SendMessageW(c, CB_ADDSTRING, 0, t.as_ptr() as isize);
                         row.values.push(v.clone());
@@ -948,65 +1827,90 @@ fn build_page(page: usize) {
                 }
                 Kind::Slider(min, max, div, unit) => {
                     let v = (initial.parse::<f64>().unwrap_or(min as f64 / div as f64) * div as f64).round() as i32;
-                    let c = create_ctrl(panel, "msctls_trackbar32", "", WS_TABSTOP | TBS_NOTICKS, 0, id, font);
-                    MoveWindow(c, cx - ox, y - oy, cw - s(60), s(30), 0);
+                    // 新版：圓鈕大一點（固定圓鈕長度，寬度是長度的一半左右）
+                    let c = create_ctrl(panel, "msctls_trackbar32", "", WS_TABSTOP | TBS_NOTICKS | if old { 0 } else { TBS_FIXEDLENGTH }, 0, id, f.font);
+                    MoveWindow(c, cx, mid(s(30)), cw - s(58), s(30), 0);
+                    if !old {
+                        SendMessageW(c, TBM_SETTHUMBLENGTH, s(26) as usize, 0);
+                    }
                     SendMessageW(c, TBM_SETRANGEMIN, 0, min as isize);
                     SendMessageW(c, TBM_SETRANGEMAX, 0, max as isize);
                     SendMessageW(c, TBM_SETPAGESIZE, 0, ((max - min) / 10).max(1) as isize);
                     SendMessageW(c, TBM_SETPOS, 1, v.clamp(min, max) as isize);
-                    let vl = create_ctrl(panel, "STATIC", &format!("{}{unit}", v.clamp(min, max)), 0x80 | 0x200 | 2, 0, 0, font);
-                    MoveWindow(vl, cx + cw - s(60) - ox, y - oy, s(60), s(30), 0);
-                    owned.push(vl);
+                    let vl = create_ctrl(panel, "STATIC", &format!("{}{unit}", v.clamp(min, max)), 0x80 | 0x200 | 2, 0, 0, f.font);
+                    MoveWindow(vl, cx + cw - s(58), mid(s(30)), s(58), s(30), 0);
                     row.ctrl = c;
                     row.value_label = vl;
                 }
                 Kind::Text => {
-                    let c = create_ctrl(panel, "EDIT", &initial, WS_TABSTOP | ES_AUTOHSCROLL as u32, WS_EX_CLIENTEDGE, id, font);
-                    MoveWindow(c, cx - ox, y - oy, cw, s(28), 0);
+                    let c = create_ctrl(panel, "EDIT", &initial, WS_TABSTOP | ES_AUTOHSCROLL as u32, WS_EX_CLIENTEDGE, id, f.font);
+                    MoveWindow(c, cx, mid(s(28)), cw, s(28), 0);
                     row.ctrl = c;
                 }
-                Kind::Folder => {
-                    let c = create_ctrl(panel, "EDIT", &initial, WS_TABSTOP | ES_AUTOHSCROLL as u32, WS_EX_CLIENTEDGE, id, font);
-                    MoveWindow(c, cx - ox, y - oy, cw - s(44), s(28), 0);
-                    let b = create_ctrl(panel, "BUTTON", "…", WS_TABSTOP | BS_PUSHBUTTON as u32, 0, id + 1, font);
-                    MoveWindow(b, cx + cw - s(40) - ox, y - oy, s(40), s(28), 0);
-                    owned.push(b);
+                Kind::Folder | Kind::Image => {
+                    let c = create_ctrl(panel, "EDIT", &initial, WS_TABSTOP | ES_AUTOHSCROLL as u32, WS_EX_CLIENTEDGE, id, f.font);
+                    MoveWindow(c, cx, mid(s(28)), cw - s(44), s(28), 0);
+                    let b = create_ctrl(panel, "BUTTON", "…", WS_TABSTOP | BS_PUSHBUTTON as u32, 0, id + 1, f.font);
+                    MoveWindow(b, cx + cw - s(38), mid(s(28)), s(38), s(28), 0);
                     row.ctrl = c;
                 }
                 Kind::Font => {
-                    let c = create_ctrl(panel, "COMBOBOX", &initial, WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWN as u32 | CBS_SORT as u32, 0, id, font);
-                    MoveWindow(c, cx - ox, y - oy, cw, s(360), 0);
-                    for f in font_names() {
-                        let t = w(&f);
+                    let c = create_ctrl(panel, "COMBOBOX", &initial, WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWN as u32 | CBS_SORT as u32, 0, id, f.font);
+                    MoveWindow(c, cx, mid(s(28)), cw, s(360), 0);
+                    for fname in font_names() {
+                        let t = w(&fname);
                         SendMessageW(c, CB_ADDSTRING, 0, t.as_ptr() as isize);
                     }
                     set_text(c, &initial);
                     row.ctrl = c;
                 }
+                // 傳統版面：有邊框的按鈕高度不能超過名稱那一行，不然下邊框會被緊接在下面的說明文字蓋掉
                 Kind::Action(_) => {
-                    let c = create_ctrl(panel, "BUTTON", &tr(&format!("pf.{}.b", item.id)), WS_TABSTOP | BS_PUSHBUTTON as u32, 0, id, font);
-                    MoveWindow(c, cx - ox, y - oy, cw, s(NAME_H), 0);
+                    let c = create_ctrl(panel, "BUTTON", &tr(&format!("pf.{}.b", item.id)), WS_TABSTOP | BS_PUSHBUTTON as u32, 0, id, f.font);
+                    let bh = if old { name_h } else { s(30) };
+                    MoveWindow(c, cx, mid(bh), cw, bh, 0);
                     row.ctrl = c;
                 }
-                Kind::Color => {
-                    let c = create_ctrl(panel, "BUTTON", "", WS_TABSTOP | BS_OWNERDRAW as u32, 0, id, font);
-                    MoveWindow(c, cx - ox, y - oy, s(150), s(NAME_H), 0);
+                Kind::Color | Kind::ColorOpt => {
+                    let c = create_ctrl(panel, "BUTTON", &names[i], WS_TABSTOP | BS_OWNERDRAW as u32, 0, id, f.font);
+                    let bh = if old { name_h } else { s(30) };
+                    MoveWindow(c, cx, mid(bh), s(150), bh, 0);
+                    row.has_color = !initial.trim().is_empty();
                     row.color = parse_color(&initial);
+                    if matches!(item.kind, Kind::ColorOpt) {
+                        // 「預設」：不指定顏色，跟著主題
+                        let b = create_ctrl(panel, "BUTTON", &tr("pf.color_default"), WS_TABSTOP | BS_PUSHBUTTON as u32, 0, id + 1, f.font);
+                        MoveWindow(b, cx + s(158), mid(bh), s(68), bh, 0);
+                    }
+                    row.ctrl = c;
+                }
+                Kind::Tiles => {
+                    // 容器自己不接焦點；裡面每一格是一個按鈕
+                    let c = create_ctrl(panel, crate::idleui::TILES_CLASS, &names[i], WS_CLIPCHILDREN, WS_EX_CONTROLPARENT, id, f.small);
+                    let th = crate::idleui::height(g.lw, d);
+                    MoveWindow(c, pad, ty + text_h + if old { s(4) } else { s(8) }, g.lw, th, 0);
                     row.ctrl = c;
                 }
             }
-            owned.push(row.ctrl);
+            // 輸入框裡沒填時顯示的提示（留空代表用預設的）
+            if matches!(item.kind, Kind::Text | Kind::Image) && item.key.starts_with("idle:") {
+                skin::set_cue(row.ctrl, &tr(&format!("pf.{}.cue", item.id)));
+            }
+            if first_hit.is_null() && hits.last() == Some(&lbl) {
+                first_hit = row.ctrl;
+            }
             rows.push(row);
         }
     }
     with(|p| {
-        p.owned = owned;
-        p.descs = descs;
+        p.descs = desc_wnds;
+        p.hits = hits;
         p.rows = rows;
         p.panel = panel;
     });
+    DECOR.with(|c| *c.borrow_mut() = dec);
     unsafe {
-        crate::skin::apply(panel);
+        skin::apply(panel);
         if scroll {
             let mut rc: RECT = std::mem::zeroed();
             GetClientRect(panel, &mut rc);
@@ -1014,13 +1918,14 @@ fn build_page(page: usize) {
                 cbSize: std::mem::size_of::<SCROLLINFO>() as u32,
                 fMask: SIF_RANGE | SIF_PAGE | SIF_POS,
                 nMin: 0,
-                nMax: s(60 + n_rows as i32 * 62) - oy + s(6) - 1,
+                // 最下面留一點空白，最後一張卡片的下緣才不會貼著邊
+                nMax: total + s(4) - 1,
                 nPage: rc.bottom.max(1) as u32,
                 nPos: 0,
                 nTrackPos: 0,
             };
             SetScrollInfo(panel, SB_VERT, &si, 1);
-            crate::skin::theme_scrollbars(panel);
+            skin::theme_scrollbars(panel);
             // 滾輪交給分頁捲動（不要改到下拉選單、滑桿的值）；用 Tab 移到畫面外的項目時自動捲過去
             let ctrls: Vec<HWND> = with(|p| p.rows.iter().map(|r| r.ctrl).collect()).unwrap_or_default();
             for c in ctrls {
@@ -1029,12 +1934,19 @@ fn build_page(page: usize) {
                 }
             }
         }
-        set_text(title, &tr(PAGES[page].0));
-        SetWindowPos(panel, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW | SWP_NOACTIVATE);
+        // Tab 鍵的順序：排在標籤（沒有標籤就是分類清單）後面、下面那排按鈕前面
+        let after = with(|p| p.tabs.last().copied().unwrap_or(p.nav)).unwrap_or(null_mut());
+        SetWindowPos(panel, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW | SWP_NOACTIVATE);
+        if !first_hit.is_null() {
+            ensure_visible(panel, first_hit);
+        }
         RedrawWindow(panel, null(), null_mut(), RDW_ERASE | RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
         if !old_panel.is_null() {
             DestroyWindow(old_panel);
         }
+        // 標籤那一排、預覽可能出現或消失：上面那一塊重畫
+        let head = if old { rect(s(C_PANEL_X), s(C_PANEL_Y - 4), s(C_BASE_W), oy) } else { rect(s(SIDE_W), s(TOP_Y - 4), s(BASE_W), oy) };
+        RedrawWindow(win, &head, null_mut(), RDW_ERASE | RDW_INVALIDATE | RDW_ALLCHILDREN);
     }
 }
 
@@ -1146,18 +2058,74 @@ fn row_value(r: &Row) -> String {
                     format!("{}", v as f64 / div as f64)
                 }
             }
-            Kind::Text | Kind::Folder | Kind::Font => get_text(r.ctrl).trim().to_string(),
+            Kind::Text | Kind::Folder | Kind::Image | Kind::Font => get_text(r.ctrl).trim().to_string(),
             Kind::Color => color_str(r.color),
+            // idle.ini 的顏色寫 RRGGBB（不加 #）；沒指定＝空白
+            Kind::ColorOpt => {
+                if r.has_color {
+                    color_str(r.color).trim_start_matches('#').to_string()
+                } else {
+                    String::new()
+                }
+            }
+            Kind::Tiles => crate::idleui::selected(),
             Kind::Action(_) => r.initial.clone(),
         }
     }
 }
 
+/// 「待機畫面」頁的某一項改了：立刻寫進 idle.ini，主視窗和預覽跟著變
+fn idle_apply(row: usize) {
+    let Some((key, kind, value)) = with(|p| p.rows.get(row).map(|r| (r.item.key, r.item.kind, row_value(r)))).flatten() else { return };
+    let Some(k) = key.strip_prefix("idle:") else { return };
+    match kind {
+        // 「顯示」開關和它的文字（或圖片路徑）是一組：關掉寫 none，開著寫輸入框的內容（空白＝預設）
+        Kind::Check(..) | Kind::Text | Kind::Image => idle_sync(k.strip_suffix("_on").unwrap_or(k)),
+        Kind::Tiles => {
+            let v = if value.is_empty() { String::new() } else { crate::idlecfg::portable_path(&value) };
+            // 背景圖：琥珀娘主題有它自己的一格
+            crate::idlecfg::set(if k == "background_image" { crate::idlecfg::bg_key() } else { k }, &v);
+        }
+        _ => crate::idlecfg::set(k, &value),
+    }
+    crate::idlecfg::redraw();
+}
+
+fn idle_sync(base: &str) {
+    let (on_key, text_key) = (format!("idle:{base}_on"), format!("idle:{base}"));
+    let Some((on, text)) = with(|p| {
+        let on = p.rows.iter().find(|r| r.item.key == on_key).map(|r| row_value(r) == "yes");
+        let text = p.rows.iter().find(|r| r.item.key == text_key).map(row_value);
+        (on, text)
+    }) else {
+        return;
+    };
+    let (Some(on), Some(text)) = (on, text) else { return };
+    let v = if on { text } else { "none".to_string() };
+    if crate::idlecfg::raw(base) != v {
+        crate::idlecfg::set(base, &v);
+    }
+}
+
+/// 按「確定」「套用」或換頁時：輸入框裡還沒寫進去的內容（圖片路徑是離開輸入框才寫）補寫一次
+fn idle_flush() {
+    if with(|p| PAGES[p.page].0 == "pf.page.idle") != Some(true) {
+        return;
+    }
+    for base in ["logo", "title", "subtitle", "hint"] {
+        idle_sync(base);
+    }
+    crate::idlecfg::redraw();
+}
+
 /// 把目前頁面的變更套用到 mpv／琥珀影音並寫入設定檔
 fn apply_page() {
+    idle_flush();
     let changes: Vec<(String, String, Item)> = with(|p| {
         p.rows
             .iter()
+            // 待機畫面的項目改了就已經寫進 idle.ini；按鈕沒有值
+            .filter(|r| !r.name.starts_with("idle:") && !r.name.starts_with("act:"))
             .filter_map(|r| {
                 let v = row_value(r);
                 let changed = match r.item.kind {
@@ -1250,6 +2218,12 @@ fn apply_page() {
                     appcfg::set_ext("use_uosc", v);
                     msgbox(hwnd(), &tr("ui.restart"), MB_ICONINFORMATION);
                 }
+                // 版面、控制項樣式：這個視窗自己也要換，重開一次
+                "prefs_layout" | "ctl_style" => {
+                    appcfg::set_ext(k, v);
+                    skin::style_changed();
+                    reopen = true;
+                }
                 "wheel_mode" => appcfg::set_ext("wheel_mode", v),
                 "gestures" => appcfg::set_ext("gestures", v),
                 "hold_speed" => {
@@ -1260,6 +2234,10 @@ fn apply_page() {
                 "pause_min" => appcfg::set_ext("pause_minimize", v),
                 "festival_logo" => {
                     crate::festival::set_mode(v);
+                    crate::idle::invalidate();
+                }
+                "festival_region" => {
+                    crate::festival::set_region_mode(v);
                     crate::idle::invalidate();
                 }
                 "time_mode" => {
@@ -1309,6 +2287,7 @@ fn apply_page() {
                 "refresh_follow" => crate::display::set_follow_mode(v),
                 "auto_hdr" => crate::display::set_auto_hdr(v == "yes"),
                 "hdr_tip" => crate::badge::set_hdr_tip(v == "yes"),
+                "mascot" => crate::mascot::set_on(v == "yes"),
                 "fmt_badge" => crate::badge::set_mode(v),
                 "src_strip" => crate::srcinfo::set_enabled(v == "yes"),
                 "disc_menu" => crate::disc::set_boot_menu(v == "yes"),
@@ -1370,16 +2349,27 @@ fn apply_page() {
         msgbox(hwnd(), &format!("{}\n\n{}", tr("pf.apply_fail"), errors.join("\n")), MB_ICONWARNING);
     }
     if reopen {
-        // 換語言後重建視窗，讓文字跟著換
+        // 換語言、版面、控制項樣式後重建視窗，讓整個視窗跟著換（待機畫面的修改照留）
         let page = with(|p| p.page).unwrap_or(0);
+        crate::idlecfg::commit();
+        crate::idlecfg::end_preview();
         close();
         open_page(page);
     }
 }
 
+
 /// 本頁恢復預設：從 mpv.conf 移除，並套用 mpv 的預設值
 fn reset_page() {
-    let names: Vec<String> = with(|p| p.rows.iter().filter(|r| !r.name.starts_with("app:") && !r.name.starts_with("act:")).map(|r| r.name.clone()).collect()).unwrap_or_default();
+    let page = with(|p| p.page).unwrap_or(0);
+    // 待機畫面：idle.ini 的值全部清空（跟著主題）
+    if PAGES[page].0 == "pf.page.idle" {
+        crate::idlecfg::reset();
+        build_page(page);
+        return;
+    }
+    let names: Vec<String> =
+        with(|p| p.rows.iter().filter(|r| !r.name.starts_with("app:") && !r.name.starts_with("act:") && !r.name.starts_with("idle:")).map(|r| r.name.clone()).collect()).unwrap_or_default();
     for n in &names {
         if n.starts_with("dec:") || n.starts_with("flt:") {
             let def = if matches!(n.as_str(), "flt:vf_custom" | "flt:af_custom") || n.starts_with("dec:") { "" } else { "no" };
@@ -1394,8 +2384,32 @@ fn reset_page() {
     with(|p| {
         let _ = p.conf.save();
     });
-    let page = with(|p| p.page).unwrap_or(0);
     build_page(page);
+}
+
+/// 視窗的底：新版左邊側欄的顏色和右邊不一樣
+unsafe fn paint_window(h: HWND, dc: HDC) {
+    let mut rc: RECT = std::mem::zeroed();
+    GetClientRect(h, &mut rc);
+    FillRect(dc, &rc, skin::bg_brush());
+    if !classic() {
+        let d = dpi_of(h);
+        let side = rect(0, 0, zs(SIDE_W, d), rc.bottom);
+        FillRect(dc, &side, brushes().0);
+        // 待機畫面那一頁：固定的預覽和下面會捲動的設定之間畫一條分隔線
+        let pv = with(|p| p.preview).unwrap_or(null_mut());
+        if !pv.is_null() && IsWindowVisible(pv) != 0 {
+            let mut r: RECT = std::mem::zeroed();
+            GetWindowRect(pv, &mut r);
+            let mut pt = POINT { x: r.left, y: r.bottom };
+            ScreenToClient(h, &mut pt);
+            let pl = skin::pal();
+            let y = pt.y + zs((CARD_GAP + 6) / 2, d);
+            let b = CreateSolidBrush(mix(pl.bg, pl.text, if pl.dark { 0.14 } else { 0.16 }));
+            FillRect(dc, &rect(zs(CONTENT_X, d), y, zs(CONTENT_X + CONTENT_W, d), y + 1), b);
+            DeleteObject(b as _);
+        }
+    }
 }
 
 unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -1404,30 +2418,50 @@ unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             let id = loword(wp);
             let code = hiword(wp);
             match id {
-                IDC_PAGES if code == LBN_SELCHANGE => {
-                    let sel = with(|p| SendMessageW(p.pages, LB_GETCURSEL, 0, 0)).unwrap_or(-1);
-                    if let Ok(i) = usize::try_from(sel) {
-                        // 換頁前先保留這一頁的修改
-                        apply_page();
-                        build_page(i);
+                IDC_PAGES if code == LBN_SELCHANGE => nav_select(),
+                IDC_SEARCH if code == EN_CHANGE => on_search(),
+                IDC_SEARCH_CLEAR => search_clear(),
+                IDC_TAB_BASE..IDC_TAB_END => {
+                    let i = (id - IDC_TAB_BASE) as usize;
+                    let target = with(|p| NAV.get(p.entry).and_then(|e| e.pages.get(i)).map(|k| (page_index(k), p.page))).flatten();
+                    if let Some((page, cur)) = target {
+                        if page != cur {
+                            apply_page();
+                            build_page(page);
+                        }
                     }
                 }
                 IDC_ADVANCED => crate::settings::open(),
                 IDC_DEFAULTS => {
-                    if msgbox(h, &tr("pf.defaults_q"), MB_OKCANCEL | MB_ICONQUESTION) == IDOK {
+                    let idle = with(|p| PAGES[p.page].0 == "pf.page.idle").unwrap_or(false);
+                    if msgbox(h, &tr(if idle { "pf.defaults_idle_q" } else { "pf.defaults_q" }), MB_OKCANCEL | MB_ICONQUESTION) == IDOK {
                         reset_page();
                     }
                 }
-                IDC_APPLY => apply_page(),
+                IDC_APPLY => {
+                    apply_page();
+                    // 待機畫面：寫進檔案；之後按「取消」只回到這裡
+                    crate::idlecfg::commit();
+                }
                 1 => {
                     apply_page();
+                    crate::idlecfg::commit();
+                    crate::idlecfg::end_preview();
                     close();
                 }
-                2 => close(),
+                2 => {
+                    // Esc：游標在搜尋框、裡面有字時，先清掉搜尋；再按一次才關視窗
+                    let search = with(|p| p.search).unwrap_or(null_mut());
+                    if !search.is_null() && GetFocus() == search && GetWindowTextLengthW(search) > 0 {
+                        search_clear();
+                    } else {
+                        cancel();
+                    }
+                }
                 _ if id >= ROW_BASE => {
                     let row = ((id - ROW_BASE) / 4) as usize;
                     let sub = (id - ROW_BASE) % 4;
-                    on_row_command(h, row, sub);
+                    on_row_command(h, row, sub, code);
                 }
                 _ => {}
             }
@@ -1435,79 +2469,100 @@ unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
         }
         WM_HSCROLL => {
             let ctl = lp as HWND;
-            with(|p| {
-                if let Some(r) = p.rows.iter().find(|r| r.ctrl == ctl) {
-                    if let Kind::Slider(_, _, _, unit) = r.item.kind {
-                        let v = SendMessageW(ctl, TBM_GETPOS, 0, 0);
-                        set_text(r.value_label, &format!("{v}{unit}"));
+            let row = with(|p| {
+                let i = p.rows.iter().position(|r| r.ctrl == ctl)?;
+                let r = &p.rows[i];
+                if let Kind::Slider(_, _, _, unit) = r.item.kind {
+                    let v = SendMessageW(ctl, TBM_GETPOS, 0, 0);
+                    set_text(r.value_label, &format!("{v}{unit}"));
+                }
+                r.item.key.starts_with("idle:").then_some(i)
+            })
+            .flatten();
+            // 待機畫面的滑桿：拉的時候就看得到效果
+            if let Some(i) = row {
+                idle_apply(i);
+            }
+            0
+        }
+        WM_IDLE_REBUILD => {
+            let st = with(|p| (p.page, p.panel));
+            if let Some((page, panel)) = st {
+                if PAGES[page].0 == "pf.page.idle" {
+                    let (pos, _) = page_pos(panel);
+                    build_page(page);
+                    if let Some(np) = with(|p| p.panel) {
+                        page_scroll_to(np, pos);
                     }
                 }
-            });
+            }
             0
         }
         WM_DRAWITEM if (*(lp as *const DRAWITEMSTRUCT)).CtlID == IDC_PAGES => {
-            draw_page_item(&*(lp as *const DRAWITEMSTRUCT));
+            draw_nav_item(&*(lp as *const DRAWITEMSTRUCT));
+            1
+        }
+        WM_DRAWITEM if (*(lp as *const DRAWITEMSTRUCT)).CtlID == IDC_PREVIEW => {
+            crate::idleui::draw_preview(&*(lp as *const DRAWITEMSTRUCT));
             1
         }
         WM_DRAWITEM => {
             let di = &*(lp as *const DRAWITEMSTRUCT);
-            let color = with(|p| p.rows.iter().find(|r| r.ctrl == di.hwndItem).map(|r| r.color)).flatten();
-            if let Some(c) = color {
-                let dc = di.hDC;
-                let r = di.rcItem;
-                let pl = crate::skin::pal();
-                let (fill_c, line_c) = if di.itemState & ODS_SELECTED != 0 { (pl.sel, pl.accent) } else { (pl.ctl, pl.line) };
-                let bb = CreateSolidBrush(fill_c);
-                FillRect(dc, &r, bb);
-                DeleteObject(bb as _);
-                let lb = CreateSolidBrush(line_c);
-                FrameRect(dc, &r, lb);
-                DeleteObject(lb as _);
-                let d = dpi_of(h);
-                let sw = rect(r.left + zs(8, d), r.top + zs(6, d), r.left + zs(36, d), r.bottom - zs(6, d));
-                let b = CreateSolidBrush(c);
-                FillRect(dc, &sw, b);
-                DeleteObject(b as _);
-                FrameRect(dc, &sw, GetStockObject(GRAY_BRUSH) as HBRUSH);
-                let mut tr_ = rect(sw.right + zs(8, d), r.top, r.right - zs(4, d), r.bottom);
-                SetBkMode(dc, TRANSPARENT as _);
-                SetTextColor(dc, crate::skin::pal().text);
-                let t: Vec<u16> = color_str(c).encode_utf16().collect();
-                if !t.is_empty() {
-                    DrawTextW(dc, t.as_ptr(), t.len() as i32, &mut tr_, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-                }
-                if di.itemState & ODS_FOCUS != 0 {
-                    let mut fr = r;
-                    InflateRect(&mut fr, -zs(4, d), -zs(4, d));
-                    DrawFocusRect(dc, &fr);
-                }
+            let info = with(|p| p.rows.iter().find(|r| r.ctrl == di.hwndItem).map(|r| (r.color, r.has_color, matches!(r.item.kind, Kind::ColorOpt)))).flatten();
+            if let Some((c, has, opt)) = info {
+                draw_color_button(di, c, !opt || has);
             }
             1
         }
-        // 左側分頁清單的空白處和背景同色
-        WM_CTLCOLORLISTBOX if with(|p| p.pages == lp as HWND).unwrap_or(false) => crate::skin::bg_brush() as LRESULT,
-        WM_CTLCOLORSTATIC => {
-            // 說明文字用次要色，其他交給 skin
-            let r = crate::skin::handle(h, msg, wp, lp).unwrap_or(0);
-            let is_desc = with(|p| p.descs.contains(&(lp as HWND))).unwrap_or(false);
-            if is_desc {
-                SetTextColor(wp as HDC, crate::skin::pal().dim);
+        WM_ERASEBKGND => {
+            paint_window(h, wp as HDC);
+            1
+        }
+        // 自己畫的控制項（搜尋框、按鈕）會來要「底下是什麼顏色」
+        WM_PRINTCLIENT => {
+            paint_window(h, wp as HDC);
+            0
+        }
+        // 左側清單的空白處和側欄同色
+        WM_CTLCOLORLISTBOX if with(|p| p.nav == lp as HWND).unwrap_or(false) => (if classic() { skin::bg_brush() } else { brushes().0 }) as LRESULT,
+        WM_CTLCOLORSTATIC | WM_CTLCOLORBTN => {
+            let r = skin::handle(h, msg, wp, lp).unwrap_or(0);
+            let c = lp as HWND;
+            let dc = wp as HDC;
+            let pl = skin::pal();
+            let Some((panel, is_desc, is_hit, is_sub)) = with(|p| (p.panel, p.descs.contains(&c), p.hits.contains(&c), !p.sub.is_null() && p.sub == c)) else { return r };
+            // 說明文字用次要色，再往文字色靠三成（深色主題下對比從 4.2:1 拉到 5.6:1，小字也看得清楚）；符合搜尋的項目名稱用強調色
+            if is_desc || is_sub {
+                SetTextColor(dc, mix(pl.dim, pl.text, 0.3));
+            } else if is_hit {
+                SetTextColor(dc, pl.accent);
+            }
+            // 卡片上的文字、滑桿：底色是卡片的顏色
+            if !classic() && GetParent(c) == panel {
+                SetBkColor(dc, skin::card_color());
+                return brushes().1 as LRESULT;
             }
             r
         }
-        _ if crate::skin::handle(h, msg, wp, lp).is_some() => crate::skin::handle(h, msg, wp, lp).unwrap_or(0),
+        _ if skin::handle(h, msg, wp, lp).is_some() => skin::handle(h, msg, wp, lp).unwrap_or(0),
         WM_CLOSE => {
-            close();
+            cancel();
             0
         }
         WM_DESTROY => {
             HWND_PREFS.store(0, Ordering::Relaxed);
-            if let Some(p) = ST.with(|c| c.try_borrow_mut().ok().and_then(|mut g| g.take())) {
-                for f in [p.font, p.bold, p.small] {
-                    DeleteObject(f as _);
+            ST.with(|c| c.try_borrow_mut().ok().and_then(|mut g| g.take()));
+            let f = fonts();
+            for x in [f.font, f.bold, f.small, f.icon] {
+                if !x.is_null() {
+                    DeleteObject(x as _);
                 }
-                DeleteObject(p.brush as _);
             }
+            FONTS.with(|c| c.set(Fonts { font: null_mut(), bold: null_mut(), small: null_mut(), icon: null_mut() }));
+            DECOR.with(|c| *c.borrow_mut() = Decor::default());
+            crate::idleui::forget();
+            // 視窗不管怎麼關的，待機畫面還沒寫進檔案的修改都到此為止
+            crate::idlecfg::end_preview();
             SetForegroundWindow(hmain());
             0
         }
@@ -1515,40 +2570,99 @@ unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
     }
 }
 
-/// 左側分頁清單：選取項目用圓角強調色
-unsafe fn draw_page_item(di: &DRAWITEMSTRUCT) {
+/// 顏色按鈕：色塊＋色碼（set＝false 表示沒指定顏色，跟著主題）
+unsafe fn draw_color_button(di: &DRAWITEMSTRUCT, c: COLORREF, set: bool) {
+    let pl = skin::pal();
+    let (dc, r) = (di.hDC, di.rcItem);
+    let d = dpi_of(di.hwndItem);
+    let surface = surface_color();
+    let sb = CreateSolidBrush(surface);
+    FillRect(dc, &r, sb);
+    DeleteObject(sb as _);
+    let pressed = di.itemState & ODS_SELECTED != 0;
+    let focus = di.itemState & ODS_FOCUS != 0;
+    let box_ = rect(r.left, r.top, r.right - 1, r.bottom - 1);
+    let sw = rect(r.left + zs(7, d), r.top + zs(6, d), r.left + zs(37, d), r.bottom - zs(7, d));
+    if let Some(g) = G::new(dc) {
+        g.round_rect(&box_, zs(7, d), argb(if pressed { pl.sel } else { pl.ctl }, 255));
+        g.round_outline(&box_, zs(7, d), argb(if focus || pressed { pl.accent } else { mix(pl.bg, pl.text, 0.25) }, 255), 1.0);
+        if set {
+            g.round_rect(&sw, zs(4, d), argb(c, 255));
+        } else {
+            // 沒指定：空的色塊畫一條斜線
+            g.line(sw.left + zs(3, d), sw.bottom - zs(3, d), sw.right - zs(3, d), sw.top + zs(3, d), argb(pl.dim, 255), 1.4);
+        }
+        g.round_outline(&rect(sw.left, sw.top, sw.right - 1, sw.bottom - 1), zs(4, d), argb(mix(pl.ctl, pl.text, 0.35), 255), 1.0);
+    }
+    let mut tr_ = rect(sw.right + zs(8, d), r.top, r.right - zs(4, d), r.bottom);
+    SetBkMode(dc, TRANSPARENT as _);
+    SetTextColor(dc, if set { pl.text } else { pl.dim });
+    let t: Vec<u16> = if set { color_str(c) } else { tr("pf.color_theme") }.encode_utf16().collect();
+    if !t.is_empty() {
+        DrawTextW(dc, t.as_ptr(), t.len() as i32, &mut tr_, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+    }
+}
+
+/// 左側清單的一列：分類（圖示＋名稱，選取時圓角底色加一條強調色）或小標題
+unsafe fn draw_nav_item(di: &DRAWITEMSTRUCT) {
     if di.itemID == u32::MAX {
         return;
     }
-    let pl = crate::skin::pal();
+    let pl = skin::pal();
+    let f = fonts();
+    let old = classic();
     let dc = di.hDC;
     let r = di.rcItem;
-    let bg = CreateSolidBrush(pl.bg);
-    FillRect(dc, &r, bg);
-    DeleteObject(bg as _);
+    FillRect(dc, &r, if old { skin::bg_brush() } else { brushes().0 });
     let d = dpi_of(di.hwndItem);
-    let sel = di.itemState & ODS_SELECTED != 0;
-    let inner = rect(r.left + zs(2, d), r.top + zs(2, d), r.right - zs(2, d), r.bottom - zs(2, d));
-    if sel {
-        if let Some(g) = crate::gfx::G::new(dc) {
-            g.round_rect(&inner, zs(6, d), crate::gfx::argb(pl.sel, 255));
-            let bar = rect(inner.left, inner.top + zs(8, d), inner.left + zs(3, d), inner.bottom - zs(8, d));
-            g.round_rect(&bar, zs(2, d), crate::gfx::argb(pl.accent, 255));
-        }
-    }
     let len = SendMessageW(di.hwndItem, LB_GETTEXTLEN, di.itemID as usize, 0);
     let mut buf = vec![0u16; len.max(0) as usize + 1];
     SendMessageW(di.hwndItem, LB_GETTEXT, di.itemID as usize, buf.as_mut_ptr() as isize);
-    let mut tr_ = rect(inner.left + zs(14, d), inner.top, inner.right, inner.bottom);
     SetBkMode(dc, TRANSPARENT as _);
-    SetTextColor(dc, if sel { pl.text } else { pl.dim });
-    DrawTextW(dc, buf.as_ptr(), len as i32, &mut tr_, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    let data = di.itemData as isize;
+    if data < 0 {
+        // 小標題：小字、次要色，靠下
+        let of = SelectObject(dc, f.small as _);
+        SetTextColor(dc, pl.dim);
+        let mut tr_ = rect(r.left + zs(12, d), r.top, r.right, r.bottom - zs(5, d));
+        DrawTextW(dc, buf.as_ptr(), len as i32, &mut tr_, DT_LEFT | DT_BOTTOM | DT_SINGLELINE | DT_NOPREFIX);
+        SelectObject(dc, of);
+        return;
+    }
+    let sel = di.itemState & ODS_SELECTED != 0;
+    let inner = rect(r.left + zs(2, d), r.top + zs(if old { 2 } else { 1 }, d), r.right - zs(2, d), r.bottom - zs(if old { 2 } else { 1 }, d));
+    if let Some(g) = G::new(dc) {
+        if sel {
+            g.round_rect(&inner, zs(7, d), argb(pl.sel, 255));
+            let inset = zs(if old { 5 } else { 8 }, d);
+            let bar = rect(inner.left, inner.top + inset, inner.left + zs(3, d), inner.bottom - inset);
+            g.round_rect(&bar, zs(2, d), argb(pl.accent, 255));
+        }
+        // 用鍵盤移動時看得到焦點在哪
+        if di.itemState & ODS_FOCUS != 0 && di.itemState & ODS_NOFOCUSRECT == 0 {
+            g.round_outline(&rect(inner.left, inner.top, inner.right - 1, inner.bottom - 1), zs(7, d), argb(pl.accent, 255), 1.0);
+        }
+    }
+    SetTextColor(dc, if sel { pl.text } else { mix(pl.dim, pl.text, 0.35) });
+    let mut x = inner.left + zs(14, d);
+    // 圖示（只有新版；系統沒有圖示字型時不畫）
+    let icon = if old { 0 } else { NAV.get(data as usize).map_or(0, |e| e.icon) };
+    if icon != 0 && !f.icon.is_null() {
+        let of = SelectObject(dc, f.icon as _);
+        let mut ir = rect(inner.left + zs(10, d), inner.top, inner.left + zs(32, d), inner.bottom);
+        DrawTextW(dc, [icon].as_ptr(), 1, &mut ir, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        SelectObject(dc, of);
+        x = inner.left + zs(40, d);
+    }
+    let mut tr_ = rect(x, inner.top, inner.right - zs(4, d), inner.bottom);
+    DrawTextW(dc, buf.as_ptr(), len as i32, &mut tr_, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 }
 
-fn on_row_command(h: HWND, row: usize, sub: u32) {
-    let Some((kind, ctrl, color)) = with(|p| p.rows.get(row).map(|r| (r.item.kind, r.ctrl, r.color))).flatten() else { return };
-    match (kind, sub) {
-        (Kind::Color, 0) => {
+fn on_row_command(h: HWND, row: usize, sub: u32, code: u32) {
+    let Some((item, ctrl, color)) = with(|p| p.rows.get(row).map(|r| (r.item, r.ctrl, r.color))).flatten() else { return };
+    let idle = item.key.starts_with("idle:");
+    match (item.kind, sub) {
+        (Kind::Color | Kind::ColorOpt, 0) => {
             static mut CUSTOM: [COLORREF; 16] = [0xFFFFFF; 16];
             let mut cc: CHOOSECOLORW = unsafe { std::mem::zeroed() };
             cc.lStructSize = std::mem::size_of::<CHOOSECOLORW>() as u32;
@@ -1560,11 +2674,29 @@ fn on_row_command(h: HWND, row: usize, sub: u32) {
                 with(|p| {
                     if let Some(r) = p.rows.get_mut(row) {
                         r.color = cc.rgbResult;
+                        r.has_color = true;
                     }
                 });
                 unsafe {
                     InvalidateRect(ctrl, null(), 1);
                 }
+                if idle {
+                    idle_apply(row);
+                }
+            }
+        }
+        // 「預設」：不指定顏色
+        (Kind::ColorOpt, 1) => {
+            with(|p| {
+                if let Some(r) = p.rows.get_mut(row) {
+                    r.has_color = false;
+                }
+            });
+            unsafe {
+                InvalidateRect(ctrl, null(), 1);
+            }
+            if idle {
+                idle_apply(row);
             }
         }
         (Kind::Action(cmd), 0) => crate::menu::run(cmd),
@@ -1573,6 +2705,17 @@ fn on_row_command(h: HWND, row: usize, sub: u32) {
                 set_text(ctrl, &dir);
             }
         }
+        (Kind::Image, 1) => {
+            if let Some(p) = crate::idlecfg::pick_image_file(h, "ic.pick_logo") {
+                set_text(ctrl, &crate::idlecfg::portable_path(&p));
+                idle_apply(row);
+            }
+        }
+        // 圖片路徑：打完離開輸入框才套用（打到一半的路徑讀不到圖）
+        (Kind::Image, 0) if idle && code == EN_KILLFOCUS => idle_apply(row),
+        (Kind::Text, 0) if idle && code == EN_CHANGE => idle_apply(row),
+        (Kind::Check(..), 0) if idle && code == BN_CLICKED => idle_apply(row),
+        (Kind::Tiles, 0) if idle => idle_apply(row),
         _ => {}
     }
 }
@@ -1584,13 +2727,50 @@ mod tests {
     #[test]
     fn pages_fit_window() {
         for (key, items) in PAGES {
-            assert!(items.len() <= MAX_ROWS, "{key} 有 {} 項，超過一頁的上限 {MAX_ROWS} 項（超過 {VISIBLE_ROWS} 項會出現捲軸）", items.len());
+            assert!(items.len() <= MAX_ROWS, "{key} 有 {} 項，超過一頁的上限 {MAX_ROWS} 項", items.len());
+            // 每一項的控制項 ID 佔 4 個，不能撞到別的 ID
+            assert!(ROW_BASE + items.len() as u32 * 4 < 0x8000);
         }
     }
 
+    /// 傳統版面：左邊的清單不能捲動，所有分頁要放得下
     #[test]
-    fn page_list_fits_window() {
-        assert!(PAGES.len() as i32 * NAV_H <= NAV_AREA, "分頁有 {} 個，左邊的清單放不下", PAGES.len());
+    fn classic_page_list_fits() {
+        assert!(PAGES.len() as i32 * C_NAV_H <= C_NAV_AREA, "分頁有 {} 個，傳統版面左邊的清單放不下", PAGES.len());
+    }
+
+    /// 新版：側欄的分類和小標題要放得下
+    #[test]
+    fn nav_fits_window() {
+        let caps = NAV.iter().filter(|e| !e.cap.is_empty()).count() as i32;
+        let need = NAV.len() as i32 * NAV_ENTRY_H + caps * NAV_CAP_H;
+        assert!(need <= BASE_H - NAV_Y - 8, "側欄要 {need}，放不下");
+    }
+
+    /// 每一頁都要掛在側欄的某一個分類底下，而且只掛一次
+    #[test]
+    fn every_page_is_in_nav() {
+        for (key, _) in PAGES {
+            let n = NAV.iter().filter(|e| e.pages.contains(key)).count();
+            assert_eq!(n, 1, "{key} 在側欄出現 {n} 次");
+        }
+        for e in NAV {
+            assert!(!e.pages.is_empty());
+            for k in e.pages {
+                assert!(PAGES.iter().any(|(p, _)| p == k), "側欄的 {k} 沒有這一頁");
+            }
+            assert!(e.pages.len() <= (IDC_TAB_END - IDC_TAB_BASE) as usize);
+        }
+    }
+
+    /// 卡片的分界要在這一頁的項目範圍裡，而且由小到大
+    #[test]
+    fn card_breaks_are_valid() {
+        for (key, items) in PAGES {
+            let b = breaks(key);
+            assert!(b.windows(2).all(|w| w[0] < w[1]), "{key} 的卡片分界沒有由小到大");
+            assert!(b.iter().all(|i| *i > 0 && *i < items.len()), "{key} 的卡片分界超出範圍（共 {} 項）", items.len());
+        }
     }
 
     #[test]
@@ -1600,6 +2780,19 @@ mod tests {
             for it in items.iter() {
                 assert!(seen.insert(it.key), "{} 重複出現（在 {key}）", it.key);
             }
+        }
+        for k in EXPERIMENTAL {
+            assert!(seen.contains(k), "標成實驗性的 {k} 不在任何一頁");
+        }
+    }
+
+    /// 待機畫面的「顯示」開關要有對應的文字或圖片欄位（兩個是一組一起寫進 idle.ini）
+    #[test]
+    fn idle_switches_have_fields() {
+        let items = PAGES[page_index("pf.page.idle")].1;
+        for it in items.iter().filter(|i| i.key.ends_with("_on")) {
+            let base = it.key.trim_end_matches("_on");
+            assert!(items.iter().any(|i| i.key == base), "{} 沒有對應的 {base}", it.key);
         }
     }
 }

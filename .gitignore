@@ -2,3 +2,7 @@
 *.debug
 /dl
 docs/manual/_build/
+# 霞鶩文楷、粉圓的字型檔由 tools/fetch_fonts.py 下載（版本與雜湊在 tools/fonts.json），不放進版本庫
+/dist/portable_config/fonts/LXGWWenKai*.ttf
+/dist/portable_config/fonts/jf-openhuninn-*.ttf
+__pycache__/

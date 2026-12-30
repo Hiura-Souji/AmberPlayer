@@ -16,9 +16,9 @@ macro_rules! art {
     };
 }
 
-/// 依序：樣式（icon、potd、potl、gom、mx、acg、yt、bili）× 節日（跨年、春節、元宵、情人節、端午、中秋、萬聖節、聖誕節）
+/// 依序：樣式（icon、potd、potl、gom、mx、acg、yt、bili）× 節日（跨年、春節、元宵、情人節、端午、中秋、萬聖節、聖誕節、兒童節、母親節、教師節、重陽、節分、ひな祭り、七夕、夏祭り）
 #[rustfmt::skip]
-pub static ART: [[Art; 8]; 8] = [
+pub static ART: [[Art; 16]; 8] = [
     [
         art!("icon_newyear", 32.25, 58.12, 192.00, 192.00),
         art!("icon_cny", 15.00, 0.00, 192.00, 192.00),
@@ -28,6 +28,14 @@ pub static ART: [[Art; 8]; 8] = [
         art!("icon_midautumn", 0.00, 33.00, 192.00, 192.00),
         art!("icon_halloween", 12.75, 32.62, 192.00, 192.00),
         art!("icon_xmas", 31.12, 24.38, 192.00, 192.00),
+        art!("icon_children", 10.88, 45.75, 192.00, 192.00),
+        art!("icon_mothers", 7.12, 30.75, 192.00, 192.00),
+        art!("icon_teachers", 0.00, 45.38, 192.00, 192.00),
+        art!("icon_doubleninth", 4.50, 28.88, 192.00, 192.00),
+        art!("icon_setsubun", 0.00, 39.00, 192.00, 192.00),
+        art!("icon_hinamatsuri", 0.00, 40.50, 192.00, 192.00),
+        art!("icon_tanabata", 0.00, 28.50, 192.00, 192.00),
+        art!("icon_natsumatsuri", 8.62, 69.00, 192.00, 192.00),
     ],
     [
         art!("potd_newyear", 28.50, 60.00, 192.00, 192.00),
@@ -38,6 +46,14 @@ pub static ART: [[Art; 8]; 8] = [
         art!("potd_midautumn", 0.38, 51.38, 192.00, 192.00),
         art!("potd_halloween", 5.25, 37.50, 192.00, 192.00),
         art!("potd_xmas", 26.62, 22.12, 192.00, 192.00),
+        art!("potd_children", 8.25, 52.88, 192.00, 192.00),
+        art!("potd_mothers", 4.12, 43.50, 192.00, 192.00),
+        art!("potd_teachers", 0.38, 59.62, 192.00, 192.00),
+        art!("potd_doubleninth", 5.25, 33.00, 192.00, 192.00),
+        art!("potd_setsubun", 0.38, 40.50, 192.00, 192.00),
+        art!("potd_hinamatsuri", 0.38, 37.50, 192.00, 192.00),
+        art!("potd_tanabata", 1.50, 30.00, 192.00, 192.00),
+        art!("potd_natsumatsuri", 6.38, 64.88, 192.00, 192.00),
     ],
     [
         art!("potl_newyear", 31.50, 57.38, 192.00, 192.00),
@@ -48,6 +64,14 @@ pub static ART: [[Art; 8]; 8] = [
         art!("potl_midautumn", 0.38, 36.00, 192.00, 192.00),
         art!("potl_halloween", 6.00, 40.50, 192.00, 192.00),
         art!("potl_xmas", 40.88, 26.25, 192.00, 192.00),
+        art!("potl_children", 12.38, 50.25, 192.00, 192.00),
+        art!("potl_mothers", 0.38, 48.00, 192.00, 192.00),
+        art!("potl_teachers", 0.38, 61.88, 192.00, 192.00),
+        art!("potl_doubleninth", 4.12, 34.12, 192.00, 192.00),
+        art!("potl_setsubun", 0.38, 45.38, 192.00, 192.00),
+        art!("potl_hinamatsuri", 3.75, 45.75, 192.00, 192.00),
+        art!("potl_tanabata", 8.25, 35.25, 192.00, 192.00),
+        art!("potl_natsumatsuri", 12.38, 46.50, 192.00, 192.00),
     ],
     [
         art!("gom_newyear", 26.25, 46.12, 192.00, 192.00),
@@ -58,6 +82,14 @@ pub static ART: [[Art; 8]; 8] = [
         art!("gom_midautumn", 16.12, 37.50, 192.00, 192.00),
         art!("gom_halloween", 16.12, 30.00, 192.00, 192.00),
         art!("gom_xmas", 35.62, 30.00, 192.00, 192.00),
+        art!("gom_children", 16.12, 44.25, 192.00, 192.00),
+        art!("gom_mothers", 16.12, 36.75, 192.00, 192.00),
+        art!("gom_teachers", 16.12, 50.62, 192.00, 192.00),
+        art!("gom_doubleninth", 16.12, 26.62, 192.00, 192.00),
+        art!("gom_setsubun", 16.12, 33.75, 192.00, 192.00),
+        art!("gom_hinamatsuri", 16.12, 29.62, 192.00, 192.00),
+        art!("gom_tanabata", 16.12, 24.00, 192.00, 192.00),
+        art!("gom_natsumatsuri", 16.12, 42.75, 192.00, 192.00),
     ],
     [
         art!("mx_newyear", 61.22, 54.94, 160.00, 198.09),
@@ -68,6 +100,14 @@ pub static ART: [[Art; 8]; 8] = [
         art!("mx_midautumn", 11.70, 49.91, 160.00, 198.09),
         art!("mx_halloween", 29.11, 40.62, 160.00, 198.09),
         art!("mx_xmas", 70.12, 45.65, 160.00, 198.09),
+        art!("mx_children", 30.27, 54.17, 160.00, 198.09),
+        art!("mx_mothers", 12.86, 50.30, 160.00, 198.09),
+        art!("mx_teachers", 9.37, 42.95, 160.00, 198.09),
+        art!("mx_doubleninth", 22.14, 37.53, 160.00, 198.09),
+        art!("mx_setsubun", 9.37, 57.65, 160.00, 198.09),
+        art!("mx_hinamatsuri", 10.15, 30.57, 160.00, 198.09),
+        art!("mx_tanabata", 12.47, 45.65, 160.00, 198.09),
+        art!("mx_natsumatsuri", 5.51, 41.01, 160.00, 198.09),
     ],
     [
         art!("acg_newyear", 8.62, 24.00, 96.00, 96.00),
@@ -78,6 +118,14 @@ pub static ART: [[Art; 8]; 8] = [
         art!("acg_midautumn", 0.19, 14.62, 96.00, 96.00),
         art!("acg_halloween", 3.56, 19.31, 96.00, 96.00),
         art!("acg_xmas", 21.00, 14.25, 96.00, 96.00),
+        art!("acg_children", 9.38, 20.44, 96.00, 96.00),
+        art!("acg_mothers", 6.00, 15.38, 96.00, 96.00),
+        art!("acg_teachers", 0.56, 18.00, 96.00, 96.00),
+        art!("acg_doubleninth", 5.06, 11.81, 96.00, 96.00),
+        art!("acg_setsubun", 9.19, 13.69, 96.00, 96.00),
+        art!("acg_hinamatsuri", 2.25, 16.88, 96.00, 96.00),
+        art!("acg_tanabata", 0.19, 7.88, 96.00, 96.00),
+        art!("acg_natsumatsuri", 9.56, 21.19, 96.00, 96.00),
     ],
     [
         art!("yt_newyear", 10.50, 27.94, 96.00, 72.00),
@@ -88,6 +136,14 @@ pub static ART: [[Art; 8]; 8] = [
         art!("yt_midautumn", 0.19, 23.44, 96.00, 72.00),
         art!("yt_halloween", 6.75, 16.69, 96.00, 72.00),
         art!("yt_xmas", 20.06, 16.12, 96.00, 72.00),
+        art!("yt_children", 6.56, 23.25, 96.00, 72.00),
+        art!("yt_mothers", 14.81, 18.00, 96.00, 72.00),
+        art!("yt_teachers", 0.94, 24.00, 96.00, 72.00),
+        art!("yt_doubleninth", 7.31, 14.81, 96.00, 72.00),
+        art!("yt_setsubun", 5.81, 30.56, 96.00, 72.00),
+        art!("yt_hinamatsuri", 1.88, 21.94, 96.00, 72.00),
+        art!("yt_tanabata", 2.62, 16.12, 96.00, 72.00),
+        art!("yt_natsumatsuri", 11.81, 29.06, 96.00, 72.00),
     ],
     [
         art!("bili_newyear", 5.06, 9.62, 96.00, 67.76),
@@ -98,5 +154,13 @@ pub static ART: [[Art; 8]; 8] = [
         art!("bili_midautumn", 0.19, 2.30, 96.00, 67.76),
         art!("bili_halloween", 10.50, 2.30, 96.00, 67.76),
         art!("bili_xmas", 18.19, 2.30, 96.00, 67.76),
+        art!("bili_children", 6.19, 9.80, 96.00, 67.76),
+        art!("bili_mothers", 9.00, 2.87, 96.00, 67.76),
+        art!("bili_teachers", 2.44, 4.18, 96.00, 67.76),
+        art!("bili_doubleninth", 4.69, 2.30, 96.00, 67.76),
+        art!("bili_setsubun", 7.12, 4.93, 96.00, 67.76),
+        art!("bili_hinamatsuri", 3.75, 2.30, 96.00, 67.76),
+        art!("bili_tanabata", 5.44, 3.24, 96.00, 67.76),
+        art!("bili_natsumatsuri", 8.62, 3.62, 96.00, 67.76),
     ],
 ];

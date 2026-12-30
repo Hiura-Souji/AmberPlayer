@@ -332,8 +332,23 @@ unsafe fn paint(h: HWND) {
             y += rh;
             i += 1;
         }
+        if !p.items.is_empty() {
+            MASCOT_BOX.with(|c| c.set(rect(0, 0, 0, 0)));
+        }
         if p.items.is_empty() {
-            text(dc, &tr("pl.empty"), &rect(0, hh, w, hh + rh * 3), th.panel_dim, DT_CENTER);
+            // 空的清單：想睡的琥珀娘（關掉看板娘、沒有圖檔、面板太矮時只有文字）。彩蛋：點她會醒來幾秒
+            let side = sc(132, d).min(w - pad * 4);
+            let mut ty = hh;
+            let mut girl = rect(0, 0, 0, 0);
+            if side >= sc(72, d) && ht - hh >= side + rh * 4 {
+                let box_ = rect((w - side) / 2, hh + rh, (w + side) / 2, hh + rh + side);
+                if g.as_ref().is_some_and(|g| crate::mascot::draw(g, crate::mascot::playlist_pose(), &box_)) {
+                    ty = box_.bottom - rh / 2;
+                    girl = box_;
+                }
+            }
+            MASCOT_BOX.with(|c| c.set(girl));
+            text(dc, &tr("pl.empty"), &rect(0, ty, w, ty + rh * 3), th.panel_dim, DT_CENTER);
         }
         // 拖曳排序的插入線
         if let (true, Some(to)) = (p.drag_active, p.drag_to) {
@@ -468,7 +483,12 @@ fn file_meta(p: &str) -> (u64, u64) {
 
 thread_local! {
     static FIND: RefCell<String> = const { RefCell::new(String::new()) };
+    /// 空清單上那隻琥珀娘畫在哪裡（沒畫＝空矩形），點擊判定用
+    static MASCOT_BOX: std::cell::Cell<RECT> = const { std::cell::Cell::new(RECT { left: 0, top: 0, right: 0, bottom: 0 }) };
 }
+
+/// 琥珀娘醒來之後，時間到重畫回睡著的計時器
+const TIMER_MASCOT: usize = 0x4D43;
 
 fn find_dialog() {
     let cur = FIND.with(|f| f.borrow().clone());
@@ -672,9 +692,21 @@ unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             scroll_to(h, new);
             0
         }
+        WM_TIMER if wp == TIMER_MASCOT => {
+            KillTimer(h, TIMER_MASCOT);
+            InvalidateRect(h, null(), 0);
+            0
+        }
         WM_LBUTTONDOWN => {
             let (x, y) = (x_lparam(lp), y_lparam(lp));
             SetFocus(h);
+            // 彩蛋：空清單上那隻琥珀娘被點到，醒來幾秒
+            if pt_in(&MASCOT_BOX.with(|c| c.get()), x, y) {
+                crate::mascot::wake();
+                SetTimer(h, TIMER_MASCOT, crate::mascot::AWAKE_MS + 50, None);
+                InvalidateRect(h, null(), 0);
+                return 0;
+            }
             if x < grip_w(dpi_of(h)) {
                 with(|p| p.resizing = true);
             } else {

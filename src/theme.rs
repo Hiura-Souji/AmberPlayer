@@ -53,6 +53,8 @@ pub struct Colors {
     pub glass_a: u8,
     /// 沒有背景圖時的三個光暈色
     pub glow: [COLORREF; 3],
+    /// 琥珀娘主題：待機畫面右邊站著看板娘（可以點），背景用主題自己配的那一張
+    pub mascot: bool,
 }
 
 pub const BAR_CLASSIC: u8 = 0;
@@ -196,6 +198,7 @@ fn make(v: [&str; 17], dark: bool, l: Look) -> Colors {
         glass: false,
         glass_a: 60,
         glow: [h(3), h(13), h(14)],
+        mascot: false,
     }
 }
 
@@ -226,6 +229,12 @@ fn builtins() -> Vec<Theme> {
         t.c.glass = true;
         t.c.glass_a = a;
         t.c.glow = glow.map(|x| hex(x).unwrap_or(0));
+        t
+    };
+    // 琥珀娘主題：磨砂主題＋看板娘站在待機畫面右邊；bg＝主題自己配的背景（放在 backgrounds 資料夾）
+    let girl = |mut t: Theme, bg: &str| {
+        t.c.mascot = true;
+        t.bg = crate::idlecfg::bg_dir().join(bg).to_string_lossy().into_owned();
         t
     };
     vec![
@@ -260,6 +269,10 @@ fn builtins() -> Vec<Theme> {
         t("green_light", ["EEF5F0", "24382C", "24382C", "2E9E6A", "C6DBCD", "DFECE3", "D2E3D7", "F7FBF8", "1E3026", "728A7A", "D4EEDF", "EAF3ED", "1E3026", "F4F9F5", "FFFFFF", "728A7A", "EEF5F0"], false, GREEN),
         frost(t("acg", ["1F1E38", "D9D5EC", "F0EDFC", "FF8FBA", "4B4870", "35335A", "454270", "1C1B32", "E6E2F6", "9A95BC", "533358", "2B2A4A", "F0EDFC", "15142A", "1F1E38", "A9A4CA", "15142A"], true, ACG), 58, ["3B3590", "8C3E7C", "1E6A92"]),
         frost(t("acg_light", ["FFFFFF", "4A4463", "4A4463", "EE5F95", "D6D0E4", "F1EAF6", "E6DCF0", "FCF9FE", "3B3553", "857E9E", "FBDDE9", "F3EDF8", "3B3553", "EDF4FF", "FFFFFF", "716A8C", "EDF4FF"], false, ACG), 62, ["9AD4FF", "FFB3D3", "CDBBFF"]),
+        // 琥珀娘：以 ACG 磨砂為底，黃昏的深紫藍配琥珀色；淺色是清晨的奶油色。
+        // 淺色的強調色要夠亮（idle::is_dark 判成「不暗」），按鈕上才會配深色字；配白字對比只有 2.75:1
+        girl(frost(t("kohaku", ["211B2E", "EADFD2", "FBF1E4", "FFB347", "4E4258", "382E45", "483B58", "1D1828", "F3E9DC", "A99B93", "5A3E22", "2E2538", "FBF1E4", "17121F", "211B2E", "B5A69C", "17121F"], true, ACG), 58, ["5A3A8C", "C96A2B", "2B5C8C"]), "amber-dusk-sky.jpg"),
+        girl(frost(t("kohaku_light", ["FFFFFF", "5A4636", "5A4636", "F08C14", "E6D8C6", "F7ECDD", "EFDFCB", "FFFBF5", "46362A", "7E6C5A", "FCE3C0", "F8EEDF", "46362A", "FFF6E9", "FFFFFF", "7A6853", "FFF6E9"], false, ACG), 62, ["F7BE55", "F4A084", "93C7F0"]), "amber-day-sky.jpg"),
     ]
 }
 
@@ -311,6 +324,7 @@ fn parse_file(p: &PathBuf) -> Option<Theme> {
             "font" => c.font = FONT_KEYS.iter().position(|k| *k == v).unwrap_or(0) as u8,
             "glass" => c.glass = v == "yes",
             "glass_alpha" => c.glass_a = v.parse().unwrap_or(c.glass_a).clamp(0, 100),
+            "mascot" => c.mascot = v == "yes",
             "glow1" | "glow2" | "glow3" => {
                 if let Some(x) = hex(v) {
                     c.glow[(k.as_bytes()[4] - b'1') as usize] = x;
@@ -359,6 +373,7 @@ pub fn ensure_sample() {
          ; compact＝單列控制列　float＝浮動圓角控制列　radius＝圓角　track_h＝進度條粗細　knob＝hover／always\r\n\
          ; font＝jhenghei／segoe／yahei　idle＝待機畫面風格：logo／iina／pot／wmp／kmp／gom／youtube／bilibili／modernx／acg\r\n\
          ; glass=yes＝磨砂玻璃（可搭配 base=acg 或 acg_light）　glass_alpha＝磨砂底色濃度 0～100　glow1～glow3＝沒有背景圖時的光暈顏色\r\n\
+         ; mascot=yes＝待機畫面右邊顯示看板娘「琥珀娘」（要搭配 idle=acg；base=kohaku 或 kohaku_light 就是內建的琥珀娘主題）\r\n\
          ; bg_image＝背景圖，可寫檔名（放在這個檔案旁邊）；使用者在「待機畫面」選的背景圖優先\r\n; bar＝播放中控制列：classic／wmp／youtube／gom／bilibili／modern／potplayer／iina／amber／acg（compact=yes 時為單列）\r\n名稱=範例主題\r\nbase=dark\r\ndark=yes\r\n",
     );
     let mut cc = c;
@@ -421,8 +436,18 @@ pub fn set(id: &str) {
     if let Ok(mut g) = CUR_BG.write() {
         *g = t.bg.clone();
     }
-    if let Ok(mut g) = CUR.write() {
-        *g = Some((t.id.clone(), c));
+    // 換了主題（不是啟動時第一次套用、也不是同一個主題重套）：主畫面的琥珀娘換回這個主題配的穿搭。
+    // 比較和寫入在同一次上鎖裡做完，通知等放開鎖之後再發（theme_changed 會去讀設定）
+    let switched = match CUR.write() {
+        Ok(mut g) => {
+            let sw = g.as_ref().is_some_and(|(old, _)| *old != t.id);
+            *g = Some((t.id.clone(), c));
+            sw
+        }
+        Err(_) => false,
+    };
+    if switched {
+        crate::mascot::theme_changed();
     }
 }
 
@@ -457,4 +482,42 @@ pub fn variant(family: &str, dark: bool) -> Option<String> {
 }
 
 /// 內建主題的系列（依選單順序）
-pub const FAMILIES: &[&str] = &["amber", "dark", "pot", "modernx", "iina", "apple", "wmp", "kmp", "gom", "youtube", "bilibili", "purple", "pink", "green", "acg"];
+pub const FAMILIES: &[&str] = &["amber", "dark", "pot", "modernx", "iina", "apple", "wmp", "kmp", "gom", "youtube", "bilibili", "purple", "pink", "green", "acg", "kohaku"];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kohaku_is_a_frosted_mascot_theme_with_its_own_backdrop() {
+        for (id, dark) in [("kohaku", true), ("kohaku_light", false)] {
+            let t = builtins().into_iter().find(|t| t.id == id).unwrap();
+            assert!(t.c.mascot && t.c.glass && t.c.float, "{id}");
+            assert_eq!(t.c.dark, dark, "{id}");
+            assert_eq!(t.c.idle, IDLE_ACG, "{id}");
+            // 背景是隨程式附的圖（少了會自動補下載）
+            let file = std::path::Path::new(&t.bg).file_name().unwrap().to_string_lossy().into_owned();
+            assert!(crate::update::BUNDLED_BG.contains(&file.as_str()), "{file}");
+        }
+        assert_eq!(variant("kohaku", true).as_deref(), Some("kohaku"));
+        assert_eq!(variant("kohaku", false).as_deref(), Some("kohaku_light"));
+        assert_eq!(family_of("kohaku_light"), "kohaku");
+        assert_eq!(sibling("kohaku").as_deref(), Some("kohaku_light"));
+        assert_eq!(sibling("kohaku_light").as_deref(), Some("kohaku"));
+        // 只有這兩個內建主題有看板娘站在主畫面上
+        assert_eq!(builtins().iter().filter(|t| t.c.mascot).count(), 2);
+    }
+
+    #[test]
+    fn every_family_has_both_variants_or_is_listed_once() {
+        // 選單和歡迎畫面照 FAMILIES 列：每個系列至少要找得到一個主題，而且不重複
+        for (i, fam) in FAMILIES.iter().enumerate() {
+            assert!(variant(fam, true).or_else(|| variant(fam, false)).is_some(), "{fam}");
+            assert!(!FAMILIES[..i].contains(fam), "{fam}");
+        }
+        // 內建主題都屬於某個列出來的系列
+        for t in builtins() {
+            assert!(FAMILIES.contains(&family_of(&t.id).as_str()), "{}", t.id);
+        }
+    }
+}

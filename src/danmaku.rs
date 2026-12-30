@@ -163,12 +163,9 @@ pub fn block_file() -> PathBuf {
     crate::util::config_dir().join("danmaku-block.txt")
 }
 
+/// 遮蔽關鍵字視窗（按確定後馬上用新的關鍵字重新產生畫面上的彈幕）
 pub fn edit_block() {
-    let p = block_file();
-    if !p.exists() {
-        let _ = std::fs::write(&p, tr("dm.block_template").replace("\\n", "\r\n"));
-    }
-    crate::util::shell_open("notepad.exe", Some(&format!("\"{}\"", p.display())));
+    crate::listedit::open_words(&block_file(), &tr("dm.block_template").replace("\\n", "\r\n"), rebuild);
 }
 
 fn block_words() -> Vec<String> {

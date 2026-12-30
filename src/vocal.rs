@@ -46,7 +46,7 @@ const MODEL_URLS: &[&str] = &[
     "https://huggingface.co/seanghay/uvr_models/resolve/main/",
     "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/",
 ];
-const ORT_PKG: &str = "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime.directml/1.22.0/microsoft.ml.onnxruntime.directml.1.22.0.nupkg";
+const ORT_PKG: &str = "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime.directml/1.24.4/microsoft.ml.onnxruntime.directml.1.24.4.nupkg";
 const ORT_ENTRY: &str = "runtimes/win-x64/native/onnxruntime.dll";
 const DML_PKG: &str = "https://api.nuget.org/v3-flatcontainer/microsoft.ai.directml/1.15.4/microsoft.ai.directml.1.15.4.nupkg";
 const DML_ENTRY: &str = "bin/x64-win/DirectML.dll";

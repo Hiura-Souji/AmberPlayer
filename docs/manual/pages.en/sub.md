@@ -24,7 +24,7 @@ To write the adjustment into the file, or when the whole file drifts, see [Subti
 |---|---|
 | Temporarily larger or smaller | «Right-click › Subtitles › Subtitle adjustments › Larger subtitles / Smaller subtitles» |
 | Permanent size and position | «Preferences › Subtitles» |
-| Font, color, outline | «Preferences › Subtitle style» |
+| Font, color, outline | «Preferences › Subtitles › Subtitle style» |
 | Put subtitles in the black bars | «Right-click › Subtitles › Subtitle adjustments › Subtitle position (black bars)» |
 
 !note Styled subtitles (ASS) keep their own look by default. To use your own font everywhere, change "ASS subtitle styling" to "Force my style".

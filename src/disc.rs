@@ -19,9 +19,9 @@ static IS_DISC: AtomicBool = AtomicBool::new(false);
 static RETRIED: AtomicBool = AtomicBool::new(false);
 static LAST: Mutex<String> = Mutex::new(String::new());
 
-/// 開啟光碟時先進入原盤選單（預設開）
+/// 開啟光碟時先進入原盤選單。實驗性功能（還沒有用實體光碟測過），所以預設關
 pub fn boot_menu() -> bool {
-    appcfg::ext_on("disc_menu", true)
+    appcfg::ext_on("disc_menu", false)
 }
 
 pub fn set_boot_menu(on: bool) {

@@ -28,7 +28,7 @@ Press [[F7]] to open the adjustment window: brightness, contrast, saturation, ga
 | Deband | Visible steps in skies and gradients |
 | Deinterlace | Comb-like lines in TV recordings and DVDs |
 
-«Right-click › Video › Advanced picture › Filters (this session)» only affects the current session; for permanent use, set them in «Preferences › Filters».
+«Right-click › Video › Advanced picture › Filters (this session)» only affects the current session; for permanent use, set them in «Preferences › Video › Filters».
 
 ## 3D and 360° video
 

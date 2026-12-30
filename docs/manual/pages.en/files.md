@@ -8,6 +8,8 @@ All settings live next to the program, so the whole folder can be copied to a US
 | `AmberPlayer.exe` | The program |
 | `libmpv-2.dll` | The mpv core |
 | `icons` | File type icons |
+| `mascot` | Pictures of the mascot, Amber-chan |
+| `runtime` | Vulkan runtime, used only when the system has none |
 | `yt-dlp` | For playing URLs; downloaded when needed |
 | `vapoursynth` | For frame interpolation; downloaded when needed |
 | `ai` | Programs and models for AI vocal removal and AI subtitles |

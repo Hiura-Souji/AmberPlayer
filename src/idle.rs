@@ -37,6 +37,8 @@ enum Item {
     Home,
     /// 最近播放標題旁的「清除」小字
     ClearRecent,
+    /// 琥珀娘主題：站在右邊的看板娘（點了換穿搭、說一句話）
+    Girl,
 }
 
 thread_local! {
@@ -62,7 +64,12 @@ struct Lay {
     card: RECT,
     card_title: RECT,
     items: Vec<(Item, RECT)>,
+    /// 琥珀娘站的位置（沒有＝空矩形）和她頭上對話框的位置
+    girl: RECT,
+    bubble: RECT,
 }
+
+const Z0: RECT = RECT { left: 0, top: 0, right: 0, bottom: 0 };
 
 /// ACG：視窗大（最大化、全螢幕）時整頁跟著放大，不然字小、下面又空一大片
 fn page_dpi(rc: &RECT, dpi: u32) -> u32 {
@@ -106,7 +113,7 @@ fn layout_in(rc: &RECT, dpi: u32, recent: usize) -> Lay {
         let sub = rect(0, title.bottom, w, title.bottom + s(24));
         let hint = rect(0, sub.bottom + s(6), w, sub.bottom + s(30));
         let z = rect(0, 0, 0, 0);
-        return Lay { style: theme::IDLE_LOGO, side: z, welcome, icon, title, sub, hint, card: z, card_title: z, items };
+        return Lay { style: theme::IDLE_LOGO, side: z, welcome, icon, title, sub, hint, card: z, card_title: z, items, girl: Z0, bubble: Z0 };
     }
     let total_w = s(860).min(w - s(48));
     let total_h = s(400).min(h - s(40));
@@ -146,7 +153,7 @@ fn layout_in(rc: &RECT, dpi: u32, recent: usize) -> Lay {
         items.push((Item::ClearRecent, clear_rect(&card_title, dpi)));
     }
     let hint = rect(card.left, card.bottom - s(30), card.right, card.bottom - s(6));
-    Lay { style: theme::IDLE_IINA, side: rect(0, 0, 0, 0), welcome, icon, title, sub, hint, card, card_title, items }
+    Lay { style: theme::IDLE_IINA, side: rect(0, 0, 0, 0), welcome, icon, title, sub, hint, card, card_title, items, girl: Z0, bubble: Z0 }
 }
 
 
@@ -180,7 +187,7 @@ fn layout_style(rc: &RECT, dpi: u32, recent: usize, style: u8) -> Option<Lay> {
             items.push((Item::Logo, icon));
             let title = rect(side.right, icon.bottom + s(12), w, icon.bottom + s(56));
             let hint = rect(side.right, title.bottom, w, title.bottom + s(26));
-            Some(Lay { style, side, welcome: true, icon, title, sub: z, hint, card: z, card_title: z, items })
+            Some(Lay { style, side, welcome: true, icon, title, sub: z, hint, card: z, card_title: z, items, girl: Z0, bubble: Z0 })
         }
         theme::IDLE_ACG if w >= s(420) && h >= s(300) => {
             // ACG：左側磨砂工具列、上方標題與網址列、下方最近播放卡片；寬的時候右邊留給背景圖
@@ -201,7 +208,8 @@ fn layout_style(rc: &RECT, dpi: u32, recent: usize, style: u8) -> Option<Lay> {
             let x0 = if side.right > 0 { side.right + s(12) } else if crate::side::docked() { s(8) } else { m };
             let full = w - m - x0;
             // 有背景圖才在右邊留位置給它；沒有的話卡片拉滿，不然右邊空一大片
-            let cw = if full >= s(820) && crate::glass::has_picture() { (full * 64 / 100).max(s(600)).min(s(980)) } else { full };
+            let girl_on = crate::mascot::main_wanted();
+            let cw = if full >= s(820) && (crate::glass::has_picture() || girl_on) { (full * 64 / 100).max(s(600)).min(s(980)) } else { full };
             // 標題列：圖示、名稱、版本、網址框
             let head = rect(x0, m, x0 + cw, m + s(52));
             let icon = rect(head.left + s(12), head.top + s(8), head.left + s(48), head.top + s(44));
@@ -252,7 +260,18 @@ fn layout_style(rc: &RECT, dpi: u32, recent: usize, style: u8) -> Option<Lay> {
             if recent > 0 {
                 items.push((Item::ClearRecent, clear_rect(&card_title, dpi)));
             }
-            Some(Lay { style, side, welcome: true, icon, title, sub, hint, card, card_title, items })
+            // 琥珀娘主題：她站在卡片右邊空出來的那一塊，頭上留一條給對話框；視窗太窄沒有空位就不出現
+            let (mut girl, mut bubble) = (Z0, Z0);
+            if girl_on && cw < full {
+                let (rx0, rx1) = (x0 + cw + m, w - m);
+                let say_h = s(56);
+                if let Some(r) = crate::mascot::main_box(rx0, m + say_h + s(6), rx1, h, dpi) {
+                    girl = r;
+                    bubble = rect(rx0, m, rx1, m + say_h);
+                    items.push((Item::Girl, r));
+                }
+            }
+            Some(Lay { style, side, welcome: true, icon, title, sub, hint, card, card_title, items, girl, bubble })
         }
         theme::IDLE_POT if w >= s(240) && h >= s(220) => {
             // PotPlayer：中央灰色大圓＋播放三角形，下方程式名稱
@@ -263,7 +282,7 @@ fn layout_style(rc: &RECT, dpi: u32, recent: usize, style: u8) -> Option<Lay> {
             items.push((Item::Logo, icon));
             let title = rect(0, icon.bottom + s(14), w, icon.bottom + s(70));
             let hint = rect(0, title.bottom + s(4), w, title.bottom + s(30));
-            Some(Lay { style, side: z, welcome: true, icon, title, sub: z, hint, card: z, card_title: z, items })
+            Some(Lay { style, side: z, welcome: true, icon, title, sub: z, hint, card: z, card_title: z, items, girl: Z0, bubble: Z0 })
         }
         theme::IDLE_WMP if w >= s(620) && h >= s(360) => {
             // 左側導覽（首頁、開啟…）＋右邊「最近的媒體」方塊
@@ -291,7 +310,7 @@ fn layout_style(rc: &RECT, dpi: u32, recent: usize, style: u8) -> Option<Lay> {
                 items.push((Item::ClearRecent, clear_rect(&card_title, dpi)));
             }
             let icon = rect(s(16), s(16), s(48), s(48));
-            Some(Lay { style, side, welcome: true, icon, title, sub: z, hint: z, card: z, card_title, items })
+            Some(Lay { style, side, welcome: true, icon, title, sub: z, hint: z, card: z, card_title, items, girl: Z0, bubble: Z0 })
         }
         theme::IDLE_YT | theme::IDLE_BILI if w >= s(560) && h >= s(320) => {
             // 上方列（標誌、網址框、按鈕）＋影片卡片
@@ -318,7 +337,7 @@ fn layout_style(rc: &RECT, dpi: u32, recent: usize, style: u8) -> Option<Lay> {
                 items.push((Item::ClearRecent, clear_rect(&card_title, dpi)));
             }
             let hint = rect(0, s(104), w, h);
-            Some(Lay { style, side, welcome: true, icon, title: z, sub: z, hint, card: z, card_title, items })
+            Some(Lay { style, side, welcome: true, icon, title: z, sub: z, hint, card: z, card_title, items, girl: Z0, bubble: Z0 })
         }
         theme::IDLE_KMP | theme::IDLE_GOM if w >= s(420) && h >= s(300) => {
             let cx = w / 2;
@@ -339,7 +358,7 @@ fn layout_style(rc: &RECT, dpi: u32, recent: usize, style: u8) -> Option<Lay> {
                 x += bw + s(10);
             }
             let hint = rect(0, by + s(52), w, by + s(76));
-            Some(Lay { style, side: z, welcome: true, icon, title, sub, hint, card: z, card_title: z, items })
+            Some(Lay { style, side: z, welcome: true, icon, title, sub, hint, card: z, card_title: z, items, girl: Z0, bubble: Z0 })
         }
         _ => None,
     }
@@ -369,6 +388,7 @@ fn label(it: Item, recent: &[(String, String)]) -> (String, String) {
         Item::Resume => ("\u{E768}".into(), join_label(&tr("idle.resume"), recent.first().map(|(_, n)| n.as_str()).unwrap_or(""))),
         Item::Recent(i) => recent.get(i).map(|(p, n)| (n.clone(), p.clone())).unwrap_or_default(),
         Item::Logo => ("\u{E768}".into(), tr("idle.open")),
+        Item::Girl => (String::new(), tr("mascot.name")),
         Item::Menu => ("\u{E700}".into(), tr("idle.menu")),
         Item::Settings => ("\u{E713}".into(), tr("idle.settings")),
         Item::Audio => ("\u{E8D6}".into(), tr("idle.audio")),
@@ -430,7 +450,7 @@ unsafe fn draw_background(g: Option<&G>, rc: &RECT, bg: COLORREF) {
         return;
     }
     let c = crate::idlecfg::get();
-    if let (Some(p), Some(g)) = (c.background_image, g) {
+    if let (Some(p), Some(g)) = (crate::idlecfg::background(), g) {
         if g.image_cover(&p, rc) && c.background_dim > 0 {
             g.fill_rect(rc, argb(bg, (c.background_dim * 255 / 100) as u8));
         }
@@ -756,6 +776,11 @@ pub unsafe fn paint_error_banner(dc: HDC, rc: &RECT, dpi: u32) {
     SelectObject(dc, old);
 }
 
+/// (x, y) 是不是在某個可以點的項目上
+pub fn over_item(x: i32, y: i32) -> bool {
+    hit(x, y).is_some()
+}
+
 pub fn lbutton_down(x: i32, y: i32) {
     let br = BANNER_RC.with(|c| c.get());
     if br.right > br.left && x >= br.left && x < br.right && y >= br.top && y < br.bottom {
@@ -787,6 +812,7 @@ pub fn lbutton_up(x: i32, y: i32) {
             }
         }
         Item::Logo | Item::Home => app::open_dialog(),
+        Item::Girl => crate::mascot::main_click(),
         Item::Menu => crate::menu::show_context(),
         Item::Settings => crate::prefs::open(),
         Item::Audio => crate::menu::show_tracks("audio"),
@@ -884,6 +910,33 @@ unsafe fn paint_acg(dc: HDC, dpi: u32, l: &Lay, recent: &[(String, String)], g: 
     if l.side.right > 0 {
         panel(&l.side);
     }
+    // 琥珀娘主題：看板娘站在右邊，正在說話時頭上有一塊對話框
+    if l.girl.right > l.girl.left {
+        if let Some(g) = g {
+            crate::mascot::draw_main(g, &l.girl);
+        }
+        if let Some(key) = crate::mascot::main_line() {
+            SelectObject(dc, f_text as _);
+            let line = tr(key);
+            // 先量高度：比較長的句子（例如英文）就把對話框往下撐高，最多到 2.2 倍；再長就裁掉，不會畫到框外
+            let mut need = rect(l.bubble.left + s(12), 0, l.bubble.right - s(12), 0);
+            DrawTextW(dc, w(&line).as_ptr(), -1, &mut need, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX | DT_CALCRECT);
+            let base = l.bubble.bottom - l.bubble.top;
+            let bh = (need.bottom - need.top + s(16)).clamp(base, base * 22 / 10);
+            let b = rect(l.bubble.left, l.bubble.top, l.bubble.right, l.bubble.top + bh);
+            panel(&b);
+            // 朝下的小尾巴，指向她
+            if let Some(g) = g {
+                let cx = (l.girl.left + l.girl.right) / 2;
+                g.polygon(&[(cx - s(8), b.bottom - 1), (cx + s(8), b.bottom - 1), (cx, b.bottom + s(9))], argb(th.idle_card, if th.dark { 150 } else { 200 }));
+            }
+            let top = b.top + (bh - (need.bottom - need.top)).max(0) / 2;
+            let saved = SaveDC(dc);
+            IntersectClipRect(dc, b.left + s(8), b.top + s(4), b.right - s(8), b.bottom - s(4));
+            text(dc, &line, &rect(b.left + s(12), top, b.right - s(12), b.bottom), th.idle_text, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX);
+            RestoreDC(dc, saved);
+        }
+    }
     panel(&rect(l.card.left, l.icon.top - s(8), l.card.right, l.icon.top + s(44)));
     panel(&l.card);
     // 標題列
@@ -928,6 +981,8 @@ unsafe fn paint_acg(dc: HDC, dpi: u32, l: &Lay, recent: &[(String, String)], g: 
             continue;
         }
         match it {
+            // 看板娘在前面已經畫了（要在卡片下面），這裡不畫按鈕底色和文字
+            Item::Girl => {}
             Item::ClearRecent => draw_clear(dc, r, on, f_small),
             Item::Url => {
                 soft(r, (r.bottom - r.top) / 2, if on { th.accent } else { th.idle_dim }, if on { 46 } else { 34 });
@@ -968,11 +1023,20 @@ unsafe fn paint_acg(dc: HDC, dpi: u32, l: &Lay, recent: &[(String, String)], g: 
                 }
                 let fg = if primary { on_accent } else { th.idle_text };
                 let (icon, name) = label(*it, recent);
-                let name = if primary { tr("idle.resume_short") } else { name.split('\t').next().unwrap_or("").to_string() };
+                let mut name = if primary { tr("idle.resume_short") } else { name.split('\t').next().unwrap_or("").to_string() };
                 SelectObject(dc, f_icon as _);
                 text(dc, &icon, &rect(r.left + s(10), r.top, r.left + s(34), r.bottom), fg, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
                 SelectObject(dc, f_text as _);
-                text(dc, &name, &rect(r.left + s(38), r.top, r.right - s(10), r.bottom), fg, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+                let tr_ = rect(r.left + s(38), r.top, r.right - s(10), r.bottom);
+                // 視窗窄的時候「DLNA 媒體伺服器…」放不下：改用短的名稱，不要被截成「DLNA 媒體伺…」
+                if *it == Item::Dlna {
+                    let mut need = tr_;
+                    DrawTextW(dc, w(&name).as_ptr(), -1, &mut need, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX | DT_CALCRECT);
+                    if need.right > tr_.right {
+                        name = tr("idle.dlna_short");
+                    }
+                }
+                text(dc, &name, &tr_, fg, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
             }
         }
     }

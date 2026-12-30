@@ -1,0 +1,56 @@
+{
+  "說明": "隨程式附的字型裡，由打包流程下載的那幾套。版本庫不放這些字型檔：發版時 tools/fetch_fonts.py 照這份清單下載並核對 SHA-256。換版本用 python3 tools/check_updates.py --apply（會改這個檔、下載新檔、把文件裡寫到的版本號一起改掉）。files 的檔名可以用 {ver}（標籤去掉開頭的 v）；mentions 是文件裡帶版本號的寫法，換版本時在 mention_files 裡一起取代；stale 是要清掉的舊版檔名樣式。",
+  "fonts": [
+    {
+      "name": "霞鶩文楷 TC",
+      "repo": "lxgw/LxgwWenkaiTC",
+      "tag": "v1.530",
+      "files": [
+        {
+          "file": "LXGWWenKaiTC-Light.ttf",
+          "sha256": "9bee950ff833892b823e5cec273ebe1cfe2342dd11cb81d9ba2085c5f5a5c551"
+        },
+        {
+          "file": "LXGWWenKaiTC-Regular.ttf",
+          "sha256": "6662480a3f95b4a90c80b189c679617a48adce3a505118a6af63ce5a482b83fa"
+        },
+        {
+          "file": "LXGWWenKaiTC-Medium.ttf",
+          "sha256": "649efd8516f42d36eacc05480d5dbd2713fb28fbd2bbee8ea76fc40875045c49"
+        },
+        {
+          "file": "LXGWWenKaiMonoTC-Light.ttf",
+          "sha256": "df2106b94c199e600f3eae6b376cc43e9cd65b4c2e6d727d0f62ab339f289b59"
+        },
+        {
+          "file": "LXGWWenKaiMonoTC-Regular.ttf",
+          "sha256": "784e26e968fe777fb8f93b2de66ae55a5e1c5405ac31f6144692709c7a6e4517"
+        },
+        {
+          "file": "LXGWWenKaiMonoTC-Medium.ttf",
+          "sha256": "173c18310ec5da94aa649f7e696fe3905f0b04fa6629504e29dcce067e7e54d3"
+        }
+      ]
+    },
+    {
+      "name": "jf open 粉圓",
+      "repo": "justfont/open-huninn-font",
+      "tag": "v2.1",
+      "files": [
+        {
+          "file": "jf-openhuninn-{ver}.ttf",
+          "sha256": "9d5bf4932d31fe94c18cd8cfddc98bc1b14ce10f4e354c682179db290a99c825"
+        }
+      ],
+      "stale": "jf-openhuninn-*.ttf",
+      "mentions": [
+        "jf open 粉圓 {ver}",
+        "jf-openhuninn-{ver}.ttf"
+      ],
+      "mention_files": [
+        "THIRD_PARTY_NOTICES.md",
+        "dist/portable_config/fonts/LICENSE.txt"
+      ]
+    }
+  ]
+}

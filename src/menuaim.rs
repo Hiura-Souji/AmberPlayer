@@ -80,6 +80,8 @@ pub unsafe fn end() {
 
 unsafe extern "system" fn filter(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if code == MSGF_MENU as i32 && lp != 0 {
+        // 剛打開的（子）選單如果被工作列蓋到，馬上搬回工作區裡
+        keep_menus_in_work_area();
         let msg = &*(lp as *const MSG);
         if msg.message == WM_MOUSEMOVE && swallow(msg) {
             // 傳回非 0：選單不處理這則訊息
@@ -110,6 +112,44 @@ unsafe fn rect_of(w: isize) -> RECT {
     let mut r: RECT = std::mem::zeroed();
     GetWindowRect(w as HWND, &mut r);
     r
+}
+
+/// 選單視窗要搬到哪裡才不會被工作列蓋到（r＝選單視窗、work＝那個螢幕的工作區）；不用搬回傳 None。
+/// 選單放不下時 Windows 是貼齊「螢幕」邊緣、不是貼齊工作區，而 Windows 11 的工作列永遠蓋在選單上面，
+/// 所以很長的子選單（例如最近播放）最下面幾項會被工作列蓋住。比工作區還高（寬）的貼齊上（左）緣
+pub fn fit_work_area(r: &RECT, work: &RECT) -> Option<(i32, i32)> {
+    let (w, h) = (r.right - r.left, r.bottom - r.top);
+    let (mut x, mut y) = (r.left, r.top);
+    if r.bottom > work.bottom {
+        y = work.bottom - h;
+    }
+    if y < work.top {
+        y = work.top;
+    }
+    if r.right > work.right {
+        x = work.right - w;
+    }
+    if x < work.left {
+        x = work.left;
+    }
+    ((x, y) != (r.left, r.top)).then_some((x, y))
+}
+
+/// 開著的選單視窗（含子選單）超出工作區的搬回來。選單開著的期間定時呼叫，選單收到訊息時也會呼叫
+pub unsafe fn keep_menus_in_work_area() {
+    use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO};
+    for m in menu_windows() {
+        let r = rect_of(m);
+        let mut mi: MONITORINFO = std::mem::zeroed();
+        mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        // 2＝MONITOR_DEFAULTTONEAREST
+        if GetMonitorInfoW(MonitorFromWindow(m as HWND, 2), &mut mi) == 0 {
+            continue;
+        }
+        if let Some((x, y)) = fit_work_area(&r, &mi.rcWork) {
+            SetWindowPos(m as HWND, null_mut(), x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+        }
+    }
 }
 
 /// 選單視窗的外框改成主題的強調色。選單開著的期間定時呼叫（新開的子選單也要上色）。
@@ -242,6 +282,31 @@ fn in_triangle(p: (i32, i32), a: (i32, i32), b: (i32, i32), c: (i32, i32)) -> bo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn menus_covered_by_the_taskbar_move_back_into_the_work_area() {
+        let r = |l, t, rt, b| RECT { left: l, top: t, right: rt, bottom: b };
+        // 2560×1440 的螢幕，工作列在下面占 72 像素
+        let work = r(0, 0, 2560, 1368);
+        // 貼齊螢幕底部的長子選單：往上搬 72，左右不動
+        assert_eq!(fit_work_area(&r(20, 660, 1160, 1440), &work), Some((20, 588)));
+        // 本來就在工作區裡：不動
+        assert_eq!(fit_work_area(&r(900, 300, 1200, 900), &work), None);
+        assert_eq!(fit_work_area(&r(900, 968, 1200, 1368), &work), None);
+        // 比工作區還高：貼齊上緣（下面放不下的沒辦法）
+        assert_eq!(fit_work_area(&r(20, 10, 320, 1440), &work), Some((20, 0)));
+        // 已經貼齊上緣了：不動
+        assert_eq!(fit_work_area(&r(20, 0, 320, 1440), &work), None);
+        // 工作列在上面（Windows 10 可以放上面）：選單往下搬
+        let top_bar = r(0, 72, 2560, 1440);
+        assert_eq!(fit_work_area(&r(100, 0, 400, 500), &top_bar), Some((100, 72)));
+        // 工作列在右邊：往左搬
+        let right_bar = r(0, 0, 2460, 1440);
+        assert_eq!(fit_work_area(&r(2300, 100, 2560, 400), &right_bar), Some((2200, 100)));
+        // 第二個螢幕（座標是負的）
+        let second = r(-1920, 0, 0, 1040);
+        assert_eq!(fit_work_area(&r(-500, 700, -200, 1080), &second), Some((-500, 660)));
+    }
 
     fn child() -> RECT {
         // 子選單在右邊：左緣 x=300，上下 100～500

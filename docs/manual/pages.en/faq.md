@@ -1,6 +1,16 @@
 # FAQ
 > help
 
+## It will not start and says libmpv could not be loaded
+
+Current versions find the cause themselves; just follow what the message says:
+
+- **The Vulkan runtime (vulkan-1.dll) is missing**: it comes with the graphics driver, so PCs without a driver, virtual machines and remote desktops often lack it. Choose Yes to download it automatically; updating the graphics driver also fixes it.
+- **libmpv-2.dll is missing or incomplete**: usually not every part of a split archive was downloaded, or extraction did not start from the first part. Choose Yes to download a complete copy.
+- **Windows is too old**: 64-bit Windows 10 or 11 is required.
+
+Older versions (v0.1.15 and earlier) only say that libmpv failed to load. If you see that, update your graphics driver first, or use a newer version.
+
 ## Playback stutters
 
 1. Choose «Right-click › Scene mode › Power saving» and see whether it gets smoother.
@@ -9,13 +19,13 @@
 
 ## Sound but no picture, or a corrupted picture
 
-Go to «Preferences › Decoders & passthrough» and change "Hardware decoding" to "Off". On old graphics cards, also change "Video output" to `gpu` on the "Video" page.
+Go to «Preferences › Video › Decoders & passthrough» and change "Hardware decoding" to "Off". On old graphics cards, also change "Video output" to `gpu` on the "Video" page.
 
 ## No sound
 
 - Make sure it is not muted; press [[M]] to toggle.
 - Choose the right device in «Right-click › Audio › Audio output device».
-- "Audio passthrough" must be off unless an AV receiver is connected; if a receiver is connected but there is no sound, choose "Auto".
+- "Audio passthrough" must be off unless an AV receiver is connected; if a receiver is connected but there is no sound, choose "AC3／DTS".
 
 ## It is turned on in Preferences, but frames are not interpolated
 

@@ -1,7 +1,7 @@
 # HDR, Dolby Vision and home theater
 > quality
 
-Features for HDR and Dolby Vision videos, for sending audio untouched to an AV receiver, and for DVD and Blu-ray discs. The settings are in «Preferences › HDR & Dolby Vision» and «Preferences › Decoders & passthrough».
+Features for HDR and Dolby Vision videos, for sending audio untouched to an AV receiver, and for DVD and Blu-ray discs. The settings are in «Preferences › Video › HDR & Dolby Vision» and «Preferences › Video › Decoders & passthrough».
 
 ## Format badges
 
@@ -41,17 +41,17 @@ Dolby Vision is reconstructed in the player and then output the same way. Dual-l
 | Per-scene brightness detection | Turn off if playback stutters on an older graphics card |
 | Text / image subtitle brightness | Subtitles are glaring or greyish with HDR output |
 | Remind when HDR is not used | Shows a one-time hint when the display has HDR on but a setting converts to SDR, or the display supports HDR but Windows HDR is off. Turn it off if you do not want it |
-| Auto-enable Windows HDR | You keep HDR off and only want it for videos. Experimental |
-| Match display refresh rate to the video | 24 fps films judder on a 60 Hz screen. The screen goes black briefly while switching |
+| Auto-enable Windows HDR | You keep HDR off and only want it for videos. Experimental, not yet verified |
+| Match display refresh rate to the video | 24 fps films judder on a 60 Hz screen. The screen goes black briefly while switching. Experimental, not yet verified |
 
 ## Audio passthrough
 
-Passthrough hands the original Dolby or DTS data to an AV receiver or soundbar to decode; Atmos and DTS:X are only complete this way. Choose under "Audio passthrough" in «Preferences › Decoders & passthrough»:
+Passthrough hands the original Dolby or DTS data to an AV receiver or soundbar to decode; Atmos and DTS:X are only complete this way. Choose under "Audio passthrough" in «Preferences › Video › Decoders & passthrough»:
 
 | Option | Good for |
 |---|---|
 | Off | Headphones, PC speakers, Bluetooth. This is the default |
-| Auto | An AV receiver, soundbar or TV. Formats the device accepts are passed through; the rest is decoded on the PC |
+| Auto | An AV receiver, soundbar or TV. Formats the device accepts are passed through; the rest is decoded on the PC. Experimental, not yet verified; if there is no sound, pick one of the two options below |
 | AC3／DTS | Optical or coaxial connections |
 | All | When you are sure the device decodes everything |
 
@@ -61,7 +61,9 @@ With TrueHD or DTS-HD passthrough, Windows or the receiver may show 192 kHz and 
 
 ## DVD and Blu-ray menus
 
-Pick a disc folder (containing VIDEO_TS or BDMV) with «Right-click › Open DVD / Blu-ray / folder», or open an ISO file directly, and playback starts in the disc's own menu.
+This feature is experimental, has not yet been verified with a real disc, and is off by default. First turn on "Start discs in their menu" in «Preferences › Playback & screenshots».
+
+Then pick a disc folder (containing VIDEO_TS or BDMV) with «Right-click › Open DVD / Blu-ray / folder», or open an ISO file directly, and playback starts in the disc's own menu.
 
 | Action | How |
 |---|---|
@@ -72,4 +74,4 @@ Pick a disc folder (containing VIDEO_TS or BDMV) with «Right-click › Open DVD
 - Needs an mpv core of 0.42 or later.
 - Interactive Blu-ray menus (BD-J) need Java installed on the computer. If the menu cannot start, the main feature is played instead.
 - Copy-protected retail discs must be decrypted first; the player has no decryption.
-- To skip menus, turn off "Start discs in their menu" in «Preferences › Playback & screenshots».
+- If the menu misbehaves, turn "Start discs in their menu" off again and the main feature plays directly, as before.

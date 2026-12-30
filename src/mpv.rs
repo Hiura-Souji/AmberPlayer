@@ -325,6 +325,30 @@ fn list_suffix(name: &str) -> Option<(&str, &str)> {
     None
 }
 
+/// 進行中的同步呼叫（只為了除錯）：關閉程式時播放核心遲遲不結束，要知道是哪個呼叫還沒回來
+struct Flight {
+    id: u64,
+    /// 是哪一個 Mpv（位址）
+    owner: usize,
+    tid: u32,
+    what: String,
+    since: std::time::Instant,
+}
+
+static FLIGHTS: std::sync::Mutex<Vec<Flight>> = std::sync::Mutex::new(Vec::new());
+static FLIGHT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// 指令的標籤：只留指令名稱；set／cycle 這類再加上屬性名稱。檔案路徑、網址不記
+fn cmd_label(args: &[&str]) -> String {
+    match args {
+        [a, b, ..] if matches!(*a, "set" | "cycle" | "add" | "multiply" | "cycle-values" | "change-list" | "apply-profile" | "script-message" | "script-message-to" | "script-binding") => {
+            format!("{a} {}", b.chars().take(40).collect::<String>())
+        }
+        [a, ..] => a.chars().take(40).collect(),
+        [] => String::new(),
+    }
+}
+
 pub struct Mpv {
     api: Arc<Api>,
     h: AtomicPtr<c_void>,
@@ -447,7 +471,45 @@ impl Mpv {
     /// 兩邊都用 SeqCst，保證「讀到舊指標的呼叫」一定會被關閉端看到
     fn h(&self) -> HGuard<'_> {
         self.inflight.fetch_add(1, Ordering::SeqCst);
-        HGuard { p: self.h.load(Ordering::SeqCst), n: &self.inflight }
+        HGuard { p: self.h.load(Ordering::SeqCst), n: &self.inflight, id: 0 }
+    }
+
+    /// 同 h()，另外把這次呼叫登記下來（會等播放核心回應的呼叫用這個），卡住時查得到是哪一個
+    fn hn(&self, what: String) -> HGuard<'_> {
+        self.inflight.fetch_add(1, Ordering::SeqCst);
+        let p = self.h.load(Ordering::SeqCst);
+        let mut id = 0;
+        if !p.is_null() {
+            if let Ok(mut f) = FLIGHTS.lock() {
+                id = FLIGHT_ID.fetch_add(1, Ordering::Relaxed);
+                let tid = unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() };
+                f.push(Flight { id, owner: self as *const Mpv as usize, tid, what, since: std::time::Instant::now() });
+            }
+        }
+        HGuard { p, n: &self.inflight, id }
+    }
+
+    /// 還沒回來的呼叫數
+    pub fn inflight_count(&self) -> usize {
+        self.inflight.load(Ordering::SeqCst)
+    }
+
+    /// 還沒回來的呼叫：「名稱（執行緒 n，已經等 n ms）」
+    pub fn pending(&self) -> Vec<String> {
+        let me = self as *const Mpv as usize;
+        FLIGHTS.lock().map(|f| f.iter().filter(|x| x.owner == me).map(|x| format!("{}（執行緒 {}，{} ms）", x.what, x.tid, x.since.elapsed().as_millis())).collect()).unwrap_or_default()
+    }
+
+    /// 等進行中的呼叫都結束；secs 秒內沒結束回傳 false
+    pub fn wait_calls(&self, secs: u64) -> bool {
+        let t0 = std::time::Instant::now();
+        while self.inflight.load(Ordering::SeqCst) > 0 {
+            if t0.elapsed() > std::time::Duration::from_secs(secs) {
+                return false;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        true
     }
 
     pub fn alive(&self) -> bool {
@@ -537,7 +599,7 @@ impl Mpv {
     }
 
     pub fn command(&self, args: &[&str]) -> Result<(), String> {
-        let _g = self.h();
+        let _g = self.hn(cmd_label(args));
         let h = _g.p;
         if h.is_null() {
             return Err("mpv terminated".into());
@@ -565,7 +627,7 @@ impl Mpv {
 
     /// 執行指令並取得結果（例如 expand-text）
     pub fn command_ret(&self, args: &[&str]) -> Option<Node> {
-        let _g = self.h();
+        let _g = self.hn(cmd_label(args));
         let h = _g.p;
         if h.is_null() {
             return None;
@@ -586,7 +648,7 @@ impl Mpv {
 
     /// 字串形式的指令，支援 osd-msg / osd-msg-bar 等前綴
     pub fn cmd_str(&self, s: &str) {
-        let _g = self.h();
+        let _g = self.hn(s.split_whitespace().next().unwrap_or("").chars().take(40).collect());
         let h = _g.p;
         if h.is_null() {
             return;
@@ -608,7 +670,7 @@ impl Mpv {
     }
 
     pub fn set_prop(&self, name: &str, val: &str) -> Result<(), String> {
-        let _g = self.h();
+        let _g = self.hn(format!("set {name}"));
         let h = _g.p;
         if h.is_null() {
             return Err("mpv terminated".into());
@@ -618,7 +680,7 @@ impl Mpv {
     }
 
     pub fn get_str(&self, name: &str) -> Option<String> {
-        let _g = self.h();
+        let _g = self.hn(format!("get {name}"));
         let h = _g.p;
         if h.is_null() {
             return None;
@@ -636,7 +698,7 @@ impl Mpv {
     }
 
     pub fn get_node(&self, name: &str) -> Option<Node> {
-        let _g = self.h();
+        let _g = self.hn(format!("get {name}"));
         let h = _g.p;
         if h.is_null() {
             return None;
@@ -813,13 +875,9 @@ impl Mpv {
         if h.is_null() {
             return;
         }
-        let t0 = std::time::Instant::now();
-        while self.inflight.load(Ordering::SeqCst) > 0 {
-            if t0.elapsed() > std::time::Duration::from_secs(30) {
-                crate::util::diag_note("mpv：還有呼叫沒結束，略過銷毀播放核心");
-                return;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(2));
+        if !self.wait_calls(30) {
+            crate::util::diag_note(&format!("mpv：還有呼叫沒結束，略過銷毀播放核心：{}", self.pending().join("、")));
+            return;
         }
         unsafe {
             if self.client {
@@ -844,10 +902,19 @@ impl Drop for Mpv {
 struct HGuard<'a> {
     p: *mut c_void,
     n: &'a std::sync::atomic::AtomicUsize,
+    /// 登記在 FLIGHTS 裡的編號；0＝沒登記
+    id: u64,
 }
 
 impl Drop for HGuard<'_> {
     fn drop(&mut self) {
+        if self.id != 0 {
+            if let Ok(mut f) = FLIGHTS.lock() {
+                if let Some(i) = f.iter().position(|x| x.id == self.id) {
+                    f.swap_remove(i);
+                }
+            }
+        }
         self.n.fetch_sub(1, Ordering::SeqCst);
     }
 }
@@ -855,6 +922,16 @@ impl Drop for HGuard<'_> {
 #[cfg(test)]
 mod tests {
     use super::Node;
+
+    #[test]
+    fn cmd_labels_keep_names_but_not_paths() {
+        assert_eq!(super::cmd_label(&["quit"]), "quit");
+        assert_eq!(super::cmd_label(&["set", "ontop", "yes"]), "set ontop");
+        // 檔案路徑、網址不會被記下來
+        assert_eq!(super::cmd_label(&["loadfile", "D:\\影片\\私人.mkv", "replace"]), "loadfile");
+        assert_eq!(super::cmd_label(&["sub-add", "https://example.com/a.srt"]), "sub-add");
+        assert_eq!(super::cmd_label(&[]), "");
+    }
 
     #[test]
     fn loop_values() {

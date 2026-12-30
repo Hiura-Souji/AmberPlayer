@@ -162,6 +162,7 @@ fn client_loop(c: Mpv) {
     }
     send(Req::Quit);
     c.destroy_client();
+    crate::app::close_mark("縮圖用戶端結束");
 }
 
 // ───────────── 縮圖產生器（隱藏的 libmpv 實例） ─────────────

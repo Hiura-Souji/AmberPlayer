@@ -3,6 +3,7 @@
 //! 琥珀影音：Rust + Win32 外殼，底層動態載入 libmpv。
 //! 更新 mpv＝直接覆蓋 libmpv-2.dll，不需要重新編譯。
 
+mod about;
 mod adjust;
 mod rtx;
 mod live;
@@ -33,6 +34,7 @@ mod library;
 mod libui;
 mod asstools;
 mod autosync;
+mod speechsync;
 mod assoc;
 mod audiofx;
 mod bahaad;
@@ -52,6 +54,7 @@ mod festival;
 mod festival_art;
 mod iptv;
 mod macframe;
+mod mascot;
 mod media;
 mod mkvsub;
 mod more;
@@ -91,6 +94,10 @@ mod util;
 mod vocal;
 mod aisub;
 mod idlecfg;
+mod idleui;
+mod textedit;
+mod listedit;
+mod repair;
 mod danmaku;
 
 /// 當機時把原因寫進 AmberPlayer.exe 旁的 crash.log 並顯示，方便回報

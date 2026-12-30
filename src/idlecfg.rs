@@ -21,6 +21,8 @@ pub struct IdleCfg {
     pub text_color: Option<COLORREF>,
     pub background: Option<COLORREF>,
     pub background_image: Option<String>,
+    /// 琥珀娘主題自己的那一格背景圖（那個主題有配好的背景，另外記才不會和其他主題選的互相蓋掉）
+    pub mascot_background_image: Option<String>,
     pub background_dim: i32,
 }
 
@@ -29,6 +31,60 @@ pub fn path() -> PathBuf {
 }
 
 static CACHE: Mutex<Option<(Option<std::time::SystemTime>, IdleCfg)>> = Mutex::new(None);
+
+/// 偏好設定開著的期間，待機畫面的修改先放在這裡（整個 idle.ini 的文字），畫面照這份顯示；
+/// 按「確定」或「套用」才寫進檔案，按「取消」就丟掉。改到一半程式被關掉或當掉，檔案還是原來的樣子
+static PENDING: Mutex<Option<String>> = Mutex::new(None);
+
+fn pending() -> Option<String> {
+    PENDING.lock().ok().and_then(|g| g.clone())
+}
+
+/// 目前生效的內容：有暫存的用暫存的，沒有就讀檔案（None＝檔案不存在）
+fn current_text() -> Option<String> {
+    pending().or_else(|| std::fs::read_to_string(path()).ok())
+}
+
+/// 開始暫存（偏好設定開啟時）
+pub fn begin_preview() {
+    let text = std::fs::read_to_string(path()).unwrap_or_default();
+    if let Ok(mut g) = PENDING.lock() {
+        *g = Some(text);
+    }
+    changed();
+}
+
+/// 把暫存的內容寫進檔案（「確定」「套用」）；暫存繼續留著，之後的修改一樣先不寫檔
+pub fn commit() {
+    let Some(text) = pending() else { return };
+    let on_disk = std::fs::read_to_string(path()).unwrap_or_default();
+    if text != on_disk {
+        let _ = std::fs::create_dir_all(config_dir());
+        let _ = std::fs::write(path(), &text);
+    }
+    changed();
+}
+
+/// 結束暫存：還沒寫進檔案的修改丟掉（「取消」、視窗關閉），畫面回到檔案裡的樣子
+pub fn end_preview() {
+    let had = PENDING.lock().ok().and_then(|mut g| g.take());
+    if let Some(text) = had {
+        changed();
+        if text != std::fs::read_to_string(path()).unwrap_or_default() {
+            redraw();
+        }
+    }
+}
+
+/// idle.ini 被直接改過（內建編輯器存檔）：暫存的內容換成檔案現在的樣子
+pub fn file_saved() {
+    if let Ok(mut g) = PENDING.lock() {
+        if g.is_some() {
+            *g = Some(std::fs::read_to_string(path()).unwrap_or_default());
+        }
+    }
+    changed();
+}
 
 const TEMPLATE: &str = "; 琥珀影音 待機畫面自訂（存檔後立即生效，不用重開）\r\n\
 ; 等號右邊留空＝使用主題預設；顏色寫 RRGGBB（例如 FF8800）\r\n\
@@ -57,6 +113,8 @@ text_color=\r\n\
 background=\r\n\
 ; 背景圖片（填滿畫面、置中裁切）\r\n\
 background_image=\r\n\
+; 琥珀娘主題用的背景圖片（這個主題有自己配的背景，所以另外記；留空＝用主題配的那一張，主題沒配就是光暈）\r\n\
+mascot_background_image=\r\n\
 ; 背景圖片變暗（0～90 %），讓文字比較清楚\r\n\
 background_dim=30\r\n";
 
@@ -128,6 +186,7 @@ fn parse(text: &str) -> IdleCfg {
             "text_color" => c.text_color = theme::hex(v),
             "background" => c.background = theme::hex(v),
             "background_image" => c.background_image = opt(v).filter(|s| !s.is_empty()).map(|p| resolve(&p)),
+            "mascot_background_image" => c.mascot_background_image = opt(v).filter(|s| !s.is_empty()).map(|p| resolve(&p)),
             "background_dim" => c.background_dim = v.parse().unwrap_or(30).clamp(0, 90),
             _ => {}
         }
@@ -138,7 +197,9 @@ fn parse(text: &str) -> IdleCfg {
 /// 目前設定（檔案改過才重新讀）
 pub fn get() -> IdleCfg {
     let p = path();
-    let mt = std::fs::metadata(&p).and_then(|m| m.modified()).ok();
+    let pend = pending();
+    // 暫存中不看檔案時間（改暫存內容時 changed() 會清掉快取）
+    let mt = if pend.is_some() { None } else { std::fs::metadata(&p).and_then(|m| m.modified()).ok() };
     if let Ok(g) = CACHE.lock() {
         if let Some((t, c)) = g.as_ref() {
             if *t == mt {
@@ -146,7 +207,7 @@ pub fn get() -> IdleCfg {
             }
         }
     }
-    let c = parse(&std::fs::read_to_string(&p).unwrap_or_default());
+    let c = parse(&pend.unwrap_or_else(|| std::fs::read_to_string(&p).unwrap_or_default()));
     crate::gfx::forget_image();
     if let Ok(mut g) = CACHE.lock() {
         *g = Some((mt, c.clone()));
@@ -197,10 +258,64 @@ pub fn themed() -> theme::Colors {
 
 // ───────────── 寫入（選單用） ─────────────
 
+/// 檔案裡某一項寫的原始內容（沒寫或檔案不存在＝空字串）；設定畫面顯示用
+pub fn raw(key: &str) -> String {
+    let text = current_text().unwrap_or_default();
+    for line in text.lines() {
+        let t = line.trim().trim_start_matches('\u{feff}');
+        if t.starts_with(';') || t.starts_with('#') {
+            continue;
+        }
+        if let Some((k, v)) = t.split_once('=') {
+            if k.trim() == key {
+                return v.trim().trim_matches('"').to_string();
+            }
+        }
+    }
+    String::new()
+}
+
+/// 檔案被我們自己改過：下次 get() 一定重新讀（連續寫入時檔案時間可能相同）
+pub fn changed() {
+    if let Ok(mut g) = CACHE.lock() {
+        *g = None;
+    }
+}
+
+/// 把檔案放進 portable_config 或程式資料夾時改存相對路徑（設定畫面的「瀏覽」用）
+pub fn portable_path(p: &str) -> String {
+    portable(p)
+}
+
+/// 選一張圖片（設定畫面用）
+pub fn pick_image_file(owner: windows_sys::Win32::Foundation::HWND, title_key: &str) -> Option<String> {
+    let filter = [&tr("ic.images") as &str, "*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.ico;*.tif;*.tiff"];
+    crate::util::open_dialog(owner, &filter, &tr(title_key))
+}
+
 /// 修改一個設定值（檔案不存在就先寫出含說明的範本）
 pub fn set(key: &str, val: &str) {
     let p = path();
-    let mut text = std::fs::read_to_string(&p).unwrap_or_else(|_| TEMPLATE.to_string());
+    let text = set_in(&current_text().unwrap_or_else(|| TEMPLATE.to_string()), key, val);
+    // 暫存中：只改記憶體裡的那一份
+    let staged = PENDING.lock().ok().is_some_and(|mut g| {
+        if g.is_some() {
+            *g = Some(text.clone());
+            true
+        } else {
+            false
+        }
+    });
+    if !staged {
+        let _ = std::fs::create_dir_all(config_dir());
+        let _ = std::fs::write(&p, text);
+    }
+    changed();
+}
+
+/// 把 text（idle.ini 的內容）裡的 key 改成 val，沒有這一項就加在最後；註解和其他行照留
+fn set_in(text: &str, key: &str, val: &str) -> String {
+    let mut text = text.to_string();
     let mut found = false;
     let lines: Vec<String> = text
         .lines()
@@ -219,14 +334,15 @@ pub fn set(key: &str, val: &str) {
         text.push_str(&format!("\r\n{key}={val}"));
     }
     text.push_str("\r\n");
-    let _ = std::fs::create_dir_all(config_dir());
-    let _ = std::fs::write(&p, text);
+    text
 }
 
 pub fn redraw() {
     unsafe {
         windows_sys::Win32::Graphics::Gdi::InvalidateRect(crate::app::hvideo(), std::ptr::null(), 0);
     }
+    // 偏好設定開著「待機畫面」那一頁時，預覽也跟著重畫
+    crate::prefs::idle_changed();
 }
 
 fn pick_image(title_key: &str) -> Option<String> {
@@ -273,9 +389,34 @@ pub fn toggle_hide_hint() {
     redraw();
 }
 
+/// 「背景圖片」現在寫在 idle.ini 的哪一項：有看板娘的磨砂主題（琥珀娘主題、或自訂主題寫了 mascot=yes）用它自己的那一格。
+/// 主題自己有沒有配背景都一樣：沒配的話留空就是光暈，不會把別的主題選的圖（例如海邊貓）拿來墊在她身後
+pub fn bg_key() -> &'static str {
+    let th = theme::cur();
+    bg_key_for(th.mascot && th.glass)
+}
+
+fn bg_key_for(mascot_glass: bool) -> &'static str {
+    if mascot_glass {
+        "mascot_background_image"
+    } else {
+        "background_image"
+    }
+}
+
+/// 使用者替現在這個主題選的背景圖（沒選＝None，由主題決定）
+pub fn background() -> Option<String> {
+    let c = get();
+    if bg_key() == "background_image" {
+        c.background_image
+    } else {
+        c.mascot_background_image
+    }
+}
+
 pub fn choose_background() {
     if let Some(p) = pick_image("ic.pick_bg") {
-        set("background_image", &portable(&p));
+        set(bg_key(), &portable(&p));
         redraw();
     }
 }
@@ -312,28 +453,71 @@ pub const BG_MAX: usize = 40;
 
 pub fn use_background(i: usize) {
     if let Some((_, p)) = bg_list().get(i) {
-        set("background_image", &portable(p));
+        set(bg_key(), &portable(p));
         redraw();
     }
 }
 
 pub fn clear_background() {
-    set("background_image", "");
+    set(bg_key(), "");
     redraw();
 }
 
 /// 全部恢復預設（保留檔案，值清空）
 pub fn reset() {
-    let _ = std::fs::write(path(), TEMPLATE);
+    let staged = PENDING.lock().ok().is_some_and(|mut g| {
+        if g.is_some() {
+            *g = Some(TEMPLATE.to_string());
+            true
+        } else {
+            false
+        }
+    });
+    if !staged {
+        let _ = std::fs::write(path(), TEMPLATE);
+    }
+    changed();
     redraw();
 }
 
-/// 用記事本開啟進階設定
+/// 直接編輯 idle.ini（用內建的文字編輯器，存檔立即生效）
 pub fn edit_file() {
     let p = path();
     if !p.exists() {
         let _ = std::fs::create_dir_all(config_dir());
         let _ = std::fs::write(&p, TEMPLATE);
     }
-    shell_open("notepad.exe", Some(&format!("\"{}\"", p.display())));
+    crate::textedit::open(&p, crate::textedit::Kind::Idle);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mascot_theme_has_its_own_background_slot() {
+        // 有看板娘的磨砂主題用它自己的那一項，其他主題都是共用的那一項
+        assert_eq!(bg_key_for(true), "mascot_background_image");
+        assert_eq!(bg_key_for(false), "background_image");
+    }
+
+    #[test]
+    fn the_two_background_slots_do_not_touch_each_other() {
+        // 舊的 idle.ini 沒有新的那一項：加在最後，原本的值不動
+        let old = "background_image=backgrounds\\seaside-cat-night.jpg\r\nbackground_dim=30\r\n";
+        let t = set_in(old, "mascot_background_image", "D:\\pic\\a.png");
+        assert!(t.contains("background_image=backgrounds\\seaside-cat-night.jpg\r\n"), "{t}");
+        assert!(t.contains("\r\nmascot_background_image=D:\\pic\\a.png\r\n"), "{t}");
+        // 改共用的那一項，不會動到琥珀娘主題的那一項（鍵名有包含關係，要整個鍵比對）
+        let t2 = set_in(&t, "background_image", "");
+        assert!(t2.starts_with("background_image=\r\n"), "{t2}");
+        assert!(t2.contains("\r\nmascot_background_image=D:\\pic\\a.png\r\n"), "{t2}");
+        let c = parse(&t2);
+        assert_eq!(c.background_image, None);
+        assert_eq!(c.mascot_background_image.as_deref(), Some("D:\\pic\\a.png"));
+        // 範本裡兩項都有，而且都是空的
+        let d = parse(TEMPLATE);
+        assert!(TEMPLATE.contains("\r\nmascot_background_image=\r\n"));
+        assert_eq!((d.background_image, d.mascot_background_image), (None, None));
+    }
 }

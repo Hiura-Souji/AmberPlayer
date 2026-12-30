@@ -116,7 +116,11 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 </tr>
 <tr>
 <td>🎨 <strong>Many looks</strong></td>
-<td>ACG Frosted, PotPlayer, Modern X, IINA, Windows Media Player, YouTube, Bilibili, Apple and more; the control bar layout changes with the theme</td>
+<td>Amber-chan, ACG Frosted, PotPlayer, Modern X, IINA, Windows Media Player, YouTube, Bilibili, Apple and more; the control bar layout changes with the theme</td>
+</tr>
+<tr>
+<td>🧡 <strong>Amber-chan, the mascot</strong></td>
+<td>She stands on the main screen of her own theme: click her and she changes outfit and says a line, and on holidays she dresses for the occasion. She also appears in About and the welcome setup, and can be turned off</td>
 </tr>
 <tr>
 <td>🎵 <strong>Music page</strong></td>
@@ -140,7 +144,7 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 </tr>
 <tr>
 <td>🎞️ <strong>HDR, Dolby Vision and home theater</strong></td>
-<td>Dolby Vision (including dual-layer FEL) and HDR output or conversion to SDR, format badges at start, audio passthrough that detects what your receiver accepts, DVD / Blu-ray disc menus, display refresh rate matched to the video</td>
+<td>Dolby Vision (including dual-layer FEL) and HDR output or conversion to SDR, format badges and a source info strip, audio passthrough; experimental: passthrough auto-detection, DVD / Blu-ray disc menus, display refresh rate matched to the video</td>
 </tr>
 <tr>
 <td>🧩 <strong>Plays incomplete files</strong></td>
@@ -152,11 +156,11 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 </tr>
 <tr>
 <td>🎄 <strong>Festive logos</strong></td>
-<td>For 8 holidays including Christmas, Lunar New Year and Mid-Autumn, the idle-screen logo changes to a festive version; each theme has its own set, and you can pin the one you like</td>
+<td>For 16 holidays including Christmas, Lunar New Year and Mid-Autumn, the idle-screen logo changes to a festive version; holidays follow your region (Taiwan, Mainland China, Japan, UK, international), each theme has its own set, and you can pin the one you like</td>
 </tr>
 <tr>
 <td>📝 <strong>Subtitle toolbox</strong></td>
-<td>Automatic font loading, font check, audio-based resync, timing tools, dual subtitles, online search, machine translation</td>
+<td>Automatic font loading, font check, audio-based resync (works with a single video too), timing tools, dual subtitles, online search, machine translation</td>
 </tr>
 <tr>
 <td>🌐 <strong>Network streaming</strong></td>
@@ -264,18 +268,25 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <tr>
 <td>ACG Frosted</td>
 <td>Floating rounded panel with the seek bar on its top edge</td>
-<td>Frosted cards, with the right side left for a background image (two are included; you can use your own)</td>
+<td>Frosted cards, with the right side left for a background image (five are included; you can use your own)</td>
+</tr>
+<tr>
+<td>Amber-chan</td>
+<td>Same layout as ACG Frosted, with an amber accent</td>
+<td>Frosted cards, with the mascot Amber-chan standing on the right (clickable); the theme has its own background image</td>
 </tr>
 </tbody>
 </table>
 <ul>
 <li>The right-click menu is kept as lean as PotPlayer's: Open / Playback / Video / Audio / Subtitles / Playlist / Scene mode / Screenshots &amp; export, then Window, Appearance, Preferences and Help (Check for updates and Clear cache are under Help). Related features are grouped in submenus such as "Audio effects", "Vocal removal", "Subtitle adjustments" and "Advanced picture". Language, file associations, shortcuts, config files, idle screen, mouse wheel, opacity, UI font and so on live in the pages of Preferences (F5); the F1 command palette still finds them all.</li>
 <li>Right-click › Appearance: Dark / Light at the top, with the themes in a "Themes" submenu, each listed once; "Accent color" changes the highlight color (8 presets, or any color from the color dialog) for every theme. The same menu also holds the control bar style, the floating control bar and the left toolbar.</li>
-<li><strong>Customizing the idle screen</strong> (press F1 and search "Idle screen", or edit <code>portable_config\idle.ini</code>; changes apply as soon as the file is saved):</li>
+<li><strong>Customizing the idle screen</strong> («Preferences › Idle screen», with a live preview at the top; finer details can be edited in <code>portable_config\idle.ini</code>, and changes apply as soon as the file is saved):</li>
 <li>Replace the logo with your own image (png / jpg / bmp / gif / ico), resize it or hide it. Image paths can be absolute, or relative to <code>portable_config</code> (for example <code>images\logo.png</code> or <code>~~/images/logo.png</code>), so the whole folder still works after moving to another PC.</li>
 <li>Title text, color and size; the version line and the hint text can be replaced with your own text or hidden (<code>{app}</code>, <code>{version}</code> and <code>{mpv}</code> are available).</li>
-<li>Background color and background image (filled and cropped, with adjustable dimming); secondary text color. Two background images are included, and any image you put in <code>portable_config\backgrounds\</code> is listed in the "Background image" menu.</li>
-<li><strong>Festive logos</strong>: during New Year, Lunar New Year, Lantern Festival, Valentine's Day, Dragon Boat Festival, Mid-Autumn Festival, Halloween and Christmas, the idle-screen logo changes to a festive version (a Santa hat, lanterns, a rice dumpling on a string…). Each theme's logo has its own set, in exactly the usual position. In Preferences › Appearance › Festive logo you can choose automatic, off, or pin a specific one; nothing is shown if you have customized or hidden the logo.</li>
+<li>Background color and background image (filled and cropped, with adjustable dimming); secondary text color. Five background images are included, and any image you put in <code>portable_config\backgrounds\</code> is listed in the "Background image" menu.</li>
+<li><strong>Festive logos</strong>: on holidays, the idle-screen logo changes to a festive version (a Santa hat, lanterns, a rice dumpling on a string…). Each theme's logo has its own set, in exactly the usual position. There are 16 holidays: New Year, Lunar New Year, Lantern Festival, Valentine's Day, Children's Day, Mother's Day, Dragon Boat Festival, Mid-Autumn Festival, Teachers' Day, Double Ninth Festival, Halloween and Christmas, plus Japan's Setsubun, Hinamatsuri, Tanabata and summer festival. Children's Day, Teachers' Day and Mother's Day fall on different dates around the world, so holidays follow a region: the Chinese and Japanese interfaces use their own, other languages use the Windows region, and you can choose one yourself in «Preferences › Appearance &amp; window › Holiday region». On the same page, «Festive logo and outfit» lets you choose automatic, off, or pin a specific one; nothing is shown if you have customized or hidden the logo.</li>
+<li><strong>Amber-chan, the mascot</strong>: she stands on the right of the main screen in the Amber-chan theme (dark and light). Click her and she changes outfit and says a line; on holidays she wears an outfit for that holiday. She also appears in the About window, the welcome setup and the empty playlist, and her outfit in the welcome setup follows the theme color. Turn her off completely in «Preferences › Appearance &amp; window › Show the mascot “Amber-chan”».</li>
+<li><strong>Preferences</strong> (F5): categories on the left, a search box at the top, and tabs for the pages inside a category. If you prefer the old one, switch back in «Preferences › Appearance &amp; window › Preferences layout»; «Control style» on the same page restores the system look of buttons and lists. mpv.conf and input.conf can be edited in the built-in editor.</li>
 <li><strong>The control bar style can be chosen separately</strong>, and «Appearance › Customize control bar buttons» lets you tick which buttons to show, and buttons that are not shown stay available under "⋯" on the control bar; in windowed mode the bar spans the full width, while the floating panel in fullscreen has a maximum width.</li>
 <li><strong>Custom themes</strong>: put an <code>.ini</code> file in <code>portable_config\themes\</code>; <code>base=iina</code> starts from a built-in theme so you only change some colors (see the example file <code>範例主題.ini</code> that is written there on first run). Add <code>glass=yes</code> for the frosted effect, and <code>bg_image=</code> to bring your own background image.</li>
 <li><strong>Music page</strong>: when playing music it shows a large cover, the title and synced lyrics (an <code>.lrc</code> with the same name, or embedded lyrics; click a line to jump) over a blurred cover. It is on by default in the ACG Frosted theme; for other themes turn on "Music page (cover and lyrics)" under Audio › Music mode (visualization).
@@ -356,13 +367,14 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <li><strong>Format badges</strong>: shown at the top-right for a few seconds when playback starts. Picture: Dolby Vision (with profile), HDR10+, HDR10, HLG or SDR, and whether an HDR video is really "HDR output" or "to SDR";
   sound: Dolby Atmos, TrueHD, DTS:X, AAC and so on with the channel count, and whether it is passed through or decoded on the PC. Show them for every video, only for HDR or surround sound, or not at all.</li>
 <li><strong>Source info strip</strong>: when the floating control bar appears, a row of small tags at the bottom-left shows hardware or software decoding, resolution, HDR or SDR, codec, frame rate, audio format and bitrate, plus download speed for online videos. Can be turned off.</li>
-<li><strong>HDR &amp; Dolby Vision page</strong> («Preferences › HDR &amp; Dolby Vision»): output mode (auto / always HDR / always convert to SDR), display peak brightness, tone mapping, per-scene brightness detection, and the brightness of text and image subtitles.</li>
+<li><strong>HDR &amp; Dolby Vision page</strong> («Preferences › Video › HDR &amp; Dolby Vision»): output mode (auto / always HDR / always convert to SDR), display peak brightness, tone mapping, per-scene brightness detection, and the brightness of text and image subtitles.</li>
 <li><strong>Dual-layer Dolby Vision (Profile 7 FEL)</strong>: with an mpv core of 0.42 or later and gpu-next, the enhancement layer is composed into the picture with no extra setup.</li>
-<li><strong>Audio passthrough</strong>: "Auto" asks the audio device which formats it supports, passes through what the AV receiver, soundbar or TV accepts and decodes the rest on the PC; AC3 + DTS or everything can also be chosen by hand. Off by default.</li>
-<li><strong>Match display refresh rate to the video</strong> (off by default): during playback the refresh rate switches to a multiple of the video frame rate, for example 120 or 144 Hz for 24 fps, and is restored when playback stops.</li>
+<li><strong>Audio passthrough</strong>: choose AC3 + DTS or everything by hand; "Auto" (experimental) asks the audio device which formats it supports, passes through what the AV receiver, soundbar or TV accepts and decodes the rest on the PC. Off by default.</li>
+<li><strong>Match display refresh rate to the video</strong> (experimental, off by default): during playback the refresh rate switches to a multiple of the video frame rate, for example 120 or 144 Hz for 24 fps, and is restored when playback stops.</li>
 <li><strong>Reminder when HDR is not used</strong>: a one-time hint when the display has HDR on but a setting converts to SDR, or the display supports HDR but Windows HDR is off. There is also an experimental "Auto-enable Windows HDR" (off by default).</li>
-<li><strong>DVD and Blu-ray menus</strong>: opening a disc folder or an ISO starts in the disc's own menu, operated with the mouse or the arrow keys; «Playback › Disc menu» returns to the root menu during playback.
+<li><strong>DVD and Blu-ray menus</strong> (experimental, off by default): once turned on in «Preferences › Playback &amp; screenshots», opening a disc folder or an ISO starts in the disc's own menu, operated with the mouse or the arrow keys; «Playback › Disc menu» returns to the root menu during playback.
   Needs an mpv core of 0.42 or later; interactive Blu-ray menus (BD-J) need Java, and if the menu cannot start the main feature is played instead.</li>
+<li>Features marked "experimental" follow the mpv and Windows documentation but have not yet been verified with a real AV receiver, HDR display or disc, so they are all off by default. Reports are welcome.</li>
 </ul>
 <h3 id="audio">Audio</h3>
 <ul>
@@ -383,6 +395,7 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <li><strong>Online subtitle search</strong>: Shooter (射手网) and OpenSubtitles (the token / API key is stored encrypted with Windows DPAPI).</li>
 <li><strong>Automatic subtitle font loading</strong> (like SubtitleFontHelper), <strong>font check</strong> (like ListAssFonts), and <strong>font tidy-up</strong> (deduplicate, rename, sort, undoable).</li>
 <li><strong>Audio-based resync</strong> (like Sushi): fit subtitles made for a TV source to a BD source by comparing the audio to find the offset.</li>
+<li><strong>Resync with a single video</strong> (experimental, like ffsubsync): when you do not have the video the subtitles were made for, the player detects speech in your video and matches it against the subtitle timings to find the offset. Speed differences caused by a different frame rate are recognized too, and nothing is written when the match is not clear enough.</li>
 <li><strong>Timing adjust / merge</strong> (like AdjustAssTime): shift, FPS conversion and merging, keeping the original encoding.</li>
 <li><strong>Machine translation of subtitles</strong>, <strong>subtitles in the black bars</strong>, and subtitle margin adjustment.</li>
 <li><strong>Danmaku</strong> (Right-click › Subtitles › Danmaku (bullet comments)):</li>
@@ -410,7 +423,7 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <li>Queued parallel downloads with progress, speed and time remaining; stop and retry; double-click a finished item to play it.</li>
 <li>The download button on the control bar: left-click downloads the video you are watching with the current settings, right-click downloads audio only, middle-click opens the download window.</li>
 <li>Video: quality, MKV / MP4 / WebM, preferred codec. Music: MP3 / M4A / Opus / FLAC / WAV with embedded cover and tags.</li>
-<li>Subtitles, file name template, SponsorBlock, speed limit, playlist range, extra arguments and more are in Preferences › Downloads (general) / Downloads (more).</li>
+<li>Subtitles, file name template, SponsorBlock, speed limit, playlist range, extra arguments and more are in «Preferences › Downloads».</li>
 <li>FFmpeg is used when merging or converting is needed; if it is missing you are asked the first time and it is downloaded automatically (about 120 MB).</li>
 <li>Downloading from Bahamut Anime is not offered.</li>
 <li><strong>Private playback</strong> (Recent files › Private playback): recent files, opened URLs and resume positions are not recorded, and saved logins (cookies) and the Bahamut Anime account are not used; a login made during private playback lasts only until private playback is turned off and is never saved. The title bar shows "Private".</li>
@@ -571,6 +584,8 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 ├─ ai\                    ← optional: programs and models for AI vocal removal and AI subtitles (downloaded on first use)
 ├─ WebView2Loader.dll     ← for video site logins
 ├─ icons\                 ← file-type icons
+├─ mascot\                ← pictures of the mascot, Amber-chan
+├─ runtime\               ← Vulkan runtime (used only when the system has none)
 ├─ lang\                  ← optional: override or add language files
 ├─ licenses\              ← full license texts of third-party components
 └─ portable_config\       ← config folder (default settings are included in the release)

@@ -116,7 +116,11 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 </tr>
 <tr>
 <td>🎨 <strong>多种外观</strong></td>
-<td>ACG 磨砂、PotPlayer、Modern X、IINA、Windows 媒体播放器、YouTube、B 站、Apple 等，控制栏布局跟着变</td>
+<td>琥珀娘、ACG 磨砂、PotPlayer、Modern X、IINA、Windows 媒体播放器、YouTube、B 站、Apple 等，控制栏布局跟着变</td>
+</tr>
+<tr>
+<td>🧡 <strong>看板娘「琥珀娘」</strong></td>
+<td>专属主题的主画面上站着琥珀娘，点她会换穿搭、说一句话，节日还会换上节庆服装；「关于」和欢迎设置也看得到她，不喜欢可以关掉</td>
 </tr>
 <tr>
 <td>🎵 <strong>音乐播放页</strong></td>
@@ -140,7 +144,7 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 </tr>
 <tr>
 <td>🎞️ <strong>HDR、杜比视界与家庭剧院</strong></td>
-<td>杜比视界（含双层 FEL）与 HDR 直接输出或转成 SDR、开播规格角标、音频原码直通（自动检测扩大机支持的格式）、DVD／蓝光原盘菜单、屏幕刷新率跟随视频</td>
+<td>杜比视界（含双层 FEL）与 HDR 直接输出或转成 SDR、开播规格角标与来源信息列、音频原码直通；实验性功能：直通自动检测、DVD／蓝光原盘菜单、屏幕刷新率跟随视频</td>
 </tr>
 <tr>
 <td>🧩 <strong>不完整的视频也能播</strong></td>
@@ -152,11 +156,11 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 </tr>
 <tr>
 <td>🎄 <strong>节庆标志</strong></td>
-<td>圣诞、春节、中秋等 8 个节日，待机画面的标志换成节庆版；每种主题的标志各有一套，也能固定显示喜欢的那一个</td>
+<td>圣诞、春节、中秋等 16 个节日，待机画面的标志换成节庆版；节日跟着地区（台湾、中国大陆、日本、英国、国际），每种主题的标志各有一套，也能固定显示喜欢的那一个</td>
 </tr>
 <tr>
 <td>📝 <strong>字幕工具箱</strong></td>
-<td>字体自动加载、字体检查、依声音自动对时、时间调整、双语字幕、在线搜索、机器翻译</td>
+<td>字体自动加载、字体检查、依声音自动对时（只有一部视频也行）、时间调整、双语字幕、在线搜索、机器翻译</td>
 </tr>
 <tr>
 <td>🌐 <strong>网络串流</strong></td>
@@ -264,18 +268,25 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <tr>
 <td>ACG 磨砂</td>
 <td>浮动圆角面板、进度条在上缘</td>
-<td>磨砂卡片，右边留给背景图（附两张，也可换成自己的图）</td>
+<td>磨砂卡片，右边留给背景图（附五张，也可换成自己的图）</td>
+</tr>
+<tr>
+<td>琥珀娘</td>
+<td>和 ACG 磨砂相同的布局，琥珀色强调</td>
+<td>磨砂卡片，右边站着看板娘琥珀娘（可以点），主题有自己的背景图</td>
 </tr>
 </tbody>
 </table>
 <ul>
 <li>右键菜单比照 PotPlayer 精简：打开／播放／视频／音频／字幕／播放列表／情境模式／截图与导出、窗口、外观、偏好设置、说明（检查更新、清除缓存也在这里）。同类的功能收在子菜单里，例如「音效」「消人声」「字幕调整」「高级画面」。语言、文件关联、快捷键、配置文件、待机画面、鼠标滚轮、透明度、界面字体等都移到「偏好设置（F5）」的分页；用 F1 命令面板搜索仍然找得到。</li>
 <li>右键菜单「外观」：最上面切换深色／浅色，主题收在「布景主题」子菜单，每个主题只列一次；「主题色」可以换强调色（8 种预设色，或用色彩对话框自定义任何颜色），应用到所有主题。同一个菜单下面是控制栏样式、悬浮控制栏和左侧工具栏。</li>
-<li><strong>待机画面自定义</strong>（按 F1 搜索「待机画面」，或编辑 <code>portable_config\idle.ini</code>，保存后立即生效）：</li>
+<li><strong>待机画面自定义</strong>（«偏好设置 › 待机画面»，上面有预览，改了马上看得到；更细的项目可以编辑 <code>portable_config\idle.ini</code>，保存后立即生效）：</li>
 <li>LOGO 换成自己的图片（png／jpg／bmp／gif／ico）、调整大小或不显示。图片路径可用绝对路径，或相对于 <code>portable_config</code> 的路径（例如 <code>images\logo.png</code>、<code>~~/images/logo.png</code>），整个文件夹搬到别台电脑也能用。</li>
 <li>标题文字、颜色、字号；版本那行、提示文字可改成自己的文字或不显示（可用 <code>{app}</code>、<code>{version}</code>、<code>{mpv}</code>）。</li>
-<li>背景色、背景图片（填满裁切，可设置变暗程度）；次要文字颜色。附两张背景图，自己的图放进 <code>portable_config\backgrounds\</code> 也会列在「背景图片」菜单。</li>
-<li><strong>节庆标志</strong>：跨年／元旦、春节、元宵、情人节、端午、中秋、万圣节、圣诞节期间，待机画面的标志会换成节庆版（戴圣诞帽、挂灯笼、绑着粽子……）。每种主题的标志各画了一套，位置和平常完全一样。在「偏好设置 › 外观 › 节庆标志」可以选自动、不显示，或固定显示某一个；自定义或隐藏了 LOGO 时不会显示。</li>
+<li>背景色、背景图片（填满裁切，可设置变暗程度）；次要文字颜色。附五张背景图，自己的图放进 <code>portable_config\backgrounds\</code> 也会列在「背景图片」菜单。</li>
+<li><strong>节庆标志</strong>：节日期间，待机画面的标志会换成节庆版（戴圣诞帽、挂灯笼、绑着粽子……）。每种主题的标志各画了一套，位置和平常完全一样。共 16 个节日：跨年／元旦、春节、元宵、情人节、儿童节、母亲节、端午、中秋、教师节、重阳、万圣节、圣诞节，以及日本的节分、女儿节、七夕、夏日祭。儿童节、教师节、母亲节各地不同天，所以节日跟着地区走：中文、日文界面依语言，其他语言依 Windows 的地区，也可以在 «偏好设置 › 外观与窗口 › 节日的地区» 自己选。在同一页的「节庆标志与服装」可以选自动、不显示，或固定显示某一个；自定义或隐藏了 LOGO 时不会显示。</li>
+<li><strong>看板娘「琥珀娘」</strong>：琥珀娘主题（深色、浅色）的主画面右边站着她，点一下换一套穿搭、说一句话；节日期间会换上那个节日的服装。「关于」窗口、欢迎设置和空的播放列表也看得到她，欢迎设置里的穿搭会跟着主题的颜色换。在 «偏好设置 › 外观与窗口 › 显示看板娘“琥珀娘”» 可以整个关掉。</li>
+<li><strong>偏好设置</strong>（F5）：左边是分类，最上面可以搜索设置，同一类的几页用上方的标签切换。习惯旧版的可以在 «偏好设置 › 外观与窗口 › 设置窗口的版面» 换回传统版面，「窗口控件的样式」也能换回系统的样式。mpv.conf、input.conf 可以直接用内置的编辑器改。</li>
 <li><strong>控制栏样式可单独选择</strong>，也可在 «外观 › 自定义控制栏按钮» 勾选要显示哪些按钮，没显示的按钮收在控制栏的「⋯」里，点开一样能用；窗口模式控制栏拉满整个宽度，全屏的浮动面板限制最大宽度。</li>
 <li><strong>自定义主题</strong>：在 <code>portable_config\themes\</code> 放 <code>.ini</code>，可用 <code>base=iina</code> 以内置主题为底只改部分颜色（见<code>範例主題.ini</code>）。加上 <code>glass=yes</code> 就有磨砂效果，<code>bg_image=</code> 可自带背景图。</li>
 <li><strong>音乐播放页</strong>：播音乐时显示大封面、曲名和同步歌词（同名 <code>.lrc</code> 或内嵌歌词，点歌词可跳转），背景是模糊的封面。ACG 磨砂主题默认打开，其他主题在「音频 › 音乐模式」打开。
@@ -356,13 +367,14 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <li><strong>开播规格角标</strong>：开始播放时右上角显示几秒。画面是 Dolby Vision（含 Profile）、HDR10+、HDR10、HLG 还是 SDR，HDR 片实际是「HDR 输出」还是「转成 SDR」；
   声音是 Dolby Atmos、TrueHD、DTS:X、AAC 等哪一种、几声道，是原码直通还是电脑解码。可选每部视频都显示、只在 HDR 或环绕声时显示，或关闭。</li>
 <li><strong>来源信息列</strong>：悬浮控制栏出现时，左下角多一排小标签：硬解或软解、分辨率、HDR 或 SDR、编码、帧率、音频格式、码率，在线视频再加下载速度。可以关闭。</li>
-<li><strong>HDR 与杜比视界设置页</strong>（«偏好设置 › HDR 与杜比视界»）：输出方式（自动／一律 HDR／一律转 SDR）、屏幕峰值亮度、色调映射、逐场景亮度检测、文本字幕与图形字幕的亮度。</li>
+<li><strong>HDR 与杜比视界设置页</strong>（«偏好设置 › 影像 › HDR 与杜比视界»）：输出方式（自动／一律 HDR／一律转 SDR）、屏幕峰值亮度、色调映射、逐场景亮度检测、文本字幕与图形字幕的亮度。</li>
 <li><strong>双层杜比视界（Profile 7 FEL）</strong>：mpv 0.42 以上的内核搭配 gpu-next 会把增强层合成进画面，不需要另外设置。</li>
-<li><strong>音频原码直通</strong>：选「自动」会先问音频设备支持哪些格式，扩大机、soundbar 或电视吃得下的才直通，其余由电脑解码；也可以手动选 AC3＋DTS 或全部。默认关闭。</li>
-<li><strong>屏幕刷新率跟随视频</strong>（默认关闭）：播放时把刷新率换成视频帧率的整数倍，例如 24 fps 换到 120 或 144 Hz，停止播放后还原。</li>
-<li><strong>HDR 没用上时提醒</strong>：屏幕开着 HDR 却被设置转成 SDR，或屏幕支持 HDR 但 Windows 没开时，画面上提示一次。另有实验性的「自动打开 Windows HDR」（默认关闭）。</li>
-<li><strong>DVD／蓝光原盘菜单</strong>：打开光盘文件夹或 ISO 时先进入光盘自己的菜单，用鼠标或方向键选择；播放中可从 «播放 › 光盘菜单» 回主菜单。
+<li><strong>音频原码直通</strong>：手动选 AC3＋DTS 或全部；「自动」（实验性）会先问音频设备支持哪些格式，功放、soundbar 或电视吃得下的才直通，其余由电脑解码。默认关闭。</li>
+<li><strong>屏幕刷新率跟随视频</strong>（实验性，默认关闭）：播放时把刷新率换成视频帧率的整数倍，例如 24 fps 换到 120 或 144 Hz，停止播放后还原。</li>
+<li><strong>HDR 没用上时提醒</strong>：屏幕开着 HDR 却被设置转成 SDR，或屏幕支持 HDR 但 Windows 没开时，画面上提示一次。另有实验性的「自动开启 Windows HDR」（默认关闭）。</li>
+<li><strong>DVD／蓝光原盘菜单</strong>（实验性，默认关闭）：在 «偏好设置 › 播放与截图» 打开后，打开光盘文件夹或 ISO 时先进入光盘自己的菜单，用鼠标或方向键选择；播放中可从 «播放 › 光盘菜单» 回主菜单。
   需要 mpv 0.42 以上的内核；蓝光的交互菜单（BD-J）需要电脑有 Java，开不起来时自动改成直接播放正片。</li>
+<li>标示「实验性」的功能是照 mpv 和 Windows 的文档做的，还没有用功放、HDR 屏幕和光盘实际测过，所以默认都是关闭的；欢迎试用后回报。</li>
 </ul>
 <h3 id="_11">声音</h3>
 <ul>
@@ -383,6 +395,7 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <li><strong>在线搜索字幕</strong>：射手网、OpenSubtitles（Token／API Key 以 Windows DPAPI 加密保存）。</li>
 <li><strong>字幕字体自动加载</strong>（类似 SubtitleFontHelper）、<strong>字体检查</strong>（类似 ListAssFonts）、<strong>字体整理</strong>（去重复、改名、分类、可还原）。</li>
 <li><strong>依声音自动对时</strong>（类似 Sushi）：TV 源字幕套到 BD 源，用声音比对自动找出位移。</li>
+<li><strong>只有一部视频的自动对时</strong>（实验性，类似 ffsubsync）：手边没有字幕原本对应的那部视频时，分析视频里的人声，和字幕对白的时间比对，找出要平移几秒；帧率不同造成的快慢也认得，比对不够明确时不会写出文件。</li>
 <li><strong>时间调整／合并</strong>（类似 AdjustAssTime）：平移、FPS 转换、合并，保留原编码。</li>
 <li><strong>字幕机器翻译</strong>、<strong>字幕放黑边</strong>、字幕边界调整。</li>
 <li><strong>弹幕</strong>（右键「字幕 → 弹幕」）：</li>
@@ -410,7 +423,7 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <li>排队同时下载，显示进度、速度、剩余时间；可停止、重试；下载好的双击直接播放。</li>
 <li>控制栏的下载按钮：左键照设置下载正在看的视频，右键只下载声音，中键打开下载窗口。</li>
 <li>视频：画质、MKV／MP4／WebM、偏好编码；音乐：MP3／M4A／Opus／FLAC／WAV，嵌入封面与歌曲信息。</li>
-<li>字幕、文件名规则、SponsorBlock、限速、列表范围、额外参数等在 «偏好设置 › 下载（一般）／下载高级»。</li>
+<li>字幕、文件名规则、SponsorBlock、限速、列表范围、额外参数等在 «偏好设置 › 下载»。</li>
 <li>需要合并或转码时使用 FFmpeg，没有的话第一次会询问并自动下载（约 120 MB）。</li>
 <li>巴哈姆特动画疯不提供下载。</li>
 <li><strong>无痕播放</strong>（«最近播放 › 无痕播放»）：不记录最近播放、开过的网址、续播位置，也不使用已保存的登录信息（Cookie）和动画疯账号；无痕中另外登录的只用到关闭无痕为止，不会保存。标题栏会显示「无痕」。</li>
@@ -437,11 +450,11 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <ol>
 <li>到 <a href="https://github.com/Hiura-Souji/AmberPlayer/releases">Releases</a> 下载最新版压缩包，解压到任何文件夹（例如 <code>D:\AmberPlayer</code>）。</li>
 <li>运行 <code>AmberPlayer.exe</code> 就能直接使用。压缩包已附上调整好的默认设置（<code>portable_config\</code>）：画面提示与字幕使用霞鹜文楷、淡黄色字幕、繁中＋日文双语字幕优先、常用的画质着色器等，一般用户不需要再设置。界面语言可以在欢迎设置（帮助 › 欢迎设置）或偏好设置里选择。</li>
-<li>需要时在 «右键 › 说明 › 检查更新» 下载 yt-dlp（网络视频）、着色器（画质增强）、VapourSynth（补帧）。
+<li>需要时在 «右键 › 帮助 › 检查更新» 下载 yt-dlp（网络视频）、着色器（画质增强）、VapourSynth（补帧）。
    AI 消人声、AI 字幕的程序与模型，第一次使用该功能时自动下载。</li>
 </ol>
-<p><strong>更新</strong>：使用 «右键 › 说明 › 检查更新»，或只把新的 <code>AmberPlayer.exe</code> 换上去。<strong>不要把新版整包解压覆盖</strong>，会盖掉 <code>portable_config\</code> 里你自己的设置。缺少操作手册、背景图片或文件图标时，新版启动后会自动下载补上。</p>
-<p><strong>清理空间与记录</strong>：«右键 › 说明 › 清除缓存、记录、截图»，可以分别清除播放缓存、AI 缓存、续播位置、最近播放、网址记录和截图（截图移到回收站）。</p>
+<p><strong>更新</strong>：使用 «右键 › 帮助 › 检查更新»，或只把新的 <code>AmberPlayer.exe</code> 换上去。<strong>不要把新版整包解压覆盖</strong>，会盖掉 <code>portable_config\</code> 里你自己的设置。缺少操作手册、背景图片或文件图标时，新版启动后会自动下载补上。</p>
+<p><strong>清理空间与记录</strong>：«右键 › 帮助 › 清除缓存、记录、截图»，可以分别清除播放缓存、AI 缓存、续播位置、最近播放、网址记录和截图（截图移到回收站）。</p>
 <p><strong>系统要求</strong>：Windows 10／11 64 位。</p>
 <ul>
 <li><strong>AI 消人声</strong>需要 <a href="https://aka.ms/vs/17/release/vc_redist.x64.exe">Microsoft Visual C++ 可再发行程序包</a>（大部分电脑已安装；缺少时程序会提示并打开下载页）。</li>
@@ -571,6 +584,8 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 ├─ ai\                    ← 选用：AI 消人声、AI 字幕的程序与模型（第一次使用时自动下载）
 ├─ WebView2Loader.dll     ← 影音网站登录用
 ├─ icons\                 ← 扩展名图标
+├─ mascot\                ← 看板娘「琥珀娘」的图片
+├─ runtime\               ← Vulkan 运行组件（系统没有时才会用到）
 ├─ lang\                  ← 选用：覆盖或添加语言文件
 ├─ licenses\             ← 第三方组件许可证全文
 └─ portable_config\       ← 配置文件夹（发行包已附默认设置）

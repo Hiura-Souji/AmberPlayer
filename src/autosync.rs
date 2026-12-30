@@ -19,8 +19,60 @@ const GOOD: f32 = 0.55;
 
 /// 把影片的聲音轉成 8 kHz 單聲道（libmpv 編碼模式，速度遠快於播放）
 pub fn extract(media: &str, progress: &dyn Fn(&str)) -> Result<Vec<f32>, String> {
+    extract_at(media, RATE, progress)
+}
+
+/// 同上，取樣率自己指定
+pub fn extract_at(media: &str, rate: usize, progress: &dyn Fn(&str)) -> Result<Vec<f32>, String> {
+    let wav = extract_wav(media, rate, progress)?;
+    let data = std::fs::read(&wav).map_err(|e| format!("{}：{e}", wav.display()));
+    let _ = std::fs::remove_file(&wav);
+    let data = data?;
+    let pos = wav_data_start(&mut std::io::Cursor::new(&data[..]))? as usize;
+    let pcm = &data[pos.min(data.len())..];
+    let s: Vec<f32> = pcm.chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0).collect();
+    if s.len() < rate {
+        return Err(format!("{}：沒有聲音", media));
+    }
+    Ok(s)
+}
+
+/// WAV 檔裡聲音資料從第幾個位元組開始（讀完之後 r 剛好停在那裡）。
+/// 照 RIFF 的格式一個區塊一個區塊走：每個區塊是 4 個字元的名稱＋4 個位元組的長度＋內容（長度是奇數時多補一個位元組）。
+/// 不能直接在檔案裡找「data」這四個字：影片的標題之類會被寫進檔頭的 LIST 區塊，裡面可能剛好有這個字，也可能很長
+pub fn wav_data_start(r: &mut impl std::io::Read) -> Result<u64, String> {
+    let bad = || "bad wav".to_string();
+    let mut head = [0u8; 12];
+    r.read_exact(&mut head).map_err(|_| bad())?;
+    if &head[..4] != b"RIFF" || &head[8..] != b"WAVE" {
+        return Err(bad());
+    }
+    let mut pos = 12u64;
+    loop {
+        let mut ch = [0u8; 8];
+        r.read_exact(&mut ch).map_err(|_| bad())?;
+        pos += 8;
+        if &ch[..4] == b"data" {
+            return Ok(pos);
+        }
+        let len = u32::from_le_bytes([ch[4], ch[5], ch[6], ch[7]]) as u64;
+        let skip = len + (len & 1);
+        // 檔頭的區塊都很小；長度不合理（例如壞掉的檔案）就不要傻傻地讀下去
+        if skip > 1 << 24 || std::io::copy(&mut std::io::Read::take(&mut *r, skip), &mut std::io::sink()).map_err(|_| bad())? != skip {
+            return Err(bad());
+        }
+        pos += skip;
+    }
+}
+
+/// 把影片的聲音轉成單聲道 16-bit WAV 暫存檔（libmpv 編碼模式），回傳檔案路徑；用完要自己刪。
+/// 長片不想整部讀進記憶體時用這個，自己一段一段讀（單片對時的人聲偵測就是這樣）
+pub fn extract_wav(media: &str, rate: usize, progress: &dyn Fn(&str)) -> Result<PathBuf, String> {
     let m = Mpv::load()?;
-    let wav = std::env::temp_dir().join(format!("amber-sync-{}-{}.wav", std::process::id(), media.len() ^ (media.as_ptr() as usize & 0xffff)));
+    // first_pts=0：聲音比影片晚開始（mkv 常見的音軌延遲）時，前面補上靜音，輸出的第 0 秒才會是影片的第 0 秒；
+    // 少了這個，延遲的那一段會被吃掉，對出來的字幕就差了那麼多
+    let af = format!("lavfi=[aresample={rate}:first_pts=0,aformat=sample_fmts=s16:channel_layouts=mono]");
+    let wav = std::env::temp_dir().join(format!("amber-sync-{}-{}-{rate}.wav", std::process::id(), media.len() ^ (media.as_ptr() as usize & 0xffff)));
     let _ = std::fs::remove_file(&wav);
     let w = wav.to_string_lossy().to_string();
     for (k, v) in [
@@ -33,7 +85,7 @@ pub fn extract(media: &str, progress: &dyn Fn(&str)) -> Result<Vec<f32>, String>
         ("oac", "pcm_s16le"),
         ("vid", "no"),
         ("sid", "no"),
-        ("af", "lavfi=[aresample=8000,aformat=sample_fmts=s16:channel_layouts=mono]"),
+        ("af", af.as_str()),
     ] {
         m.set_option(k, v).map_err(|e| format!("{k}: {e}"))?;
     }
@@ -52,16 +104,10 @@ pub fn extract(media: &str, progress: &dyn Fn(&str)) -> Result<Vec<f32>, String>
     }
     let h = m.take_handle();
     m.destroy_handle(h);
-    let data = std::fs::read(&wav).map_err(|e| format!("{}：{e}", wav.display()))?;
-    let _ = std::fs::remove_file(&wav);
-    // WAV：找 data 區塊
-    let pos = data.windows(4).position(|w| w == b"data").ok_or("bad wav")? + 8;
-    let pcm = &data[pos.min(data.len())..];
-    let s: Vec<f32> = pcm.chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0).collect();
-    if s.len() < RATE {
+    if !wav.is_file() {
         return Err(format!("{}：沒有聲音", media));
     }
-    Ok(s)
+    Ok(wav)
 }
 
 /// 音量包絡（10 ms 一格的 RMS，減去 1 秒平均），用來在整部影片裡粗找

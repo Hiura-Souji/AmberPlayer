@@ -8,6 +8,8 @@
 | `AmberPlayer.exe` | 主程序 |
 | `libmpv-2.dll` | mpv 内核 |
 | `icons` | 文件类型图标 |
+| `mascot` | 看板娘「琥珀娘」的图片 |
+| `runtime` | Vulkan 运行组件，系统没有时才会用到 |
 | `yt-dlp` | 播放网址用，需要时下载 |
 | `vapoursynth` | 补帧用，需要时下载 |
 | `ai` | AI 消人声、AI 字幕的程序与模型 |

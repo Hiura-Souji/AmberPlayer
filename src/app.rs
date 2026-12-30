@@ -203,15 +203,25 @@ pub fn run() {
     step("vsynth_env");
     crate::vsynth::init_env();
     step("mpv_load");
-    let m = match Mpv::load() {
+    // 系統沒有 Vulkan 執行元件時，先載入隨程式附的那一份（libmpv 一定要它）
+    crate::repair::preload_vulkan();
+    crate::repair::self_test();
+    let first = if crate::repair::test_cause().is_some() { Err("test".to_string()) } else { Mpv::load() };
+    let m = match first {
         Ok(m) => m,
         Err(e) => {
-            msgbox(
-                null_mut(),
-                &trf("app.err_load", &[&e, DOWNLOAD_URL]),
-                MB_ICONERROR,
-            );
-            return;
+            // 找出原因；少了 Vulkan 執行元件、libmpv 不見或不完整時，問過使用者後下載補上，再載入一次
+            step("mpv_repair");
+            if !crate::repair::on_load_failed(&e) {
+                return;
+            }
+            match Mpv::load() {
+                Ok(m) => m,
+                Err(e2) => {
+                    msgbox(null_mut(), &trf("app.err_load", &[&e2, DOWNLOAD_URL]), MB_ICONERROR);
+                    return;
+                }
+            }
         }
     };
 
@@ -225,6 +235,8 @@ pub fn run() {
         crate::side::register(hinst);
         crate::palette::register(hinst);
         crate::welcome::register(hinst);
+        crate::about::register(hinst);
+        crate::mascot::register(hinst);
         crate::cleanup::register(hinst);
         settings::register(hinst);
         crate::netui::register(hinst);
@@ -400,6 +412,8 @@ pub fn run() {
         if let Some(cp) = m.get_str("sub-codepage").and_then(|v| modern_codepage(&v)) {
             let _ = m.set_prop("sub-codepage", &cp);
         }
+        // 字型改版後名稱帶版本號的（jf open 粉圓）：舊名稱找不到時改用附的那一版
+        crate::subfonts::fix_renamed_fonts();
         for (i, p) in ["time-pos", "duration", "pause", "volume", "mute", "media-title", "fullscreen", "ontop", "idle-active", "playlist", "border", "window-scale", "window-maximized", "window-minimized", "speed", "loop-file", "loop-playlist", "stream-record", "audio-params", "eof-reached", "chapter", "sub-text", "chapter-list", "disc-menu-active"]
             .iter()
             .enumerate()
@@ -477,6 +491,10 @@ pub fn run() {
             if crate::keys::pre_translate(&msg) {
                 continue;
             }
+            // 內建文字編輯器：Ctrl+S、Ctrl+F、F3
+            if crate::textedit::pre_translate(&msg) {
+                continue;
+            }
             let s = settings::hwnd();
             if !s.is_null() && IsDialogMessageW(s, &msg) != 0 {
                 continue;
@@ -505,7 +523,7 @@ pub fn run() {
             if !j.is_null() && IsDialogMessageW(j, &msg) != 0 {
                 continue;
             }
-            for dlg in [crate::extras::jump_hwnd(), crate::update::hwnd(), crate::keys::hwnd(), crate::subdl::hwnd(), crate::subfonts::hwnd(), crate::subtime::hwnd(), crate::fontorg::hwnd(), crate::feats::text_hwnd(), crate::more::list_hwnd(), crate::more::input_hwnd(), crate::welcome::hwnd(), crate::cleanup::hwnd(), crate::dl::hwnd()] {
+            for dlg in [crate::listedit::words_hwnd(), crate::listedit::places_hwnd(), crate::extras::jump_hwnd(), crate::update::hwnd(), crate::keys::hwnd(), crate::subdl::hwnd(), crate::subfonts::hwnd(), crate::subtime::hwnd(), crate::fontorg::hwnd(), crate::feats::text_hwnd(), crate::more::list_hwnd(), crate::more::input_hwnd(), crate::welcome::hwnd(), crate::about::hwnd(), crate::cleanup::hwnd(), crate::dl::hwnd()] {
                 if !dlg.is_null() && IsDialogMessageW(dlg, &msg) != 0 {
                     continue 'msgloop;
                 }
@@ -756,7 +774,8 @@ fn apply_ontop(on: bool) {
 /// 懸浮控制列：滑鼠在視窗內移動或靠近下方時顯示，靜止一陣子後隱藏
 fn fs_bar_tick() {
     let h = hmain();
-    if !BAR_OVERLAY.load(Ordering::Relaxed) {
+    // 視窗已經收起來、正在結束：懸浮控制列不要再跑出來
+    if !BAR_OVERLAY.load(Ordering::Relaxed) || CLOSING.load(Ordering::Acquire) {
         return;
     }
     unsafe {
@@ -1505,9 +1524,26 @@ fn handle_mpv_events() {
         return;
     }
     loop {
-        match mpv().wait_event(0.0) {
+        let ev = mpv().wait_event(0.0);
+        // 視窗已經收起來、正在結束：只處理收尾一定要的事件。介面不再更新，也不再向播放核心問東問西，讓它專心結束
+        if CLOSING.load(Ordering::Acquire) {
+            match ev {
+                Event::None => break,
+                Event::Shutdown => {
+                    close_mark("核心通知結束");
+                    begin_terminate();
+                    break;
+                }
+                // 掛鉤一定要回覆，不然核心會一直等
+                Event::Hook(_, id) => mpv().hook_continue(id),
+                _ => {}
+            }
+            continue;
+        }
+        match ev {
             Event::None => break,
             Event::Shutdown => {
+                close_mark("核心通知結束");
                 begin_terminate();
                 break;
             }
@@ -1678,16 +1714,102 @@ fn on_client_message(args: &[String]) {
 }
 
 /// 在背景執行緒銷毀 mpv，主執行緒繼續處理訊息，避免 VO 視窗互等造成死結
+/// 正在結束的主視窗掛這個屬性：再開一次程式時，不會把檔案交給這個快要消失的視窗
+const CLOSING_PROP: &str = "AmberClosing";
+/// 已經開始結束（視窗收起來了）
+static CLOSING: AtomicBool = AtomicBool::new(false);
+/// 視窗位置在收起來之前存過了
+static PLACE_SAVED: AtomicBool = AtomicBool::new(false);
+
+/// 關閉時先把視窗收起來。播放核心收尾（存播放位置、等腳本結束、釋放顯示卡資源）有時要好幾秒，
+/// 這段時間不讓使用者對著一個關不掉的視窗等；收尾在背景繼續，最久 15 秒（TIMER_FORCE_QUIT）
+fn hide_for_close() {
+    if CLOSING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let h = hmain();
+    if h.is_null() {
+        return;
+    }
+    // 視窗位置趁還看得到的時候存
+    save_placement();
+    PLACE_SAVED.store(true, Ordering::Release);
+    // 換過更新率、幫忙開過 HDR 的話現在就還原，不等播放核心結束
+    crate::display::restore_all();
+    unsafe {
+        SetPropW(h, w(CLOSING_PROP).as_ptr(), 1 as HANDLE);
+        // 會讓懸浮控制列、游標再動起來的計時器停掉
+        for t in [TIMER_FSBAR, TIMER_CURSOR, TIMER_URL_LOAD, TIMER_PLAYLIST] {
+            KillTimer(h, t);
+        }
+        // 屬於主視窗的其他視窗（偏好設定、編輯器、懸浮控制列…）一起收
+        ShowOwnedPopups(h, 0);
+        ShowWindow(h, SW_HIDE);
+    }
+}
+
+/// 關閉過程走到哪一步、距離開始關閉幾毫秒。平常不寫檔；關得慢或逾時才整理成一行寫進
+/// portable_config\close.log（diag.log 每次啟動都會重寫，留不住），才查得出是卡在哪一步
+static CLOSE_T0: AtomicU64 = AtomicU64::new(0);
+static CLOSE_MARKS: std::sync::Mutex<Vec<(u64, String)>> = std::sync::Mutex::new(Vec::new());
+static CLOSE_FORCED: AtomicBool = AtomicBool::new(false);
+/// 關閉超過這麼久（毫秒）就記錄
+const CLOSE_SLOW_MS: u64 = 2000;
+
+/// 記一步。任何執行緒都可以呼叫；第一次呼叫的時間當作起點
+pub fn close_mark(what: &str) {
+    let now = now_ms().max(1);
+    let t0 = match CLOSE_T0.compare_exchange(0, now, Ordering::SeqCst, Ordering::SeqCst) {
+        Ok(_) => now,
+        Err(v) => v,
+    };
+    if let Ok(mut g) = CLOSE_MARKS.lock() {
+        g.push((now.saturating_sub(t0), what.to_string()));
+    }
+}
+
+/// 整理成一行：「關閉花了 5210 ms：按下關閉 0 → 核心通知結束 480 → …」；不用記的時候回傳 None
+fn close_line(total: u64, forced: bool, marks: &[(u64, String)]) -> Option<String> {
+    if !forced && total < CLOSE_SLOW_MS {
+        return None;
+    }
+    let steps: Vec<String> = marks.iter().map(|(t, w)| format!("{w} {t}")).collect();
+    Some(format!("關閉花了 {total} ms{}：{}", if forced { "（逾時，強制結束）" } else { "" }, steps.join(" → ")))
+}
+
+fn close_report() {
+    let t0 = CLOSE_T0.load(Ordering::SeqCst);
+    if t0 == 0 {
+        return;
+    }
+    let marks = CLOSE_MARKS.lock().map(|g| g.clone()).unwrap_or_default();
+    if let Some(line) = close_line(now_ms().saturating_sub(t0), CLOSE_FORCED.load(Ordering::Relaxed), &marks) {
+        use std::io::Write;
+        let path = crate::util::config_dir().join("close.log");
+        // 只留最近的記錄：超過 64 KB 就重新開始
+        let fresh = std::fs::metadata(&path).map(|m| m.len() > 64 * 1024).unwrap_or(false);
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(!fresh).write(true).truncate(fresh).open(&path) {
+            let _ = writeln!(f, "[{}] {} {line}", crate::util::now_string(), env!("CARGO_PKG_VERSION"));
+        }
+    }
+}
+
 fn begin_terminate() {
     if TERMINATING.swap(true, Ordering::AcqRel) {
         return;
     }
-    // 換過更新率、幫忙開過 HDR 的話先還原
-    crate::display::restore_all();
+    // 從 mpv 那邊結束的（按 q、腳本下 quit）不會經過 request_close：這裡也要收視窗
+    hide_for_close();
+    close_mark("開始銷毀核心");
     let h = mpv().take_handle() as usize;
     let force_quit_armed = arm_force_quit();
     if std::thread::Builder::new().spawn(move || {
+        // 先等還在進行的呼叫回來（等太久的話 destroy_handle 自己會放棄並記錄）
+        if mpv().wait_calls(30) {
+            close_mark("進行中的呼叫都回來了");
+        }
         mpv().destroy_handle(h as *mut std::ffi::c_void);
+        close_mark("核心已結束");
         unsafe {
             PostMessageW(hmain(), WM_APP_TERMINATED, 0, 0);
         }
@@ -2017,14 +2139,27 @@ unsafe fn keep_aspect(edge: u32, r: &mut RECT) {
 }
 
 pub fn request_close() {
-    // 還有下載在跑：結束程式會中斷，先問一下
-    if crate::dl::busy() && !with_state(|s| s.closing) {
-        let ok = unsafe { MessageBoxW(hmain(), w(&tr("dl.quit_ask")).as_ptr(), w(&app_name()).as_ptr(), MB_YESNO | MB_ICONQUESTION) } == IDYES;
-        if !ok {
+    if !with_state(|s| s.closing) {
+        // 內建編輯器裡有還沒存的修改：先問要不要存（按取消就不關了）
+        if !crate::textedit::close_for_exit() {
             return;
         }
+        // 還有下載在跑：結束程式會中斷，先問一下
+        if crate::dl::busy() {
+            let ok = unsafe { MessageBoxW(hmain(), w(&tr("dl.quit_ask")).as_ptr(), w(&app_name()).as_ptr(), MB_YESNO | MB_ICONQUESTION) } == IDYES;
+            if !ok {
+                return;
+            }
+        }
+        // 偏好設定還開著：當成按了取消（待機畫面那一頁改到一半的會還原）
+        crate::prefs::close_for_exit();
     }
     let first = with_state(|s| !std::mem::replace(&mut s.closing, true));
+    if first {
+        close_mark("按下關閉");
+    }
+    // 視窗馬上收起來，收尾在背景做
+    hide_for_close();
     if first && mpv().alive() {
         if !arm_force_quit() {
             begin_terminate();
@@ -2032,7 +2167,11 @@ pub fn request_close() {
         }
         let grace = unsafe { SetTimer(hmain(), TIMER_CLOSE, 3000, None) };
         // 正常 quit 仍可儲存播放位置，送出指令時讓 UI 繼續派送訊息。
-        if grace == 0 || std::thread::Builder::new().spawn(|| mpv().cmd(&["quit"])).is_err() {
+        let quit = || {
+            mpv().cmd(&["quit"]);
+            close_mark("quit 指令回來");
+        };
+        if grace == 0 || std::thread::Builder::new().spawn(quit).is_err() {
             begin_terminate();
         }
     } else {
@@ -2091,10 +2230,23 @@ static LAST_COPYDATA: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU3
 
 /// 把檔案交給已在執行的琥珀影音；成功回傳 true
 /// 把已開啟的播放器帶到前面（沒有就回傳 false）
-fn activate_existing() -> bool {
-    let cls = w(MAIN_CLASS);
+/// 已經開著的主視窗；正在結束（視窗已經收起來）的不算
+fn find_live() -> HWND {
+    let (cls, prop) = (w(MAIN_CLASS), w(CLOSING_PROP));
     unsafe {
-        let h = FindWindowW(cls.as_ptr(), null());
+        let mut h: HWND = null_mut();
+        loop {
+            h = FindWindowExW(null_mut(), h, cls.as_ptr(), null());
+            if h.is_null() || GetPropW(h, prop.as_ptr()).is_null() {
+                return h;
+            }
+        }
+    }
+}
+
+fn activate_existing() -> bool {
+    unsafe {
+        let h = find_live();
         if h.is_null() {
             return false;
         }
@@ -2120,9 +2272,8 @@ pub fn toggle_single_instance() {
 }
 
 fn send_to_existing(files: &[String], enqueue: bool) -> bool {
-    let cls = w(MAIN_CLASS);
     unsafe {
-        let h = FindWindowW(cls.as_ptr(), null());
+        let h = find_live();
         if h.is_null() {
             return false;
         }
@@ -2144,6 +2295,10 @@ fn send_to_existing(files: &[String], enqueue: bool) -> bool {
             lpData: data.as_ptr() as *mut _,
         };
         let r = SendMessageW(h, WM_COPYDATA, 0, &cds as *const _ as isize);
+        // 對方沒收（剛好正在結束）：自己開
+        if r == 0 {
+            return false;
+        }
         if IsIconic(h) != 0 {
             ShowWindow(h, SW_RESTORE);
         }
@@ -2478,18 +2633,7 @@ pub fn open_clipboard_url() {
 }
 
 pub fn about() {
-    let m = mpv();
-    let ver = m.get_str("mpv-version").unwrap_or_default();
-    let ff = m.get_str("ffmpeg-version").unwrap_or_default();
-    let path = m.dll_path.to_string_lossy().into_owned();
-    let text = trf("app.about", &[env!("CARGO_PKG_VERSION"), &ver, &ff, &path, crate::update::APP_REPO]);
-    let r = msgbox(hmain(), &text, MB_YESNOCANCEL | MB_ICONINFORMATION);
-    if r == IDYES {
-        // 所有更新都集中在「檢查更新」視窗
-        crate::update::open();
-    } else if r == IDNO {
-        shell_open(&format!("https://github.com/{}", crate::update::APP_REPO), None);
-    }
+    crate::about::open();
 }
 
 unsafe extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -2588,6 +2732,10 @@ unsafe extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             0
         }
         WM_COPYDATA => {
+            // 正在結束：不收，讓對方自己開一個新的
+            if CLOSING.load(Ordering::Acquire) {
+                return 0;
+            }
             on_copydata(&*(lp as *const COPYDATASTRUCT));
             1
         }
@@ -2665,9 +2813,13 @@ unsafe extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                     // 照正常流程關掉視窗（WM_DESTROY 的清理、存視窗位置都會做），
                     // 主程式返回時整個程序結束，卡住的銷毀執行緒也一起結束
                     KillTimer(h, TIMER_FORCE_QUIT);
+                    // 記下這時候還有哪些呼叫沒回來（要在取出 handle 之前問）
+                    let m = mpv();
+                    let pending = m.pending();
+                    close_mark(&format!("逾時：播放核心 15 秒內沒有結束，還沒回來的呼叫 {} 個{}{}", m.inflight_count(), if pending.is_empty() { "" } else { "：" }, pending.join("、")));
+                    CLOSE_FORCED.store(true, Ordering::Relaxed);
                     // 若寬限期尚未處理，避免離開訊息迴圈後同步銷毀核心。
-                    mpv().take_handle();
-                    crate::util::diag_note("關閉逾時：播放核心 15 秒內沒有結束，直接關閉視窗結束程式");
+                    m.take_handle();
                     DestroyWindow(h);
                 }
                 TIMER_PLAYLIST => {
@@ -2700,6 +2852,9 @@ unsafe extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                 }
                 TIMER_CLOSE => {
                     KillTimer(h, TIMER_CLOSE);
+                    if !TERMINATING.load(Ordering::Acquire) {
+                        close_mark("等了 3 秒核心沒有通知");
+                    }
                     begin_terminate();
                 }
                 _ => {}
@@ -2718,6 +2873,7 @@ unsafe extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             0
         }
         WM_DESTROY => {
+            close_mark("視窗銷毀");
             let (t, d) = with_state(|s| (s.time, s.duration));
             crate::library::flush(t, d);
             crate::dl::shutdown();
@@ -2727,8 +2883,13 @@ unsafe extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             crate::subfonts::cleanup();
             crate::aisub::shutdown();
             crate::danmaku::cleanup();
-            save_placement();
+            // 視窗收起來之前已經存過位置的話不要再存（藏起來以後問到的狀態不一定準）
+            if !PLACE_SAVED.load(Ordering::Acquire) {
+                save_placement();
+            }
             crate::taskbar::shutdown();
+            close_mark("清理完成");
+            close_report();
             PostQuitMessage(0);
             0
         }
@@ -2804,7 +2965,8 @@ unsafe extern "system" fn video_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK if idle => {
             SetFocus(h);
-            if msg == WM_LBUTTONDBLCLK {
+            // 在空白處連點兩下＝開啟檔案；連點的是按鈕或琥珀娘就當成一般的點（不然連點換穿搭會跳出開檔視窗）
+            if msg == WM_LBUTTONDBLCLK && !crate::idle::over_item(x, y) {
                 open_dialog();
             } else {
                 crate::idle::lbutton_down(x, y);
@@ -2951,5 +3113,19 @@ mod codepage_tests {
         assert_eq!(modern_codepage("auto"), None);
         assert_eq!(modern_codepage("cp950"), None);
         assert_eq!(modern_codepage("+cp936"), None);
+    }
+}
+
+#[cfg(test)]
+mod close_tests {
+    #[test]
+    fn close_line_only_when_slow_or_forced() {
+        let marks = vec![(0u64, "按下關閉".to_string()), (480, "核心通知結束".to_string())];
+        // 關得快：不記
+        assert_eq!(super::close_line(900, false, &marks), None);
+        // 慢：記下每一步
+        assert_eq!(super::close_line(5210, false, &marks).as_deref(), Some("關閉花了 5210 ms：按下關閉 0 → 核心通知結束 480"));
+        // 逾時：再快也記
+        assert!(super::close_line(100, true, &marks).unwrap().contains("逾時，強制結束"));
     }
 }

@@ -11,7 +11,7 @@
 
 mpv, FFmpeg, libplacebo, yt-dlp, VapourSynth, MVTools, ONNX Runtime, whisper.cpp, sherpa-onnx, SenseVoice, models from Ultimate Vocal Remover, and the shaders collected in mpv_PlayKit.
 
-The fonts are LXGW WenKai, jf open-huninn and Noto. For the full licenses see `THIRD_PARTY_NOTICES.md` and `licenses` in the program folder.
+The fonts are LXGW WenKai, jf open-huninn and Noto. The illustrations of the mascot Amber-chan and the festive logos were made with AI image tools and then cleaned up. For the full licenses see `THIRD_PARTY_NOTICES.md` and `licenses` in the program folder.
 
 ## Supporting the author
 

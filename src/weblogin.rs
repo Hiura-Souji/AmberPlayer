@@ -210,10 +210,12 @@ fn collect(mgr: ICoreWebView2CookieManager, idx: usize, mut acc: Vec<Cookie>, cl
             }
         }
         if closing {
+            // 這裡是在 WebView2 的回呼裡面：不能直接銷毀視窗（WM_DESTROY 會關掉控制器，回呼返回後 WebView2
+            // 還會用到已經釋放的東西，之後一有視窗訊息就當掉）。改成再送一次 WM_CLOSE，等回呼結束後才關
             let h = hwnd();
             if !h.is_null() {
                 unsafe {
-                    DestroyWindow(h);
+                    PostMessageW(h, WM_CLOSE, 0, 0);
                 }
             }
         }
@@ -271,7 +273,8 @@ pub fn clear_profile() {
 
 unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
-        // 關閉前先讀一次 Cookie（沒有自動判斷登入完成的網站，在這時候儲存）
+        // 關閉前先讀一次 Cookie（沒有自動判斷登入完成的網站，在這時候儲存）；
+        // 讀完會再收到一次 WM_CLOSE（那時 CLOSING 已經是 true），走預設處理把視窗關掉
         WM_CLOSE if !CLOSING.with(|c| c.get()) => {
             let pending = ON_DONE.with(|c| c.borrow().is_some());
             let wv = CONTROLLER.with(|c| c.borrow().as_ref().and_then(|ctrl| ctrl.CoreWebView2().ok()));

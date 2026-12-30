@@ -3,7 +3,7 @@
 
 ## Welcome setup
 
-The welcome setup appears on the first start. It lets you choose the language, the look and file associations. To change them later, choose «Right-click › Help › Welcome setup».
+The welcome setup appears on the first start. It lets you choose the language, the look (theme and dark / light are chosen separately) and file associations. To change them later, choose «Right-click › Help › Welcome setup».
 
 ## Ways to open a video
 

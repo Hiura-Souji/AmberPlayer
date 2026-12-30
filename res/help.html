@@ -116,7 +116,11 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 </tr>
 <tr>
 <td>🎨 <strong>多種外觀</strong></td>
-<td>ACG 磨砂、PotPlayer、Modern X、IINA、Windows 媒體播放器、YouTube、B 站、Apple 等，控制列版型跟著變</td>
+<td>琥珀娘、ACG 磨砂、PotPlayer、Modern X、IINA、Windows 媒體播放器、YouTube、B 站、Apple 等，控制列版型跟著變</td>
+</tr>
+<tr>
+<td>🧡 <strong>看板娘「琥珀娘」</strong></td>
+<td>專屬主題的主畫面上站著琥珀娘，點她會換穿搭、說一句話，節日還會換上節慶服裝；「關於」和歡迎設定也看得到她，不喜歡可以關掉</td>
 </tr>
 <tr>
 <td>🎵 <strong>音樂播放頁</strong></td>
@@ -140,7 +144,7 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 </tr>
 <tr>
 <td>🎞️ <strong>HDR、杜比視界與家庭劇院</strong></td>
-<td>杜比視界（含雙層 FEL）與 HDR 直接輸出或轉成 SDR、開播規格角標、音訊原碼直通（自動偵測擴大機支援的格式）、DVD／藍光原盤選單、螢幕更新率跟隨影片</td>
+<td>杜比視界（含雙層 FEL）與 HDR 直接輸出或轉成 SDR、開播規格角標與來源資訊列、音訊原碼直通；實驗性功能：直通自動偵測、DVD／藍光原盤選單、螢幕更新率跟隨影片</td>
 </tr>
 <tr>
 <td>🧩 <strong>不完整的影片也能播</strong></td>
@@ -152,11 +156,11 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 </tr>
 <tr>
 <td>🎄 <strong>節慶標誌</strong></td>
-<td>聖誕、春節、中秋等 8 個節日，待機畫面的標誌換成節慶版；每種主題的標誌各有一套，也能固定顯示喜歡的那一個</td>
+<td>聖誕、春節、中秋等 16 個節日，待機畫面的標誌換成節慶版；節日跟著地區（台灣、中國大陸、日本、英國、國際），每種主題的標誌各有一套，也能固定顯示喜歡的那一個</td>
 </tr>
 <tr>
 <td>📝 <strong>字幕工具箱</strong></td>
-<td>字型自動載入、字型檢查、依聲音自動對時、時間調整、雙語字幕、線上搜尋、機器翻譯</td>
+<td>字型自動載入、字型檢查、依聲音自動對時（只有一部影片也行）、時間調整、雙語字幕、線上搜尋、機器翻譯</td>
 </tr>
 <tr>
 <td>🌐 <strong>網路串流</strong></td>
@@ -264,18 +268,25 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <tr>
 <td>ACG 磨砂</td>
 <td>浮動圓角面板、進度條在上緣</td>
-<td>磨砂卡片，右邊留給背景圖（附兩張，也可換成自己的圖）</td>
+<td>磨砂卡片，右邊留給背景圖（附五張，也可換成自己的圖）</td>
+</tr>
+<tr>
+<td>琥珀娘</td>
+<td>和 ACG 磨砂相同的版型，琥珀色強調</td>
+<td>磨砂卡片，右邊站著看板娘琥珀娘（可以點），主題有自己的背景圖</td>
 </tr>
 </tbody>
 </table>
 <ul>
 <li>右鍵選單比照 PotPlayer 精簡：開啟／播放／視訊／音訊／字幕／播放清單／情境模式／截圖與匯出、視窗、外觀、偏好設定、說明（檢查更新、清除快取也在這裡）。同類的功能收在子選單裡，例如「音效」「消人聲」「字幕調整」「進階畫面」。語言、檔案關聯、快捷鍵、設定檔、待機畫面、滑鼠滾輪、透明度、介面字型等都移到「偏好設定（F5）」的分頁；用 F1 指令面板搜尋仍然找得到。</li>
 <li>右鍵選單「外觀」：最上面切換深色／淺色，主題收在「佈景主題」子選單，每個主題只列一次；「主題色」可以換強調色（8 種預設色，或用色彩對話框自訂任何顏色），套用到所有主題。同一個選單下面是控制列樣式、懸浮控制列和左側工具列。</li>
-<li><strong>待機畫面自訂</strong>（按 F1 搜尋「待機畫面」，或編輯 <code>portable_config\idle.ini</code>，存檔立即生效）：</li>
+<li><strong>待機畫面自訂</strong>（«偏好設定 › 待機畫面»，上面有預覽，改了馬上看得到；更細的項目可以編輯 <code>portable_config\idle.ini</code>，存檔立即生效）：</li>
 <li>LOGO 換成自己的圖片（png／jpg／bmp／gif／ico）、調整大小或不顯示。圖片路徑可用絕對路徑，或相對於 <code>portable_config</code> 的路徑（例如 <code>images\logo.png</code>、<code>~~/images/logo.png</code>），整個資料夾搬到別台電腦也能用。</li>
 <li>標題文字、顏色、字級；版本那行、提示文字可改成自己的文字或不顯示（可用 <code>{app}</code>、<code>{version}</code>、<code>{mpv}</code>）。</li>
-<li>背景色、背景圖片（填滿裁切，可設定變暗程度）；次要文字顏色。附兩張背景圖，自己的圖放進 <code>portable_config\backgrounds\</code> 也會列在「背景圖片」選單。</li>
-<li><strong>節慶標誌</strong>：跨年／元旦、春節、元宵、情人節、端午、中秋、萬聖節、聖誕節期間，待機畫面的標誌會換成節慶版（戴聖誕帽、掛燈籠、綁著粽子……）。每種主題的標誌各畫了一套，位置和平常完全一樣。在「偏好設定 › 外觀 › 節慶標誌」可以選自動、不顯示，或固定顯示某一個；自訂或隱藏了 LOGO 時不會顯示。</li>
+<li>背景色、背景圖片（填滿裁切，可設定變暗程度）；次要文字顏色。附五張背景圖，自己的圖放進 <code>portable_config\backgrounds\</code> 也會列在「背景圖片」選單。</li>
+<li><strong>節慶標誌</strong>：節日期間，待機畫面的標誌會換成節慶版（戴聖誕帽、掛燈籠、綁著粽子……）。每種主題的標誌各畫了一套，位置和平常完全一樣。共 16 個節日：跨年／元旦、春節、元宵、情人節、兒童節、母親節、端午、中秋、教師節、重陽、萬聖節、聖誕節，以及日本的節分、女兒節、七夕、夏日祭典。兒童節、教師節、母親節各地不同天，所以節日跟著地區走：中文、日文介面依語言，其他語言依 Windows 的地區，也可以在 «偏好設定 › 外觀與視窗 › 節日的地區» 自己選。在同一頁的「節慶標誌與服裝」可以選自動、不顯示，或固定顯示某一個；自訂或隱藏了 LOGO 時不會顯示。</li>
+<li><strong>看板娘「琥珀娘」</strong>：琥珀娘主題（深色、淺色）的主畫面右邊站著她，點一下換一套穿搭、說一句話；節日期間會換上那個節日的服裝。「關於」視窗、歡迎設定和空的播放清單也看得到她，歡迎設定裡的穿搭會跟著主題的顏色換。在 «偏好設定 › 外觀與視窗 › 顯示看板娘「琥珀娘」» 可以整個關掉。</li>
+<li><strong>偏好設定</strong>（F5）：左邊是分類，最上面可以搜尋設定，同一類的幾頁用上方的標籤切換。習慣舊版的可以在 «偏好設定 › 外觀與視窗 › 偏好設定的版面» 換回傳統版面，「視窗控制項的樣式」也能換回系統的樣式。mpv.conf、input.conf 可以直接用內建的編輯器改。</li>
 <li><strong>控制列樣式可單獨選擇</strong>，也可在 «外觀 › 自訂控制列按鈕» 勾選要顯示哪些按鈕，沒顯示的按鈕收在控制列的「⋯」裡，點開一樣能用；視窗模式控制列拉滿整個寬度，全螢幕的浮動面板限制最大寬度。</li>
 <li><strong>自訂主題</strong>：在 <code>portable_config\themes\</code> 放 <code>.ini</code>，可用 <code>base=iina</code> 以內建主題為底只改部分顏色（見「範例主題.ini」）。加上 <code>glass=yes</code> 就有磨砂效果，<code>bg_image=</code> 可自帶背景圖。</li>
 <li><strong>音樂播放頁</strong>：播音樂時顯示大封面、曲名和同步歌詞（同名 <code>.lrc</code> 或內嵌歌詞，點歌詞可跳轉），背景是模糊的封面。ACG 磨砂主題預設開啟，其他主題在「音訊 › 音樂模式」打開。
@@ -356,13 +367,14 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <li><strong>開播規格角標</strong>：開始播放時右上角顯示幾秒。畫面是 Dolby Vision（含 Profile）、HDR10+、HDR10、HLG 還是 SDR，HDR 片實際是「HDR 輸出」還是「轉成 SDR」；
   聲音是 Dolby Atmos、TrueHD、DTS:X、AAC 等哪一種、幾聲道，是原碼直通還是電腦解碼。可選每部影片都顯示、只在 HDR 或環繞聲時顯示，或關閉。</li>
 <li><strong>來源資訊列</strong>：懸浮控制列出現時，左下角多一排小標籤：硬解或軟解、解析度、HDR 或 SDR、編碼、幀率、音訊格式、碼率，線上影片再加下載速度。可以關閉。</li>
-<li><strong>HDR 與杜比視界設定頁</strong>（«偏好設定 › HDR 與杜比視界»）：輸出方式（自動／一律 HDR／一律轉 SDR）、螢幕峰值亮度、色調映射、逐場景亮度偵測、文字字幕與圖形字幕的亮度。</li>
+<li><strong>HDR 與杜比視界設定頁</strong>（«偏好設定 › 影像 › HDR 與杜比視界»）：輸出方式（自動／一律 HDR／一律轉 SDR）、螢幕峰值亮度、色調映射、逐場景亮度偵測、文字字幕與圖形字幕的亮度。</li>
 <li><strong>雙層杜比視界（Profile 7 FEL）</strong>：mpv 0.42 以上的核心搭配 gpu-next 會把增強層合成進畫面，不需要另外設定。</li>
-<li><strong>音訊原碼直通</strong>：選「自動」會先問音訊裝置支援哪些格式，擴大機、soundbar 或電視吃得下的才直通，其餘由電腦解碼；也可以手動選 AC3＋DTS 或全部。預設關閉。</li>
-<li><strong>螢幕更新率跟隨影片</strong>（預設關閉）：播放時把更新率換成影片幀率的整數倍，例如 24 fps 換到 120 或 144 Hz，停止播放後還原。</li>
+<li><strong>音訊原碼直通</strong>：手動選 AC3＋DTS 或全部；「自動」（實驗性）會先問音訊裝置支援哪些格式，擴大機、soundbar 或電視吃得下的才直通，其餘由電腦解碼。預設關閉。</li>
+<li><strong>螢幕更新率跟隨影片</strong>（實驗性，預設關閉）：播放時把更新率換成影片幀率的整數倍，例如 24 fps 換到 120 或 144 Hz，停止播放後還原。</li>
 <li><strong>HDR 沒用上時提醒</strong>：螢幕開著 HDR 卻被設定轉成 SDR，或螢幕支援 HDR 但 Windows 沒開時，畫面上提示一次。另有實驗性的「自動開啟 Windows HDR」（預設關閉）。</li>
-<li><strong>DVD／藍光原盤選單</strong>：開啟光碟資料夾或 ISO 時先進入光碟自己的選單，用滑鼠或方向鍵選擇；播放中可從 «播放 › 光碟選單» 回主選單。
+<li><strong>DVD／藍光原盤選單</strong>（實驗性，預設關閉）：在 «偏好設定 › 播放與截圖» 開啟後，開啟光碟資料夾或 ISO 時先進入光碟自己的選單，用滑鼠或方向鍵選擇；播放中可從 «播放 › 光碟選單» 回主選單。
   需要 mpv 0.42 以上的核心；藍光的互動選單（BD-J）需要電腦有 Java，開不起來時自動改成直接播放正片。</li>
+<li>標示「實驗性」的功能是照 mpv 和 Windows 的文件做的，還沒有用擴大機、HDR 螢幕和光碟實際測過，所以預設都是關閉的；歡迎試用後回報。</li>
 </ul>
 <h3 id="_11">聲音</h3>
 <ul>
@@ -383,6 +395,7 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <li><strong>線上搜尋字幕</strong>：射手網、OpenSubtitles（Token／API Key 以 Windows DPAPI 加密保存）。</li>
 <li><strong>字幕字型自動載入</strong>（類似 SubtitleFontHelper）、<strong>字型檢查</strong>（類似 ListAssFonts）、<strong>字型整理</strong>（去重複、改名、分類、可復原）。</li>
 <li><strong>依聲音自動對時</strong>（類似 Sushi）：TV 源字幕套到 BD 源，用聲音比對自動找出位移。</li>
+<li><strong>只有一部影片的自動對時</strong>（實驗性，類似 ffsubsync）：手邊沒有字幕原本對應的那部影片時，分析影片裡的人聲，和字幕對白的時間比對，找出要平移幾秒；幀率不同造成的快慢也認得，比對不夠明確時不會寫出檔案。</li>
 <li><strong>時間調整／合併</strong>（類似 AdjustAssTime）：平移、FPS 轉換、合併，保留原編碼。</li>
 <li><strong>字幕機器翻譯</strong>、<strong>字幕放黑邊</strong>、字幕邊界調整。</li>
 <li><strong>彈幕</strong>（右鍵「字幕 → 彈幕」）：</li>
@@ -410,7 +423,7 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <li>排隊同時下載，顯示進度、速度、剩餘時間；可停止、重試；下載好的按兩下直接播放。</li>
 <li>控制列的下載按鈕：左鍵照設定下載正在看的影片，右鍵只下載聲音，中鍵開啟下載視窗。</li>
 <li>影片：畫質、MKV／MP4／WebM、偏好編碼；音樂：MP3／M4A／Opus／FLAC／WAV，嵌入封面與歌曲資訊。</li>
-<li>字幕、檔名規則、SponsorBlock、限速、清單範圍、額外參數等在 «偏好設定 › 下載（一般）／下載進階»。</li>
+<li>字幕、檔名規則、SponsorBlock、限速、清單範圍、額外參數等在 «偏好設定 › 下載»。</li>
 <li>需要合併或轉檔時使用 FFmpeg，沒有的話第一次會詢問並自動下載（約 120 MB）。</li>
 <li>巴哈姆特動畫瘋不提供下載。</li>
 <li><strong>無痕播放</strong>（«最近播放 › 無痕播放»）：不記錄最近播放、開過的網址、續播位置，也不使用已儲存的登入資料（Cookie）和動畫瘋帳號；無痕中另外登入的只用到關閉無痕為止，不會保存。標題列會顯示「無痕」。</li>
@@ -571,6 +584,8 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 ├─ ai\                    ← 選用：AI 消人聲、AI 字幕的程式與模型（第一次使用時自動下載）
 ├─ WebView2Loader.dll     ← 影音網站登入用
 ├─ icons\                 ← 副檔名圖示
+├─ mascot\                ← 看板娘「琥珀娘」的圖片
+├─ runtime\               ← Vulkan 執行元件（系統沒有時才會用到）
 ├─ lang\                  ← 選用：覆蓋或新增語言檔
 ├─ licenses\             ← 第三方元件授權全文
 └─ portable_config\       ← 設定資料夾（發行包已附預設設定）

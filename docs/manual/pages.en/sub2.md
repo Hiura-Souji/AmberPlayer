@@ -5,7 +5,7 @@
 
 «Right-click › Subtitles › Secondary subtitle (dual)», then choose another subtitle track.
 
-To show it automatically every time, go to «Preferences › Dual subtitles»:
+To show it automatically every time, go to «Preferences › Subtitles › Dual subtitles»:
 
 | Setting | Description |
 |---|---|
@@ -18,7 +18,7 @@ To show it automatically every time, go to «Preferences › Dual subtitles»:
 
 «Right-click › Subtitles › Search subtitles online» supports Assrt and OpenSubtitles.
 
-A key has to be entered in «Preferences › Online subs & fonts» before the first use. Both are free:
+A key has to be entered in «Preferences › Subtitles › Online subs & fonts» before the first use. Both are free:
 
 - **Assrt**: register at assrt.net and get the token on the "我的" (My) page. It has the most Chinese subtitles.
 - **OpenSubtitles**: request an API key at opensubtitles.com/consumers.

@@ -17,10 +17,10 @@ Each item is explained and the suggested value can be applied with one click.
 
 ## Decoders
 
-When a video does not play correctly, adjust «Preferences › Decoders & passthrough»:
+When a video does not play correctly, adjust «Preferences › Video › Decoders & passthrough»:
 
 | Setting | Advice |
 |---|---|
 | Hardware decoding | Automatic. Change to "Off" if the picture is corrupted or the player crashes |
 | Hardware-decoded formats | Common formats |
-| Audio passthrough (S/PDIF / HDMI) | Choose "Auto" with an AV receiver or soundbar; keep it off otherwise |
+| Audio passthrough (S/PDIF / HDMI) | With an AV receiver or soundbar choose "AC3／DTS" or "All", or try "Auto" (experimental); keep it off otherwise |

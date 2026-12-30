@@ -11,7 +11,7 @@
 
 mpv、FFmpeg、libplacebo、yt-dlp、VapourSynth、MVTools、ONNX Runtime、whisper.cpp、sherpa-onnx、SenseVoice、Ultimate Vocal Remover 的模型，以及 mpv_PlayKit 收录的着色器。
 
-字体使用霞鹜文楷、jf open 粉圆和 Noto。完整许可请看程序文件夹里的 `THIRD_PARTY_NOTICES.md` 和 `licenses`。
+字体使用霞鹜文楷、jf open 粉圆和 Noto。看板娘「琥珀娘」的插图和节庆标志是用 AI 绘图工具生成后整理的。完整许可请看程序文件夹里的 `THIRD_PARTY_NOTICES.md` 和 `licenses`。
 
 ## 支持作者
 

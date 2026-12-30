@@ -17,13 +17,17 @@ static WIN: AtomicIsize = AtomicIsize::new(0);
 
 const IDC_LANG: u32 = 101;
 const IDC_THEME0: u32 = 110;
+const IDC_DARK: u32 = 126;
+const IDC_LIGHT: u32 = 127;
 const IDC_SCENE: u32 = 130;
 const IDC_HW: u32 = 131;
 const IDC_ASSOC: u32 = 140;
 const IDC_START: u32 = 141;
 
-/// 可選的外觀（主題代號）
-const THEMES: &[&str] = &["amber", "dark", "pot", "modernx", "iina_light", "wmp"];
+/// 外觀列出全部內建主題系列；深色／淺色另外選（和右鍵選單「外觀」同一套）
+const FAMILIES: &[&str] = crate::theme::FAMILIES;
+/// 主題系列一列排幾個
+const COLS: i32 = 3;
 
 pub fn hwnd() -> HWND {
     WIN.load(Ordering::Relaxed) as HWND
@@ -65,7 +69,11 @@ pub fn open() {
         }
         let d = dpi_of(hmain());
         let s = |v: i32| sc(v, d);
-        let (ww, wh) = (s(580), s(540));
+        // 看板娘開著（而且圖檔在）時，右邊多一欄放全身立繪
+        let girl_w = if crate::mascot::path(crate::mascot::Pose::Full).is_some() { s(232) } else { 0 };
+        // 高度跟著主題系列的列數走（五列時是 602）
+        let rows = (FAMILIES.len() as i32 + COLS - 1) / COLS;
+        let (ww, wh) = (s(640) + girl_w, s(452) + s(30) * rows);
         let mut pr: RECT = std::mem::zeroed();
         GetWindowRect(hmain(), &mut pr);
         let x = (pr.left + pr.right - ww) / 2;
@@ -81,8 +89,11 @@ pub fn open() {
         let small = make_font(13, d, face);
         let mut rc: RECT = std::mem::zeroed();
         GetClientRect(win, &mut rc);
-        let cw = rc.right;
+        let cw = rc.right - girl_w;
         let pad = s(24);
+        if girl_w > 0 {
+            crate::mascot::view(win, crate::mascot::Pose::Full, cw - s(6), s(10), girl_w, rc.bottom - s(10));
+        }
         let put = |h: HWND, x: i32, y: i32, w_: i32, h_: i32| {
             MoveWindow(h, x, y, w_, h_, 0);
         };
@@ -107,26 +118,33 @@ pub fn open() {
             }
         }
         y += s(42);
-        // 2. 外觀
-        put(st(&tr("wel.look"), font), pad, y, cw - pad * 2, s(24));
-        y += s(28);
-        let cur_t = crate::theme::cur_id();
-        let colw = (cw - pad * 2) / 2;
-        for (i, id) in THEMES.iter().enumerate() {
-            // BS_AUTORADIOBUTTON；第一個加 WS_GROUP
+        // 2. 外觀：標題右邊選深色／淺色，下面是全部主題系列
+        put(st(&tr("wel.look"), font), pad, y, s(300), s(24));
+        let dark_now = crate::theme::cur().dark;
+        // BS_AUTORADIOBUTTON；每一組的第一個加 WS_GROUP
+        for (i, (id, key)) in [(IDC_DARK, "menu.mode_dark"), (IDC_LIGHT, "menu.mode_light")].iter().enumerate() {
             let style = WS_TABSTOP | 0x0009 | if i == 0 { WS_GROUP } else { 0 };
-            let b = create_ctrl(win, "BUTTON", &tr(&format!("theme.{id}")), style, 0, IDC_THEME0 + i as u32, font);
-            put(b, pad + s(12) + (i as i32 % 2) * colw, y + (i as i32 / 2) * s(30), colw - s(16), s(26));
-            if cur_t == *id {
+            let b = create_ctrl(win, "BUTTON", &tr(key), style, 0, *id, font);
+            put(b, cw - pad - s(200) + i as i32 * s(100), y - s(1), s(96), s(26));
+            SendMessageW(b, BM_SETCHECK, ((i == 0) == dark_now) as usize, 0);
+        }
+        y += s(30);
+        let cur_fam = crate::theme::family_of(&crate::theme::cur_id());
+        let colw = (cw - pad * 2 - s(12)) / COLS;
+        for (i, fam) in FAMILIES.iter().enumerate() {
+            let style = WS_TABSTOP | 0x0009 | if i == 0 { WS_GROUP } else { 0 };
+            let b = create_ctrl(win, "BUTTON", &tr(&format!("tf.{fam}")), style, 0, IDC_THEME0 + i as u32, font);
+            put(b, pad + s(12) + (i as i32 % COLS) * colw, y + (i as i32 / COLS) * s(30), colw - s(8), s(26));
+            if cur_fam == *fam {
                 SendMessageW(b, BM_SETCHECK, 1, 0);
             }
         }
-        y += s(30) * ((THEMES.len() as i32 + 1) / 2) + s(14);
+        y += s(30) * rows + s(14);
         // 3. 自動調整
         put(st(&tr("wel.auto"), font), pad, y, cw - pad * 2, s(24));
         y += s(28);
-        // BS_AUTOCHECKBOX
-        let c1 = create_ctrl(win, "BUTTON", &tr("sc.auto"), WS_TABSTOP | 0x0003, 0, IDC_SCENE, font);
+        // BS_AUTOCHECKBOX；WS_GROUP：主題系列那一組單選鈕到這裡結束
+        let c1 = create_ctrl(win, "BUTTON", &tr("sc.auto"), WS_TABSTOP | WS_GROUP | 0x0003, 0, IDC_SCENE, font);
         put(c1, pad + s(12), y, cw - pad * 2 - s(12), s(26));
         SendMessageW(c1, BM_SETCHECK, crate::scene::auto_on() as usize, 0);
         y += s(28);
@@ -153,6 +171,26 @@ pub fn open() {
     }
 }
 
+/// 主題換了：這個視窗的配色重套、看板娘換穿搭，單選鈕對齊實際套用的結果
+/// （自訂主題沒有另一種明暗時，深色／淺色會維持原樣）
+unsafe fn restyle(h: HWND) {
+    crate::skin::apply(h);
+    crate::mascot::refresh(h);
+    let dark = crate::theme::cur().dark;
+    windows_sys::Win32::UI::Controls::CheckRadioButton(h, IDC_DARK as i32, IDC_LIGHT as i32, if dark { IDC_DARK } else { IDC_LIGHT } as i32);
+    let fam = crate::theme::family_of(&crate::theme::cur_id());
+    match FAMILIES.iter().position(|f| *f == fam) {
+        Some(i) => {
+            windows_sys::Win32::UI::Controls::CheckRadioButton(h, IDC_THEME0 as i32, (IDC_THEME0 + FAMILIES.len() as u32 - 1) as i32, (IDC_THEME0 + i as u32) as i32);
+        }
+        None => {
+            for i in 0..FAMILIES.len() as u32 {
+                SendMessageW(GetDlgItem(h, (IDC_THEME0 + i) as i32), BM_SETCHECK, 0, 0);
+            }
+        }
+    }
+}
+
 unsafe fn close(h: HWND) {
     for k in ["f1", "f2", "f3"] {
         let f = RemovePropW(h, w(k).as_ptr());
@@ -162,6 +200,11 @@ unsafe fn close(h: HWND) {
     }
     DestroyWindow(h);
     WIN.store(0, Ordering::Relaxed);
+    // 在這個視窗裡換過主題之後，關掉時 Windows 不一定會把主視窗帶回前景（實機上焦點跑到別的程式），自己帶回來
+    let m = hmain();
+    if !m.is_null() && IsWindowVisible(m) != 0 && IsIconic(m) == 0 {
+        SetForegroundWindow(m);
+    }
 }
 
 unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -183,10 +226,25 @@ unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                         open();
                     }
                 }
-                x if (IDC_THEME0..IDC_THEME0 + THEMES.len() as u32).contains(&x) && code == 0 => {
-                    crate::app::set_theme(THEMES[(x - IDC_THEME0) as usize]);
-                    // 主題換了，這個視窗的配色也重套
-                    crate::skin::apply(h);
+                x if (IDC_THEME0..IDC_THEME0 + FAMILIES.len() as u32).contains(&x) && code == 0 => {
+                    // 換主題系列：維持目前的深色／淺色
+                    let fam = FAMILIES[(x - IDC_THEME0) as usize];
+                    let dark = crate::theme::cur().dark;
+                    if let Some(id) = crate::theme::variant(fam, dark).or_else(|| crate::theme::variant(fam, !dark)) {
+                        crate::app::set_theme(&id);
+                    }
+                    restyle(h);
+                }
+                IDC_DARK | IDC_LIGHT if code == 0 => {
+                    // 換深色／淺色：維持目前的主題系列
+                    let want_dark = id == IDC_DARK;
+                    let cur = crate::theme::cur_id();
+                    if crate::theme::cur().dark != want_dark {
+                        if let Some(t) = crate::theme::variant(&crate::theme::family_of(&cur), want_dark).or_else(|| crate::theme::sibling(&cur)) {
+                            crate::app::set_theme(&t);
+                        }
+                    }
+                    restyle(h);
                 }
                 IDC_SCENE => {
                     let on = SendMessageW(lp as HWND, BM_GETCHECK, 0, 0) == 1;

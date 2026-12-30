@@ -76,9 +76,15 @@ thread_local! {
     static CANVAS: RefCell<Option<Canvas>> = const { RefCell::new(None) };
 }
 
-/// 背景圖：idle.ini 設定的優先，其次是主題自帶的；空字串＝用主題顏色畫的光暈
+/// 背景圖：idle.ini 設定的優先，其次是主題自帶的；空字串＝用主題顏色畫的光暈。
+/// 琥珀娘主題有它自己的一格（idlecfg::background 會挑對的那一項），在別的主題選的圖不會跑到她身後
 fn picture() -> String {
-    crate::idlecfg::get().background_image.unwrap_or_else(theme::bg_image)
+    crate::idlecfg::background().unwrap_or_else(theme::bg_image)
+}
+
+/// 現在的背景圖是不是隨程式附的 name 那一張（只比檔名，不分大小寫）
+pub fn picture_is(name: &str) -> bool {
+    std::path::Path::new(&picture()).file_name().is_some_and(|f| f.to_string_lossy().eq_ignore_ascii_case(name))
 }
 
 /// 有沒有背景圖（有的話初始頁要留位置給它）

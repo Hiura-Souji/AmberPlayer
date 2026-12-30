@@ -495,7 +495,7 @@ unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                 IDC_SET => start_capture(false),
                 IDC_ADD => start_capture(true),
                 IDC_CLEAR => clear_selected(),
-                IDC_EDIT_FILE => shell_open("notepad.exe", Some(&format!("\"{}\"", conf::input_conf_path().display()))),
+                IDC_EDIT_FILE => crate::textedit::open(&conf::input_conf_path(), crate::textedit::Kind::Input),
                 2 => {
                     DestroyWindow(h);
                 }

@@ -72,11 +72,24 @@
     <td align="center">Format badges and the source info strip: the source format and the actual output at a glance</td>
     <td align="center">HDR and Dolby Vision settings on one page</td>
   </tr>
+  <tr>
+    <td width="50%"><img src="docs/manual/img/home_kohaku.png" alt="The Amber-chan theme: the mascot stands on the right of the main screen"></td>
+    <td width="50%"><img src="docs/manual/img/prefs.png" alt="Preferences: categories on the left, search at the top"></td>
+  </tr>
+  <tr>
+    <td align="center">The Amber-chan theme: the mascot stands on the main screen and changes outfit when clicked</td>
+    <td align="center">Preferences: categories on the left, search at the top; the classic layout is still available</td>
+  </tr>
 </table>
 
 <p align="center">
-  <img src="docs/manual/img/festival.png" width="90%" alt="Festive logos for 8 holidays"><br>
+  <img src="docs/manual/img/festival.png" width="90%" alt="Festive logos"><br>
   During holidays, the logo on the idle screen changes to a festive version
+</p>
+
+<p align="center">
+  <img src="docs/manual/img/kohaku_outfits.png" width="90%" alt="Festival outfits of the mascot Amber-chan"><br>
+  Amber-chan, the mascot, dresses up for holidays
 </p>
 
 ---
@@ -102,17 +115,18 @@ Amber Player aims for the best of both:
 | 🎤 **AI vocal removal (karaoke)** | UVR MDX-Net models with GPU acceleration; switches to the instrumental track when processing finishes |
 | 💬 **AI subtitles** | Generates subtitles locally with SenseVoice / Whisper for videos that have none, and can translate them into a second subtitle |
 | 🔴 **Danmaku** | Bullet comments from Bahamut Anime, Bilibili, niconico and YouTube chat replay; local danmaku files load automatically |
-| 🎨 **Many looks** | ACG Frosted, PotPlayer, Modern X, IINA, Windows Media Player, YouTube, Bilibili, Apple and more; the control bar layout changes with the theme |
+| 🎨 **Many looks** | Amber-chan, ACG Frosted, PotPlayer, Modern X, IINA, Windows Media Player, YouTube, Bilibili, Apple and more; the control bar layout changes with the theme |
+| 🧡 **Amber-chan, the mascot** | She stands on the main screen of her own theme: click her and she changes outfit and says a line, and on holidays she dresses for the occasion. She also appears in About and the welcome setup, and can be turned off |
 | 🎵 **Music page** | Large cover art and synced lyrics (`.lrc` or embedded, bilingual supported); click a line to jump to it; lyrics with word timing fill in word by word, karaoke style |
 | ⬇️ **Download online video/audio** | Paste a URL to save video or music: queued parallel downloads, quality and format choice, MP3 conversion, subtitles, playlists (yt-dlp) |
 | 🗂️ **Media library** | Turns your video folders into a wall of movies and series, groups episodes, remembers where you stopped, and continues with the next episode in one click |
 | 🕶️ **Private playback** | Like a browser's private window: no recent files, URLs or resume positions are kept, and saved logins are not used |
 | ✨ **Enhancement and frame interpolation** | ArtCNN, Anime4K and other shaders, RIFE AI interpolation, NVIDIA RTX Video Super Resolution / RTX HDR |
-| 🎞️ **HDR, Dolby Vision and home theater** | Dolby Vision (including dual-layer FEL) and HDR output or conversion to SDR, format badges at start, audio passthrough that detects what your receiver accepts, DVD / Blu-ray disc menus, display refresh rate matched to the video |
+| 🎞️ **HDR, Dolby Vision and home theater** | Dolby Vision (including dual-layer FEL) and HDR output or conversion to SDR, format badges and a source info strip, audio passthrough; experimental: passthrough auto-detection, DVD / Blu-ray disc menus, display refresh rate matched to the video |
 | 🧩 **Plays incomplete files** | Half-downloaded, partly missing or damaged files play directly; the seek bar marks the missing ranges, gaps are skipped, and playback waits when the rest has not been downloaded yet |
 | 📸 **Screenshots and export** | One-click screenshot from the camera button (with subtitles, original resolution); export an A-B clip as MP4 / GIF / MP3, or convert the whole file |
-| 🎄 **Festive logos** | For 8 holidays including Christmas, Lunar New Year and Mid-Autumn, the idle-screen logo changes to a festive version; each theme has its own set, and you can pin the one you like |
-| 📝 **Subtitle toolbox** | Automatic font loading, font check, audio-based resync, timing tools, dual subtitles, online search, machine translation |
+| 🎄 **Festive logos** | For 16 holidays including Christmas, Lunar New Year and Mid-Autumn, the idle-screen logo changes to a festive version; holidays follow your region (Taiwan, Mainland China, Japan, UK, international), each theme has its own set, and you can pin the one you like |
+| 📝 **Subtitle toolbox** | Automatic font loading, font check, audio-based resync (works with a single video too), timing tools, dual subtitles, online search, machine translation |
 | 🌐 **Network streaming** | Plays YouTube, Bilibili and other URLs directly (yt-dlp), IP cameras over RTSP / RTMP / SRT, DLNA, IPTV, LAN folders, phone remote |
 | 📺 **Cast to TV** | Cast to a DLNA TV or Chromecast; formats the TV cannot play are transcoded automatically, and subtitles are burned into the picture |
 | 📖 **Illustrated manual** | 37 pages with screenshots, contents, index and search: Right-click › Help › Illustrated manual. Available in English, Japanese, Traditional and Simplified Chinese; the one matching the interface language is opened |
@@ -168,15 +182,18 @@ Themes change more than colors: **the control bar layout, idle screen, corner ra
 | Apple | Floating rounded control bar; the main window and dialogs get macOS-style frames | Welcome screen |
 | Windows Media Player, KMPlayer, GOM Player, YouTube, Bilibili | Each one's classic layout | Each one's own style |
 | Midnight purple, Sakura pink, Forest green | Color themes | Welcome screen |
-| ACG Frosted | Floating rounded panel with the seek bar on its top edge | Frosted cards, with the right side left for a background image (two are included; you can use your own) |
+| ACG Frosted | Floating rounded panel with the seek bar on its top edge | Frosted cards, with the right side left for a background image (five are included; you can use your own) |
+| Amber-chan | Same layout as ACG Frosted, with an amber accent | Frosted cards, with the mascot Amber-chan standing on the right (clickable); the theme has its own background image |
 
 - The right-click menu is kept as lean as PotPlayer's: Open / Playback / Video / Audio / Subtitles / Playlist / Scene mode / Screenshots & export, then Window, Appearance, Preferences and Help (Check for updates and Clear cache are under Help). Related features are grouped in submenus such as "Audio effects", "Vocal removal", "Subtitle adjustments" and "Advanced picture". Language, file associations, shortcuts, config files, idle screen, mouse wheel, opacity, UI font and so on live in the pages of Preferences (F5); the F1 command palette still finds them all.
 - Right-click › Appearance: Dark / Light at the top, with the themes in a "Themes" submenu, each listed once; "Accent color" changes the highlight color (8 presets, or any color from the color dialog) for every theme. The same menu also holds the control bar style, the floating control bar and the left toolbar.
-- **Customizing the idle screen** (press F1 and search "Idle screen", or edit `portable_config\idle.ini`; changes apply as soon as the file is saved):
+- **Customizing the idle screen** («Preferences › Idle screen», with a live preview at the top; finer details can be edited in `portable_config\idle.ini`, and changes apply as soon as the file is saved):
   - Replace the logo with your own image (png / jpg / bmp / gif / ico), resize it or hide it. Image paths can be absolute, or relative to `portable_config` (for example `images\logo.png` or `~~/images/logo.png`), so the whole folder still works after moving to another PC.
   - Title text, color and size; the version line and the hint text can be replaced with your own text or hidden (`{app}`, `{version}` and `{mpv}` are available).
-  - Background color and background image (filled and cropped, with adjustable dimming); secondary text color. Two background images are included, and any image you put in `portable_config\backgrounds\` is listed in the "Background image" menu.
-- **Festive logos**: during New Year, Lunar New Year, Lantern Festival, Valentine's Day, Dragon Boat Festival, Mid-Autumn Festival, Halloween and Christmas, the idle-screen logo changes to a festive version (a Santa hat, lanterns, a rice dumpling on a string…). Each theme's logo has its own set, in exactly the usual position. In Preferences › Appearance › Festive logo you can choose automatic, off, or pin a specific one; nothing is shown if you have customized or hidden the logo.
+  - Background color and background image (filled and cropped, with adjustable dimming); secondary text color. Five background images are included, and any image you put in `portable_config\backgrounds\` is listed in the "Background image" menu.
+- **Festive logos**: on holidays, the idle-screen logo changes to a festive version (a Santa hat, lanterns, a rice dumpling on a string…). Each theme's logo has its own set, in exactly the usual position. There are 16 holidays: New Year, Lunar New Year, Lantern Festival, Valentine's Day, Children's Day, Mother's Day, Dragon Boat Festival, Mid-Autumn Festival, Teachers' Day, Double Ninth Festival, Halloween and Christmas, plus Japan's Setsubun, Hinamatsuri, Tanabata and summer festival. Children's Day, Teachers' Day and Mother's Day fall on different dates around the world, so holidays follow a region: the Chinese and Japanese interfaces use their own, other languages use the Windows region, and you can choose one yourself in «Preferences › Appearance & window › Holiday region». On the same page, «Festive logo and outfit» lets you choose automatic, off, or pin a specific one; nothing is shown if you have customized or hidden the logo.
+- **Amber-chan, the mascot**: she stands on the right of the main screen in the Amber-chan theme (dark and light). Click her and she changes outfit and says a line; on holidays she wears an outfit for that holiday. She also appears in the About window, the welcome setup and the empty playlist, and her outfit in the welcome setup follows the theme color. Turn her off completely in «Preferences › Appearance & window › Show the mascot “Amber-chan”».
+- **Preferences** (F5): categories on the left, a search box at the top, and tabs for the pages inside a category. If you prefer the old one, switch back in «Preferences › Appearance & window › Preferences layout»; «Control style» on the same page restores the system look of buttons and lists. mpv.conf and input.conf can be edited in the built-in editor.
 - **The control bar style can be chosen separately**, and «Appearance › Customize control bar buttons» lets you tick which buttons to show, and buttons that are not shown stay available under "⋯" on the control bar; in windowed mode the bar spans the full width, while the floating panel in fullscreen has a maximum width.
 - **Custom themes**: put an `.ini` file in `portable_config\themes\`; `base=iina` starts from a built-in theme so you only change some colors (see the example file `範例主題.ini` that is written there on first run). Add `glass=yes` for the frosted effect, and `bg_image=` to bring your own background image.
 - **Music page**: when playing music it shows a large cover, the title and synced lyrics (an `.lrc` with the same name, or embedded lyrics; click a line to jump) over a blurred cover. It is on by default in the ACG Frosted theme; for other themes turn on "Music page (cover and lyrics)" under Audio › Music mode (visualization).
@@ -231,13 +248,14 @@ Right-click › Scene mode › Hardware info & advice…:
 - **Format badges**: shown at the top-right for a few seconds when playback starts. Picture: Dolby Vision (with profile), HDR10+, HDR10, HLG or SDR, and whether an HDR video is really "HDR output" or "to SDR";
   sound: Dolby Atmos, TrueHD, DTS:X, AAC and so on with the channel count, and whether it is passed through or decoded on the PC. Show them for every video, only for HDR or surround sound, or not at all.
 - **Source info strip**: when the floating control bar appears, a row of small tags at the bottom-left shows hardware or software decoding, resolution, HDR or SDR, codec, frame rate, audio format and bitrate, plus download speed for online videos. Can be turned off.
-- **HDR & Dolby Vision page** («Preferences › HDR & Dolby Vision»): output mode (auto / always HDR / always convert to SDR), display peak brightness, tone mapping, per-scene brightness detection, and the brightness of text and image subtitles.
+- **HDR & Dolby Vision page** («Preferences › Video › HDR & Dolby Vision»): output mode (auto / always HDR / always convert to SDR), display peak brightness, tone mapping, per-scene brightness detection, and the brightness of text and image subtitles.
 - **Dual-layer Dolby Vision (Profile 7 FEL)**: with an mpv core of 0.42 or later and gpu-next, the enhancement layer is composed into the picture with no extra setup.
-- **Audio passthrough**: "Auto" asks the audio device which formats it supports, passes through what the AV receiver, soundbar or TV accepts and decodes the rest on the PC; AC3 + DTS or everything can also be chosen by hand. Off by default.
-- **Match display refresh rate to the video** (off by default): during playback the refresh rate switches to a multiple of the video frame rate, for example 120 or 144 Hz for 24 fps, and is restored when playback stops.
+- **Audio passthrough**: choose AC3 + DTS or everything by hand; "Auto" (experimental) asks the audio device which formats it supports, passes through what the AV receiver, soundbar or TV accepts and decodes the rest on the PC. Off by default.
+- **Match display refresh rate to the video** (experimental, off by default): during playback the refresh rate switches to a multiple of the video frame rate, for example 120 or 144 Hz for 24 fps, and is restored when playback stops.
 - **Reminder when HDR is not used**: a one-time hint when the display has HDR on but a setting converts to SDR, or the display supports HDR but Windows HDR is off. There is also an experimental "Auto-enable Windows HDR" (off by default).
-- **DVD and Blu-ray menus**: opening a disc folder or an ISO starts in the disc's own menu, operated with the mouse or the arrow keys; «Playback › Disc menu» returns to the root menu during playback.
+- **DVD and Blu-ray menus** (experimental, off by default): once turned on in «Preferences › Playback & screenshots», opening a disc folder or an ISO starts in the disc's own menu, operated with the mouse or the arrow keys; «Playback › Disc menu» returns to the root menu during playback.
   Needs an mpv core of 0.42 or later; interactive Blu-ray menus (BD-J) need Java, and if the menu cannot start the main feature is played instead.
+- Features marked "experimental" follow the mpv and Windows documentation but have not yet been verified with a real AV receiver, HDR display or disc, so they are all off by default. Reports are welcome.
 
 ### Audio
 
@@ -258,6 +276,7 @@ Right-click › Scene mode › Hardware info & advice…:
 - **Online subtitle search**: Shooter (射手网) and OpenSubtitles (the token / API key is stored encrypted with Windows DPAPI).
 - **Automatic subtitle font loading** (like SubtitleFontHelper), **font check** (like ListAssFonts), and **font tidy-up** (deduplicate, rename, sort, undoable).
 - **Audio-based resync** (like Sushi): fit subtitles made for a TV source to a BD source by comparing the audio to find the offset.
+- **Resync with a single video** (experimental, like ffsubsync): when you do not have the video the subtitles were made for, the player detects speech in your video and matches it against the subtitle timings to find the offset. Speed differences caused by a different frame rate are recognized too, and nothing is written when the match is not clear enough.
 - **Timing adjust / merge** (like AdjustAssTime): shift, FPS conversion and merging, keeping the original encoding.
 - **Machine translation of subtitles**, **subtitles in the black bars**, and subtitle margin adjustment.
 - **Danmaku** (Right-click › Subtitles › Danmaku (bullet comments)):
@@ -285,7 +304,7 @@ Right-click › Scene mode › Hardware info & advice…:
   - Queued parallel downloads with progress, speed and time remaining; stop and retry; double-click a finished item to play it.
   - The download button on the control bar: left-click downloads the video you are watching with the current settings, right-click downloads audio only, middle-click opens the download window.
   - Video: quality, MKV / MP4 / WebM, preferred codec. Music: MP3 / M4A / Opus / FLAC / WAV with embedded cover and tags.
-  - Subtitles, file name template, SponsorBlock, speed limit, playlist range, extra arguments and more are in Preferences › Downloads (general) / Downloads (more).
+  - Subtitles, file name template, SponsorBlock, speed limit, playlist range, extra arguments and more are in «Preferences › Downloads».
   - FFmpeg is used when merging or converting is needed; if it is missing you are asked the first time and it is downloaded automatically (about 120 MB).
   - Downloading from Bahamut Anime is not offered.
 - **Private playback** (Recent files › Private playback): recent files, opened URLs and resume positions are not recorded, and saved logins (cookies) and the Bahamut Anime account are not used; a login made during private playback lasts only until private playback is turned off and is never saved. The title bar shows "Private".
@@ -379,6 +398,8 @@ AmberPlayer\
 ├─ ai\                    ← optional: programs and models for AI vocal removal and AI subtitles (downloaded on first use)
 ├─ WebView2Loader.dll     ← for video site logins
 ├─ icons\                 ← file-type icons
+├─ mascot\                ← pictures of the mascot, Amber-chan
+├─ runtime\               ← Vulkan runtime (used only when the system has none)
 ├─ lang\                  ← optional: override or add language files
 ├─ licenses\              ← full license texts of third-party components
 └─ portable_config\       ← config folder (default settings are included in the release)

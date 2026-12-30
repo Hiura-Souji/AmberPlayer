@@ -589,3 +589,86 @@ unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
         _ => DefWindowProcW(h, msg, wp, lp),
     }
 }
+
+// ───────────── 名稱帶版本號的字型 ─────────────
+
+/// jf open 粉圓的字型名稱帶著版本號（「jf open 粉圓 1.1」「jf-openhuninn-1.1」），字型改版後舊名稱就找不到了。
+/// 設定寫的那一版不在 fonts 資料夾、但有別的版本時，回傳有的那一版的名稱（寫法照原本的）；不用換就回傳 None。
+/// files＝fonts 資料夾裡的檔名
+pub fn huninn_alias(name: &str, files: &[String]) -> Option<String> {
+    let low = name.trim().to_lowercase();
+    let (cjk, ver) = match low.strip_prefix("jf open 粉圓") {
+        Some(v) => (true, v.trim()),
+        None => (false, low.strip_prefix("jf-openhuninn-")?),
+    };
+    let is_ver = |v: &str| !v.is_empty() && v.chars().all(|c| c.is_ascii_digit() || c == '.');
+    if !is_ver(ver) {
+        return None;
+    }
+    let mut have: Vec<String> = files
+        .iter()
+        .filter_map(|f| {
+            let l = f.to_lowercase();
+            l.strip_prefix("jf-openhuninn-")?.strip_suffix(".ttf").map(str::to_string)
+        })
+        .filter(|v| is_ver(v))
+        .collect();
+    if have.is_empty() || have.iter().any(|v| v == ver) {
+        return None;
+    }
+    // 有好幾版就用最新的
+    have.sort_by_key(|v| v.split('.').map(|x| x.parse::<u32>().unwrap_or(0)).collect::<Vec<_>>());
+    let best = have.pop()?;
+    Some(if cjk { format!("jf open 粉圓 {best}") } else { format!("jf-openhuninn-{best}") })
+}
+
+/// 啟動時：字幕、畫面提示用的字型如果是改版後找不到的那一版，這次執行改用附的那一版。
+/// 只改這次執行的設定，不動使用者的設定檔；系統有安裝原本那一版的話維持不變
+pub fn fix_renamed_fonts() {
+    let m = mpv();
+    let dir = crate::appcfg::mpv_config_dir().join("fonts");
+    let files: Vec<String> = std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    for prop in ["sub-font", "osd-font"] {
+        let Some(cur) = m.get_str(prop) else { continue };
+        if let Some(new) = huninn_alias(&cur, &files) {
+            if !font_exists(&cur) {
+                let _ = m.set_prop(prop, &new);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod alias_tests {
+    use super::huninn_alias;
+
+    fn files(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn old_huninn_name_follows_the_shipped_version() {
+        let new_only = files(&["jf-openhuninn-2.1.ttf", "LXGWWenKaiTC-Regular.ttf", "LICENSE.txt"]);
+        // 兩種寫法都照原本的寫法換
+        assert_eq!(huninn_alias("jf open 粉圓 1.1", &new_only).as_deref(), Some("jf open 粉圓 2.1"));
+        assert_eq!(huninn_alias("jf-openhuninn-1.1", &new_only).as_deref(), Some("jf-openhuninn-2.1"));
+        assert_eq!(huninn_alias(" JF Open 粉圓 1.1 ", &new_only).as_deref(), Some("jf open 粉圓 2.1"));
+        // 寫的就是有的那一版：不動
+        assert_eq!(huninn_alias("jf open 粉圓 2.1", &new_only), None);
+        // 舊版還在（更新時只補新檔，舊檔不刪）：不動
+        let both = files(&["jf-openhuninn-1.1.ttf", "jf-openhuninn-2.1.ttf"]);
+        assert_eq!(huninn_alias("jf open 粉圓 1.1", &both), None);
+        // 設定寫的版本不在、有好幾版：用最新的
+        assert_eq!(huninn_alias("jf open 粉圓 1.0", &files(&["jf-openhuninn-1.1.ttf", "jf-openhuninn-2.10.ttf", "jf-openhuninn-2.9.ttf"])).as_deref(), Some("jf open 粉圓 2.10"));
+    }
+
+    #[test]
+    fn other_fonts_are_left_alone() {
+        let f = files(&["jf-openhuninn-2.1.ttf"]);
+        assert_eq!(huninn_alias("霞鶩文楷 TC Medium", &f), None);
+        assert_eq!(huninn_alias("jf open 粉圓", &f), None);
+        assert_eq!(huninn_alias("jf open 粉圓 Bold", &f), None);
+        assert_eq!(huninn_alias("jf open 粉圓 1.1", &files(&["LXGWWenKaiTC-Regular.ttf"])), None);
+        assert_eq!(huninn_alias("", &f), None);
+    }
+}

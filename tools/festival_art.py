@@ -18,7 +18,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 STYLES = ["icon", "potd", "potl", "gom", "mx", "acg", "yt", "bili"]
-FESTS = ["newyear", "cny", "lantern", "valentine", "dragonboat", "midautumn", "halloween", "xmas"]
+FESTS = ["newyear", "cny", "lantern", "valentine", "dragonboat", "midautumn", "halloween", "xmas", "children", "mothers", "teachers", "doubleninth", "setsubun", "hinamatsuri", "tanabata", "natsumatsuri"]
 # 底圖裡標誌外框的位置（x, y, 寬, 高），畫布 1024×1024
 BOX = {
     "icon": (256, 256, 512, 512), "potd": (256, 256, 512, 512), "potl": (256, 256, 512, 512), "gom": (256, 256, 512, 512),
@@ -148,7 +148,7 @@ def main():
         "    };",
         "}",
         "",
-        "/// 依序：樣式（icon、potd、potl、gom、mx、acg、yt、bili）× 節日（跨年、春節、元宵、情人節、端午、中秋、萬聖節、聖誕節）",
+        "/// 依序：樣式（icon、potd、potl、gom、mx、acg、yt、bili）× 節日（跨年、春節、元宵、情人節、端午、中秋、萬聖節、聖誕節、兒童節、母親節、教師節、重陽、節分、ひな祭り、七夕、夏祭り）",
         "#[rustfmt::skip]",
         f"pub static ART: [[Art; {len(FESTS)}]; {len(STYLES)}] = [",
     ]

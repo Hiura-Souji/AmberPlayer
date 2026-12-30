@@ -10,6 +10,8 @@
 |---|---|---|
 | libmpv（`libmpv-2.dll`，含 FFmpeg、libplacebo、libass 等） | GPL-2.0+／LGPL-2.1+（依編譯選項） | [mpv](https://mpv.io/)、Windows 版由 [shinchiro/mpv-winbuild-cmake](https://github.com/shinchiro/mpv-winbuild-cmake) 編譯 |
 | WebView2Loader.dll | Microsoft WebView2 SDK 授權（允許隨應用程式散佈） | [Microsoft.Web.WebView2](https://www.nuget.org/packages/Microsoft.Web.WebView2) |
+| Vulkan 執行元件（`runtime\vulkan-1.dll`；系統沒有時才會用到） | Apache-2.0／MIT，全文見 `licenses\VulkanRT-License.txt` | [Khronos Group／LunarG Vulkan Runtime](https://vulkan.lunarg.com/) |
+| earshot（人聲偵測，含模型權重；編進主程式，「自動對時（只有一部影片）」用） | MIT 或 Apache-2.0 | [pykeio/earshot](https://github.com/pykeio/earshot) |
 
 ### 字型（`portable_config\fonts\`）
 
@@ -18,7 +20,7 @@
 | 字型 | 授權 | 來源 |
 |---|---|---|
 | 霞鶩文楷 TC、霞鶩文楷等寬 TC | SIL OFL 1.1 | [lxgw/LxgwWenkaiTC](https://github.com/lxgw/LxgwWenkaiTC) |
-| jf open 粉圓 1.1 | SIL OFL 1.1 | [justfont/open-huninn-font](https://github.com/justfont/open-huninn-font) |
+| jf open 粉圓 2.1 | SIL OFL 1.1 | [justfont/open-huninn-font](https://github.com/justfont/open-huninn-font) |
 | Noto Emoji | SIL OFL 1.1 | [googlefonts/noto-emoji](https://github.com/googlefonts/noto-emoji) |
 | Noto Sans、Noto Naskh Arabic | Apache-2.0 | [notofonts](https://github.com/notofonts) |
 | Noto Sans CJK（簡中、日文、韓文） | Apache-2.0 | [notofonts/noto-cjk](https://github.com/notofonts/noto-cjk) |
@@ -45,6 +47,13 @@ LGPL-3.0 全文見 `licenses\LGPL-3.0.txt`，Apache-2.0 全文見 `licenses\Apac
 | 腳本 | 說明 | 授權 | 來源 |
 |---|---|---|---|
 | `stats_plus.lua` | 統計資訊（按 i 顯示），以 mpv 內建 stats.lua 為基礎，經 mpv_PlayKit 與格雷資訊修改、中文化並加入更多資訊 | MIT | [Argon-/mpv-stats](https://github.com/Argon-/mpv-stats)、[mpv](https://github.com/mpv-player/mpv)、[hooke007/mpv_PlayKit](https://github.com/hooke007/mpv_PlayKit) |
+
+### 插圖
+
+| 內容 | 來源 |
+|---|---|
+| 看板娘「琥珀娘」的立繪、主題穿搭、節慶服裝（`mascot\`）與待機背景（`portable_config\backgrounds\amber-*.jpg`） | 格雷資訊用 AI 繪圖工具（Google Gemini、Google Antigravity）產生，再去背、整理 |
+| 節慶標誌（編進主程式） | 格雷資訊用 AI 繪圖工具（OpenAI ChatGPT）產生，再對齊、整理 |
 
 ### 設定
 

@@ -59,9 +59,10 @@ pub fn lan_add() {
     let _ = std::fs::write(places_path(), text);
 }
 
+/// 管理常用資料夾的視窗（新增、改名、改路徑、排順序）
 pub fn lan_edit() {
     ensure_places_file();
-    shell_open("notepad.exe", Some(&format!("\"{}\"", places_path().display())));
+    crate::listedit::open_places(&places_path(), lan_places());
 }
 
 /// 開啟整個資料夾（mpv 會把資料夾內的檔案加入播放清單）

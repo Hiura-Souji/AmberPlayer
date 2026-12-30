@@ -229,7 +229,7 @@ fn sync_package(pkg: &std::path::Path) -> (usize, usize) {
 }
 
 /// 隨程式附的背景圖（檔名用英數字：Windows 內建的 tar 解壓中文檔名不可靠）
-pub const BUNDLED_BG: &[&str] = &["seaside-cat-night.jpg", "seaside-cat-day.jpg"];
+pub const BUNDLED_BG: &[&str] = &["seaside-cat-night.jpg", "seaside-cat-day.jpg", "amber-girl-dusk.jpg", "amber-dusk-sky.jpg", "amber-day-sky.jpg"];
 
 /// 發行包附的檔案缺了哪些（回傳要顯示給使用者看的名稱）。
 /// 太舊的版本更新時只換 exe，或使用者自己只換 exe，就會缺圖示、操作手冊、背景圖片
@@ -240,6 +240,10 @@ fn missing_files() -> Vec<String> {
     }
     if BUNDLED_BG.iter().any(|f| !crate::idlecfg::bg_dir().join(f).is_file()) {
         out.push(tr("upd.part_bg"));
+    }
+    // 看板娘的圖：使用者關掉了就不用補
+    if crate::mascot::on() && !crate::mascot::installed() {
+        out.push(tr("upd.part_mascot"));
     }
     let root = crate::assoc::icons_root();
     let mut exts = crate::assoc::VIDEO.iter().chain(crate::assoc::AUDIO).chain(crate::assoc::PLAYLIST).chain(crate::assoc::SUBTITLE);
@@ -308,6 +312,7 @@ pub fn ensure_files() {
             mpv().cmd(&["show-text", &msg, "6000"]);
             crate::music::toast_idle(&msg, 6000);
             crate::idlecfg::redraw();
+            crate::mascot::repaint();
         }
     });
 }
@@ -601,7 +606,7 @@ fn log(line: String) {
 }
 
 /// 從 GitHub JSON 取出所有 browser_download_url
-fn asset_urls(json: &str) -> Vec<String> {
+pub(crate) fn asset_urls(json: &str) -> Vec<String> {
     let key = "\"browser_download_url\"";
     let mut out = Vec::new();
     let mut rest = json;

@@ -2,7 +2,7 @@
 //! 深色主題：啟用 Windows 的深色模式（標題列、選單、捲軸、按鈕、下拉選單），背景與文字顏色用主題的 panel_* 色。
 //! 勾選框、選項鈕、群組框的文字在深色模式下 Windows 仍畫成黑色，所以這三種自己畫。
 
-use crate::gfx::mix;
+use crate::gfx::{argb, mix, G};
 use crate::theme;
 use crate::util::*;
 use std::cell::Cell;
@@ -12,8 +12,8 @@ use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use windows_sys::Win32::UI::Controls::*;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetFocus, IsWindowEnabled};
-use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetFocus, IsWindowEnabled, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT};
+use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 // （背景, 控制項背景）筆刷與建立時的顏色
@@ -163,17 +163,39 @@ pub fn skin_control(h: HWND) {
             "button" => {
                 let style = GetWindowLongW(h, GWL_STYLE) as u32 & 0xF;
                 SetWindowTheme(h, theme_name("DarkMode_Explorer", "Explorer").as_ptr(), null());
-                // 勾選框、選項鈕、群組框自己畫文字
-                if matches!(style, 2 | 3 | 4 | 5 | 6 | 9 | 7) {
+                let full = GetWindowLongW(h, GWL_STYLE) as u32;
+                // 勾選框、選項鈕、群組框、一般按鈕都自己畫（放圖示或點陣圖的按鈕照系統的）
+                // 一般按鈕：現代樣式時自己畫；傳統樣式只畫視窗特別指定外觀的那幾個（分頁標籤、文字按鈕…）
+                let push = style <= 1 && full & (BS_ICON | BS_BITMAP) as u32 == 0 && (modern() || kind_of(h) != 0);
+                if matches!(style, 2 | 3 | 4 | 5 | 6 | 9 | 7) || push {
+                    // 對話框一開始指定的預設按鈕＝主要按鈕（之後焦點移到別的按鈕，強調色也不跟著跑）
+                    if style == 1 && kind_of(h) == 0 {
+                        set_kind(h, KIND_PRIMARY);
+                    }
                     SetWindowSubclass(h, Some(button_proc), 1, 0);
                 }
             }
             "edit" if GetWindowLongW(h, GWL_STYLE) as u32 & (WS_VSCROLL | WS_HSCROLL) != 0 => {
                 // 多行編輯框：捲軸跟著主題深／淺
                 SetWindowTheme(h, theme_name("DarkMode_Explorer", "Explorer").as_ptr(), null());
+                if modern() {
+                    SetWindowSubclass(h, Some(edit_proc), 4, 0);
+                }
             }
             "combobox" | "edit" => {
                 SetWindowTheme(h, theme_name("DarkMode_CFD", "CFD").as_ptr(), null());
+                let st = GetWindowLongW(h, GWL_STYLE) as u32;
+                if !modern() {
+                    // 傳統樣式：照系統主題畫
+                } else if cls == "combobox" {
+                    // 只能選不能打字的下拉選單：整個自己畫（圓角、箭頭）
+                    if st & 3 == CBS_DROPDOWNLIST as u32 && st & (CBS_OWNERDRAWFIXED | CBS_OWNERDRAWVARIABLE) as u32 == 0 {
+                        SetWindowSubclass(h, Some(combo_proc), 3, 0);
+                    }
+                } else {
+                    // 有邊框的輸入框：邊框改成圓角，有焦點時用強調色
+                    SetWindowSubclass(h, Some(edit_proc), 4, 0);
+                }
             }
             "listbox" | "scrollbar" | "msctls_trackbar32" => {
                 SetWindowTheme(h, theme_name("DarkMode_Explorer", "Explorer").as_ptr(), null());
@@ -318,6 +340,14 @@ pub fn handle(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
                 SetTextColor(dc, p.text);
                 SetBkColor(dc, p.ctl);
                 Some(ctl as LRESULT)
+            }
+            WM_NOTIFY if lp != 0 => {
+                let hdr = &*(lp as *const NMHDR);
+                if hdr.code == NM_CUSTOMDRAW && modern() && class_of(hdr.hwndFrom) == "msctls_trackbar32" {
+                    Some(draw_trackbar(&*(lp as *const NMCUSTOMDRAW)))
+                } else {
+                    None
+                }
             }
             WM_DRAWITEM if lp != 0 => {
                 let di = &*(lp as *const DRAWITEMSTRUCT);
@@ -520,8 +550,18 @@ unsafe extern "system" fn button_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM,
             0
         }
         WM_ERASEBKGND => 1,
+        WM_PRINTCLIENT => {
+            paint_button(h, wp as HDC);
+            0
+        }
+        WM_NCDESTROY => {
+            RemovePropW(h, w(KIND_PROP).as_ptr());
+            RemovePropW(h, w(PAINT_PROP).as_ptr());
+            RemoveWindowSubclass(h, Some(button_proc), 1);
+            DefSubclassProc(h, msg, wp, lp)
+        }
         // 狀態改變時預設程序會直接畫，改成整個重畫
-        BM_SETCHECK | BM_SETSTATE | WM_ENABLE | WM_SETTEXT | WM_SETFOCUS | WM_KILLFOCUS | WM_MOUSELEAVE | WM_LBUTTONUP => {
+        BM_SETCHECK | BM_SETSTATE | BM_SETSTYLE | WM_ENABLE | WM_SETTEXT | WM_SETFOCUS | WM_KILLFOCUS | WM_MOUSELEAVE | WM_LBUTTONUP | WM_LBUTTONDOWN | WM_KEYDOWN | WM_KEYUP => {
             let r = DefSubclassProc(h, msg, wp, lp);
             InvalidateRect(h, null(), 0);
             r
@@ -549,9 +589,15 @@ unsafe fn paint_group(h: HWND, dc: HDC) {
     let mut tm: TEXTMETRICW = std::mem::zeroed();
     GetTextMetricsW(dc, &mut tm);
     let top = tm.tmHeight / 2;
-    let br = CreateSolidBrush(p.line);
-    FrameRect(dc, &rect(0, top, rc.right, rc.bottom), br);
-    DeleteObject(br as _);
+    if modern() {
+        if let Some(g) = G::new(dc) {
+            g.round_outline(&rect(0, top, rc.right - 1, rc.bottom - 1), sc(8, d), argb(p.line, 255), 1.0);
+        }
+    } else {
+        let br = CreateSolidBrush(p.line);
+        FrameRect(dc, &rect(0, top, rc.right, rc.bottom), br);
+        DeleteObject(br as _);
+    }
     let text = get_text(h);
     let t: Vec<u16> = text.encode_utf16().collect();
     if !t.is_empty() {
@@ -569,8 +615,16 @@ unsafe fn paint_group(h: HWND, dc: HDC) {
 }
 
 unsafe fn paint_button(h: HWND, hdc: HDC) {
+    if let Some(f) = painter_of(h) {
+        f(h, hdc);
+        return;
+    }
     if GetWindowLongW(h, GWL_STYLE) as u32 & 0xF == 7 {
         paint_group(h, hdc);
+        return;
+    }
+    if GetWindowLongW(h, GWL_STYLE) as u32 & 0xF <= 1 {
+        paint_push(h, hdc);
         return;
     }
     let p = pal();
@@ -582,6 +636,8 @@ unsafe fn paint_button(h: HWND, hdc: HDC) {
     let ob = SelectObject(dc, bmp as _);
     let (bg, _) = brushes();
     FillRect(dc, &rc, bg);
+    // 父視窗的背景（放在卡片上時，四周才會是卡片的顏色）
+    DrawThemeParentBackground(h, dc, &rc);
     let font = SendMessageW(h, WM_GETFONT, 0, 0) as HFONT;
     let of = SelectObject(dc, font as _);
     SetBkMode(dc, TRANSPARENT as _);
@@ -616,30 +672,43 @@ unsafe fn paint_button(h: HWND, hdc: HDC) {
         let state = SendMessageW(h, BM_GETSTATE, 0, 0) as u32;
         let pressed = state & BST_PUSHED != 0;
         let hot = state & BST_HOT != 0;
-        let base = if !enabled { 4 } else if pressed { 3 } else if hot { 2 } else { 1 };
-        let st = base + if checked { 4 } else { 0 };
-        let part = if radio { 2 } else { 3 }; // BP_RADIOBUTTON／BP_CHECKBOX
-        let box_sz = sc(13, d);
-        let by = (ht - box_sz) / 2;
-        let br = rect(0, by, box_sz, by + box_sz);
-        let cls = w(if p.dark { "DarkMode_Explorer::Button" } else { "Button" });
-        let mut th = OpenThemeData(h, cls.as_ptr());
-        if th == 0 {
-            th = OpenThemeData(h, w("Button").as_ptr());
-        }
-        if th != 0 {
-            DrawThemeBackground(th, dc, part, st, &br, null());
-            CloseThemeData(th);
+        let switch = kind_of(h) == KIND_SWITCH;
+        let mark = if modern() || switch {
+            draw_check(dc, d, ht, w_, radio, switch, checked, SendMessageW(h, BM_GETCHECK, 0, 0) == BST_INDETERMINATE as isize, enabled, hot, pressed, &p)
         } else {
-            let mut r = br;
-            DrawFrameControl(dc, &mut r, DFC_BUTTON, if radio { DFCS_BUTTONRADIO } else { DFCS_BUTTONCHECK } | if checked { DFCS_CHECKED } else { 0 });
-        }
-        let mut tr_ = rect(box_sz + sc(6, d), 0, w_, ht);
+            // 傳統樣式：系統主題的勾選框、選項鈕
+            let base = if !enabled { 4 } else if pressed { 3 } else if hot { 2 } else { 1 };
+            let st = base + if checked { 4 } else { 0 };
+            let part = if radio { 2 } else { 3 }; // BP_RADIOBUTTON／BP_CHECKBOX
+            let box_sz = sc(13, d);
+            let by = (ht - box_sz) / 2;
+            let br = rect(0, by, box_sz, by + box_sz);
+            let cls = w(if p.dark { "DarkMode_Explorer::Button" } else { "Button" });
+            let mut th = OpenThemeData(h, cls.as_ptr());
+            if th == 0 {
+                th = OpenThemeData(h, w("Button").as_ptr());
+            }
+            if th != 0 {
+                DrawThemeBackground(th, dc, part, st, &br, null());
+                CloseThemeData(th);
+            } else {
+                let mut r = br;
+                DrawFrameControl(dc, &mut r, DFC_BUTTON, if radio { DFCS_BUTTONRADIO } else { DFCS_BUTTONCHECK } | if checked { DFCS_CHECKED } else { 0 });
+            }
+            box_sz - sc(2, d)
+        };
+        let mut tr_ = rect(mark + sc(8, d), 0, w_, ht);
         SetTextColor(dc, if enabled { p.text } else { p.dim });
-        if !t.is_empty() {
+        if !t.is_empty() && !switch {
             DrawTextW(dc, t.as_ptr(), t.len() as i32, &mut tr_, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
         }
-        if GetFocus() == h && SendMessageW(h, WM_QUERYUISTATE, 0, 0) as u32 & UISF_HIDEFOCUS == 0 {
+        let focus = GetFocus() == h && SendMessageW(h, WM_QUERYUISTATE, 0, 0) as u32 & UISF_HIDEFOCUS == 0;
+        if focus && switch {
+            if let Some(g) = G::new(dc) {
+                g.round_outline(&rect(w_ - mark - sc(3, d), (ht - sc(20, d)) / 2 - sc(3, d), w_ - 1, (ht + sc(20, d)) / 2 + sc(2, d)), sc(13, d), argb(p.accent, 255), 1.5);
+            }
+        }
+        if focus && !switch && !t.is_empty() {
             let mut sz: SIZE = std::mem::zeroed();
             GetTextExtentPoint32W(dc, t.as_ptr(), t.len() as i32, &mut sz);
             let fr = rect(tr_.left - 2, (ht - sz.cy) / 2 - 1, tr_.left + sz.cx + 2, (ht + sz.cy) / 2 + 1);
@@ -651,4 +720,553 @@ unsafe fn paint_button(h: HWND, hdc: HDC) {
     SelectObject(dc, ob);
     DeleteObject(bmp as _);
     DeleteDC(dc);
+}
+
+// ───────────── 現代樣式：圓角按鈕、勾選框、開關、下拉、輸入框、滑桿 ─────────────
+// 使用者可以在「偏好設定 › 外觀」切回傳統樣式（系統主題畫的控制項）。
+// 切換後新開的視窗才會換；已經開著的視窗維持原樣。
+
+/// 控制項樣式的設定值：modern（預設）或 classic
+pub fn style_mode() -> String {
+    let v = crate::appcfg::ext("ctl_style", "modern");
+    if v == "classic" {
+        v
+    } else {
+        "modern".into()
+    }
+}
+
+/// 0＝還沒讀設定、1＝現代、2＝傳統（重畫時一直會問，不要每次都去讀設定）
+static STYLE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// 現在是不是現代樣式
+pub fn modern() -> bool {
+    match STYLE.load(std::sync::atomic::Ordering::Relaxed) {
+        1 => true,
+        2 => false,
+        _ => {
+            let m = style_mode() != "classic";
+            STYLE.store(if m { 1 } else { 2 }, std::sync::atomic::Ordering::Relaxed);
+            m
+        }
+    }
+}
+
+/// 設定改了：下次再問時重新讀
+pub fn style_changed() {
+    STYLE.store(0, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// 視窗建立之後才加的控制項（偏好設定換頁時的標籤）：補套一次外觀
+pub fn apply_control(h: HWND) {
+    skin_control(h);
+}
+
+/// 外觀完全交給別處畫的按鈕（待機畫面的背景圖磚、關鍵字小方塊）。它還是一個系統按鈕：鍵盤操作、
+/// 給螢幕閱讀程式的名稱（視窗文字）和狀態（有沒有選取、焦點在不在）都照舊，只有畫面由登記的函式畫
+pub type Painter = unsafe fn(HWND, HDC);
+const PAINT_PROP: &str = "AmberPaint";
+
+pub fn set_painter(h: HWND, f: Painter) {
+    unsafe {
+        SetPropW(h, w(PAINT_PROP).as_ptr(), f as usize as HANDLE);
+        SetWindowSubclass(h, Some(button_proc), 1, 0);
+    }
+}
+
+fn painter_of(h: HWND) -> Option<Painter> {
+    let p = unsafe { GetPropW(h, w(PAINT_PROP).as_ptr()) } as usize;
+    // 這個屬性只有 set_painter 會寫，裡面一定是它收到的那個函式
+    (p != 0).then(|| unsafe { std::mem::transmute::<usize, Painter>(p) })
+}
+
+/// 滑鼠是不是正停在這個按鈕上（給自己畫外觀的按鈕用）
+pub fn button_hot(h: HWND) -> bool {
+    unsafe { SendMessageW(h, BM_GETSTATE, 0, 0) as u32 & BST_HOT != 0 }
+}
+
+/// 讓自己的容器視窗（要有 WS_EX_CLIENTEDGE）有和輸入框一樣的圓角外框
+pub fn frame_like_edit(h: HWND) {
+    if modern() {
+        unsafe {
+            SetWindowSubclass(h, Some(edit_proc), 4, 0);
+        }
+    }
+}
+
+/// 控制項的外觀種類，記在視窗屬性上（對話框自己指定；沒指定就看控制項的樣式）
+const KIND_PROP: &str = "AmberKind";
+/// 主要按鈕（強調色）
+pub const KIND_PRIMARY: isize = 1;
+/// 分頁標籤（沒選中的）
+pub const KIND_TAB: isize = 2;
+/// 分頁標籤（選中的）
+pub const KIND_TAB_ON: isize = 3;
+/// 開關（勾選框畫成開關，靠右，不畫文字；文字留給螢幕閱讀程式）
+pub const KIND_SWITCH: isize = 4;
+/// 沒有底色的文字按鈕
+pub const KIND_GHOST: isize = 5;
+/// 分頁標籤（沒選中、但裡面有符合搜尋的項目）：文字用強調色
+pub const KIND_TAB_HIT: isize = 6;
+/// 清除／關閉用的小按鈕：畫一個 ×，不畫文字（文字留給螢幕閱讀程式）
+pub const KIND_CLOSE: isize = 7;
+
+pub fn set_kind(h: HWND, kind: isize) {
+    unsafe {
+        SetPropW(h, w(KIND_PROP).as_ptr(), kind as HANDLE);
+        InvalidateRect(h, null(), 0);
+    }
+}
+
+fn kind_of(h: HWND) -> isize {
+    unsafe { GetPropW(h, w(KIND_PROP).as_ptr()) as isize }
+}
+
+/// 顏色的亮度（0～1）
+fn luma(c: COLORREF) -> f32 {
+    ((c & 0xFF) as f32 * 0.299 + ((c >> 8) & 0xFF) as f32 * 0.587 + ((c >> 16) & 0xFF) as f32 * 0.114) / 255.0
+}
+
+/// 放在強調色上面的文字顏色：強調色亮就用深色字，暗就用白字
+pub fn on_accent(accent: COLORREF) -> COLORREF {
+    if luma(accent) > 0.55 {
+        mix(accent, 0x000000, 0.78)
+    } else {
+        0x00FF_FFFF
+    }
+}
+
+/// 卡片（偏好設定裡一組設定的底）的顏色
+pub fn card_color() -> COLORREF {
+    let p = pal();
+    if p.dark {
+        mix(p.bg, p.text, 0.05)
+    } else {
+        mix(p.bg, 0x00FF_FFFF, 0.6)
+    }
+}
+
+/// 畫勾選框、選項鈕或開關，回傳圖形佔的寬度。開關靠右，其他靠左
+#[allow(clippy::too_many_arguments)]
+unsafe fn draw_check(dc: HDC, d: u32, ht: i32, w_: i32, radio: bool, switch: bool, checked: bool, mixed: bool, enabled: bool, hot: bool, pressed: bool, p: &Pal) -> i32 {
+    let Some(g) = G::new(dc) else { return sc(16, d) };
+    let on = if enabled { p.accent } else { mix(p.bg, p.text, 0.3) };
+    let on = if pressed { mix(on, p.bg, 0.2) } else if hot && enabled { mix(on, 0x00FF_FFFF, 0.12) } else { on };
+    let edge = mix(p.bg, p.text, if !enabled { 0.25 } else if hot { 0.75 } else { 0.5 });
+    if switch {
+        let (tw, th) = (sc(38, d), sc(20, d));
+        let (x, y) = (w_ - tw - 1, (ht - th) / 2);
+        let track = rect(x, y, x + tw, y + th);
+        if checked {
+            g.round_rect(&track, th / 2, argb(on, 255));
+        } else {
+            g.round_rect(&track, th / 2, argb(mix(p.bg, p.text, if hot { 0.34 } else { 0.26 }), 255));
+        }
+        let r = th / 2 - sc(3, d);
+        let cx = if checked { x + tw - th / 2 } else { x + th / 2 };
+        g.circle(cx, y + th / 2, r, argb(if checked { on_accent(on) } else { mix(p.bg, p.text, 0.92) }, 255));
+        return tw;
+    }
+    let sz = sc(16, d);
+    let y = (ht - sz) / 2;
+    let b = rect(0, y, sz, y + sz);
+    if radio {
+        let (cx, cy, r) = (sz / 2, y + sz / 2, sz / 2);
+        if checked {
+            g.circle(cx, cy, r, argb(on, 255));
+            g.circle(cx, cy, (r * 2 / 5).max(2), argb(on_accent(on), 255));
+        } else {
+            g.ring(cx, cy, r - 1, argb(edge, 255), 1.5);
+        }
+    } else if checked || mixed {
+        g.round_rect(&b, sc(4, d), argb(on, 255));
+        let c = argb(on_accent(on), 255);
+        let u = sz as f32 / 16.0;
+        let pt = |x: f32, yy: f32| ((x * u).round() as i32, y + (yy * u).round() as i32);
+        if mixed && !checked {
+            let (a, e) = (pt(4.0, 8.0), pt(12.0, 8.0));
+            g.line(a.0, a.1, e.0, e.1, c, 1.8 * u);
+        } else {
+            let (a, m, e) = (pt(3.6, 8.4), pt(6.6, 11.3), pt(12.4, 4.9));
+            g.line(a.0, a.1, m.0, m.1, c, 1.8 * u);
+            g.line(m.0, m.1, e.0, e.1, c, 1.8 * u);
+        }
+    } else {
+        g.round_outline(&rect(0, y, sz - 1, y + sz - 1), sc(4, d), argb(edge, 255), 1.5);
+    }
+    sz
+}
+
+/// 一般按鈕：圓角；主要按鈕用強調色；分頁標籤是膠囊形
+unsafe fn paint_push(h: HWND, hdc: HDC) {
+    let p = pal();
+    let mut rc: RECT = std::mem::zeroed();
+    GetClientRect(h, &mut rc);
+    let (w_, ht) = (rc.right.max(1), rc.bottom.max(1));
+    let dc = CreateCompatibleDC(hdc);
+    let bmp = CreateCompatibleBitmap(hdc, w_, ht);
+    let ob = SelectObject(dc, bmp as _);
+    let (bg, _) = brushes();
+    FillRect(dc, &rc, bg);
+    DrawThemeParentBackground(h, dc, &rc);
+    let d = dpi_of(h);
+    let kind = kind_of(h);
+    let enabled = IsWindowEnabled(h) != 0;
+    let state = SendMessageW(h, BM_GETSTATE, 0, 0) as u32;
+    let (pressed, hot) = (state & BST_PUSHED != 0, state & BST_HOT != 0 && enabled);
+    let focus = GetFocus() == h && SendMessageW(h, WM_QUERYUISTATE, 0, 0) as u32 & UISF_HIDEFOCUS == 0;
+    // （底色, 框線, 文字）；None＝不畫
+    let plain = mix(p.bg, p.text, if p.dark { 0.11 } else { 0.05 });
+    let (fill, edge, text) = match kind {
+        KIND_PRIMARY if enabled => {
+            let a = if pressed { mix(p.accent, p.bg, 0.2) } else if hot { mix(p.accent, 0x00FF_FFFF, 0.14) } else { p.accent };
+            (Some(a), None, on_accent(a))
+        }
+        KIND_TAB_ON => (Some(p.sel), None, p.text),
+        KIND_TAB | KIND_GHOST | KIND_TAB_HIT | KIND_CLOSE => {
+            let f = if pressed { Some(mix(p.bg, p.text, 0.14)) } else if hot { Some(mix(p.bg, p.text, 0.09)) } else { None };
+            let t = if kind == KIND_TAB_HIT {
+                p.accent
+            } else if hot || kind == KIND_GHOST {
+                p.text
+            } else {
+                p.dim
+            };
+            (f, None, t)
+        }
+        _ => {
+            let f = if !enabled { mix(p.bg, p.text, 0.05) } else if pressed { mix(plain, p.bg, 0.35) } else if hot { mix(plain, p.text, 0.08) } else { plain };
+            (Some(f), Some(mix(p.bg, p.text, if p.dark { 0.2 } else { 0.18 })), if enabled { p.text } else { p.dim })
+        }
+    };
+    let radius = if matches!(kind, KIND_TAB | KIND_TAB_ON | KIND_TAB_HIT) { ht / 2 } else { sc(7, d) };
+    if let Some(g) = G::new(dc) {
+        if let Some(f) = fill {
+            g.round_rect(&rc, radius, argb(f, 255));
+        }
+        if let Some(e) = edge {
+            g.round_outline(&rect(0, 0, w_ - 1, ht - 1), radius, argb(e, 255), 1.0);
+        }
+        if focus {
+            g.round_outline(&rect(1, 1, w_ - 2, ht - 2), (radius - 1).max(1), argb(if kind == KIND_PRIMARY { on_accent(p.accent) } else { p.accent }, 255), 1.5);
+        }
+        if kind == KIND_CLOSE {
+            // 畫在正中間的 ×
+            let (cx, cy, a) = (w_ / 2, ht / 2, sc(4, d));
+            let c = argb(text, 255);
+            g.line(cx - a, cy - a, cx + a, cy + a, c, 1.6);
+            g.line(cx - a, cy + a, cx + a, cy - a, c, 1.6);
+        }
+    }
+    let font = SendMessageW(h, WM_GETFONT, 0, 0) as HFONT;
+    let of = SelectObject(dc, font as _);
+    SetBkMode(dc, TRANSPARENT as _);
+    SetTextColor(dc, text);
+    let t: Vec<u16> = get_text(h).encode_utf16().collect();
+    if !t.is_empty() && kind != KIND_CLOSE {
+        let st = GetWindowLongW(h, GWL_STYLE) as u32;
+        let pad = sc(6, d);
+        let mut tr_ = rect(pad, 0, w_ - pad, ht);
+        let align = match st & 0x300 {
+            0x100 => DT_LEFT,
+            0x200 => DT_RIGHT,
+            _ => DT_CENTER,
+        };
+        // 分頁標籤的文字是分頁名稱，裡面的 & 就是 &（一般按鈕的 & 是快速鍵記號）
+        let align = if matches!(kind, KIND_TAB | KIND_TAB_ON | KIND_TAB_HIT) { align | DT_NOPREFIX } else { align };
+        if st & BS_MULTILINE as u32 != 0 {
+            // 多行：先量高度再垂直置中
+            let mut m = tr_;
+            DrawTextW(dc, t.as_ptr(), t.len() as i32, &mut m, align | DT_WORDBREAK | DT_CALCRECT);
+            let hh = m.bottom - m.top;
+            tr_.top = ((ht - hh) / 2).max(0);
+            DrawTextW(dc, t.as_ptr(), t.len() as i32, &mut tr_, align | DT_WORDBREAK);
+        } else {
+            DrawTextW(dc, t.as_ptr(), t.len() as i32, &mut tr_, align | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        }
+    }
+    BitBlt(hdc, 0, 0, w_, ht, dc, 0, 0, SRCCOPY);
+    SelectObject(dc, of);
+    SelectObject(dc, ob);
+    DeleteObject(bmp as _);
+    DeleteDC(dc);
+}
+
+/// 下拉選單（只能選的那種）：資料 bit0＝滑鼠在上面
+unsafe extern "system" fn combo_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _id: usize, data: usize) -> LRESULT {
+    match msg {
+        WM_PAINT => {
+            let mut ps: PAINTSTRUCT = std::mem::zeroed();
+            let dc = BeginPaint(h, &mut ps);
+            paint_combo(h, dc, data & 1 != 0);
+            EndPaint(h, &ps);
+            0
+        }
+        WM_PRINTCLIENT => {
+            paint_combo(h, wp as HDC, false);
+            0
+        }
+        WM_ERASEBKGND => 1,
+        WM_MOUSEMOVE => {
+            if data & 1 == 0 {
+                SetWindowSubclass(h, Some(combo_proc), 3, 1);
+                let mut tme = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
+                TrackMouseEvent(&mut tme);
+                InvalidateRect(h, null(), 0);
+            }
+            DefSubclassProc(h, msg, wp, lp)
+        }
+        WM_MOUSELEAVE => {
+            SetWindowSubclass(h, Some(combo_proc), 3, 0);
+            InvalidateRect(h, null(), 0);
+            DefSubclassProc(h, msg, wp, lp)
+        }
+        WM_NCDESTROY => {
+            RemoveWindowSubclass(h, Some(combo_proc), 3);
+            DefSubclassProc(h, msg, wp, lp)
+        }
+        // 這些會改變外觀：系統處理完後整個重畫
+        WM_SETFOCUS | WM_KILLFOCUS | WM_ENABLE | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_KEYDOWN | WM_KEYUP | WM_CHAR | WM_MOUSEWHEEL | WM_SETTEXT | WM_CAPTURECHANGED | WM_COMMAND | CB_SETCURSEL | CB_SHOWDROPDOWN
+        | CB_RESETCONTENT | CB_ADDSTRING | CB_DELETESTRING | CB_INSERTSTRING | CB_SELECTSTRING => {
+            let r = DefSubclassProc(h, msg, wp, lp);
+            InvalidateRect(h, null(), 0);
+            r
+        }
+        _ => DefSubclassProc(h, msg, wp, lp),
+    }
+}
+
+unsafe fn paint_combo(h: HWND, hdc: HDC, hot: bool) {
+    let p = pal();
+    let mut rc: RECT = std::mem::zeroed();
+    GetClientRect(h, &mut rc);
+    let (w_, ht) = (rc.right.max(1), rc.bottom.max(1));
+    let dc = CreateCompatibleDC(hdc);
+    let bmp = CreateCompatibleBitmap(hdc, w_, ht);
+    let ob = SelectObject(dc, bmp as _);
+    let (bg, _) = brushes();
+    FillRect(dc, &rc, bg);
+    DrawThemeParentBackground(h, dc, &rc);
+    let d = dpi_of(h);
+    let enabled = IsWindowEnabled(h) != 0;
+    let open = SendMessageW(h, CB_GETDROPPEDSTATE, 0, 0) != 0;
+    let focus = GetFocus() == h;
+    let fill = if !enabled { mix(p.bg, p.text, 0.04) } else if hot || open { mix(p.ctl, p.text, 0.06) } else { p.ctl };
+    let edge = if (focus || open) && enabled { p.accent } else { mix(p.bg, p.text, if hot { 0.4 } else { 0.25 }) };
+    if let Some(g) = G::new(dc) {
+        g.round_rect(&rc, sc(7, d), argb(fill, 255));
+        g.round_outline(&rect(0, 0, w_ - 1, ht - 1), sc(7, d), argb(edge, 255), 1.0);
+        // 箭頭
+        let (cx, cy, a) = (w_ - sc(15, d), ht / 2, sc(4, d));
+        let c = argb(if enabled { mix(p.dim, p.text, if hot { 0.7 } else { 0.2 }) } else { p.dim }, 255);
+        let wd = 1.5 * d as f32 / 96.0;
+        g.line(cx - a, cy - a / 2, cx, cy + a / 2, c, wd);
+        g.line(cx, cy + a / 2, cx + a, cy - a / 2, c, wd);
+    }
+    let cur = SendMessageW(h, CB_GETCURSEL, 0, 0);
+    if cur >= 0 {
+        let len = SendMessageW(h, CB_GETLBTEXTLEN, cur as usize, 0);
+        if len > 0 {
+            let mut buf = vec![0u16; len as usize + 1];
+            SendMessageW(h, CB_GETLBTEXT, cur as usize, buf.as_mut_ptr() as isize);
+            let font = SendMessageW(h, WM_GETFONT, 0, 0) as HFONT;
+            let of = SelectObject(dc, font as _);
+            SetBkMode(dc, TRANSPARENT as _);
+            SetTextColor(dc, if enabled { p.text } else { p.dim });
+            let mut tr_ = rect(sc(10, d), 0, w_ - sc(28, d), ht);
+            DrawTextW(dc, buf.as_ptr(), len as i32, &mut tr_, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+            SelectObject(dc, of);
+        }
+    }
+    BitBlt(hdc, 0, 0, w_, ht, dc, 0, 0, SRCCOPY);
+    SelectObject(dc, ob);
+    DeleteObject(bmp as _);
+    DeleteDC(dc);
+}
+
+thread_local! {
+    /// 輸入框沒填時顯示的提示文字（視窗代碼 → 文字）。系統內建的提示在深色主題下太暗、看不清楚，所以自己畫
+    static CUES: std::cell::RefCell<std::collections::HashMap<isize, Vec<u16>>> = std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// 設定輸入框沒填時顯示的提示文字。現代樣式自己畫（顏色跟著主題的次要文字色）；傳統樣式用系統內建的
+pub fn set_cue(h: HWND, text: &str) {
+    if h.is_null() {
+        return;
+    }
+    if modern() {
+        CUES.with(|c| c.borrow_mut().insert(h as isize, text.encode_utf16().collect()));
+        unsafe {
+            // 提示是 edit_proc 畫的：還沒套用外觀的輸入框先裝上（重複裝沒有影響）
+            SetWindowSubclass(h, Some(edit_proc), 4, 0);
+            InvalidateRect(h, null(), 1);
+        }
+    } else {
+        let t = w(text);
+        unsafe {
+            SendMessageW(h, EM_SETCUEBANNER, 1, t.as_ptr() as isize);
+        }
+    }
+}
+
+/// 輸入框是空的而且有提示文字：畫上去
+unsafe fn paint_cue(h: HWND) {
+    if GetWindowTextLengthW(h) != 0 {
+        return;
+    }
+    let Some(t) = CUES.with(|c| c.borrow().get(&(h as isize)).cloned()) else { return };
+    if t.is_empty() {
+        return;
+    }
+    let p = pal();
+    let dc = GetDC(h);
+    if dc.is_null() {
+        return;
+    }
+    // 文字要畫在輸入框自己排字的那個範圍裡
+    let mut r: RECT = std::mem::zeroed();
+    SendMessageW(h, EM_GETRECT, 0, &mut r as *mut RECT as isize);
+    let of = SelectObject(dc, SendMessageW(h, WM_GETFONT, 0, 0) as HGDIOBJ);
+    SetBkMode(dc, TRANSPARENT as _);
+    // 比次要文字再亮一點：深色主題下對比約 4.8:1，看得清楚，又和真正輸入的字分得出來
+    SetTextColor(dc, mix(p.dim, p.text, 0.2));
+    DrawTextW(dc, t.as_ptr(), t.len() as i32, &mut r, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+    SelectObject(dc, of);
+    ReleaseDC(h, dc);
+}
+
+/// 輸入框：系統畫完邊框後，把邊框那一圈改畫成圓角（有焦點時用強調色）；沒填時畫提示文字
+unsafe extern "system" fn edit_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT {
+    match msg {
+        WM_NCPAINT => {
+            let r = DefSubclassProc(h, msg, wp, lp);
+            paint_edit_frame(h);
+            r
+        }
+        WM_PAINT => {
+            let r = DefSubclassProc(h, msg, wp, lp);
+            paint_cue(h);
+            r
+        }
+        WM_SETFOCUS | WM_KILLFOCUS | WM_ENABLE => {
+            let r = DefSubclassProc(h, msg, wp, lp);
+            RedrawWindow(h, null(), null_mut(), RDW_FRAME | RDW_INVALIDATE | RDW_NOCHILDREN);
+            r
+        }
+        // 內容從有變沒有、從沒有變有時，輸入框自己只重畫文字那一小塊：整個重畫，提示文字才會出現或清乾淨
+        WM_CHAR | WM_KEYDOWN | WM_SETTEXT | WM_CUT | WM_PASTE | WM_CLEAR | WM_UNDO => {
+            let before = GetWindowTextLengthW(h);
+            let r = DefSubclassProc(h, msg, wp, lp);
+            if (before == 0) != (GetWindowTextLengthW(h) == 0) && CUES.with(|c| c.borrow().contains_key(&(h as isize))) {
+                InvalidateRect(h, null(), 1);
+            }
+            r
+        }
+        WM_NCDESTROY => {
+            CUES.with(|c| c.borrow_mut().remove(&(h as isize)));
+            RemoveWindowSubclass(h, Some(edit_proc), 4);
+            DefSubclassProc(h, msg, wp, lp)
+        }
+        _ => DefSubclassProc(h, msg, wp, lp),
+    }
+}
+
+unsafe fn paint_edit_frame(h: HWND) {
+    let mut wr: RECT = std::mem::zeroed();
+    GetWindowRect(h, &mut wr);
+    let (w_, ht) = (wr.right - wr.left, wr.bottom - wr.top);
+    let mut pt = POINT { x: 0, y: 0 };
+    ClientToScreen(h, &mut pt);
+    // 邊框有多粗：看工作區離視窗左上角多遠（沒有邊框的輸入框不用畫）。
+    // 捲軸在左邊的輸入框，左邊量到的會多一個捲軸的寬度，所以取左、上兩個裡小的那個
+    let b = (pt.x - wr.left).min(pt.y - wr.top);
+    if b <= 0 || w_ <= b * 2 || ht <= b * 2 {
+        return;
+    }
+    let (bx, by) = (b, b);
+    let p = pal();
+    let d = dpi_of(h);
+    let dc = GetWindowDC(h);
+    if dc.is_null() {
+        return;
+    }
+    // 只畫最外面那一圈邊框；圈裡面（文字和捲軸都在這個範圍裡）整塊排除，不會畫到
+    ExcludeClipRect(dc, bx, by, w_ - bx, ht - by);
+    let full = rect(0, 0, w_, ht);
+    let (bg, _) = brushes();
+    FillRect(dc, &full, bg);
+    // DrawThemeParentBackground 把 DC 的原點當成「工作區」的左上角；這個 DC 是整個視窗的，
+    // 先把原點移到工作區再呼叫，父視窗的底（卡片、側欄的顏色）才不會偏掉一個邊框的寬度
+    let mut old = POINT { x: 0, y: 0 };
+    SetViewportOrgEx(dc, bx, by, &mut old);
+    DrawThemeParentBackground(h, dc, &rect(-bx, -by, w_ - bx, ht - by));
+    SetViewportOrgEx(dc, old.x, old.y, null_mut());
+    let focus = GetFocus() == h && IsWindowEnabled(h) != 0;
+    if let Some(g) = G::new(dc) {
+        let r = sc(5, d).min(bx.min(by) * 3);
+        g.round_rect(&full, r, argb(p.ctl, 255));
+        g.round_outline(&rect(0, 0, w_ - 1, ht - 1), r, argb(if focus { p.accent } else { mix(p.bg, p.text, 0.25) }, 255), 1.0);
+    }
+    ReleaseDC(h, dc);
+}
+
+/// 滑桿：軌道是一條圓角線（左邊到圓鈕塗強調色），圓鈕是實心圓
+unsafe fn draw_trackbar(cd: &NMCUSTOMDRAW) -> LRESULT {
+    const TBCD_THUMB: usize = 2;
+    const TBCD_CHANNEL: usize = 3;
+    const TBM_GETTHUMBRECT: u32 = WM_USER + 25;
+    match cd.dwDrawStage {
+        CDDS_PREPAINT => CDRF_NOTIFYITEMDRAW as LRESULT,
+        CDDS_ITEMPREPAINT => {
+            let h = cd.hdr.hwndFrom;
+            let p = pal();
+            let d = dpi_of(h);
+            let enabled = IsWindowEnabled(h) != 0;
+            let vertical = GetWindowLongW(h, GWL_STYLE) as u32 & TBS_VERT != 0;
+            let Some(g) = G::new(cd.hdc) else { return CDRF_DODEFAULT as LRESULT };
+            let accent = if enabled { p.accent } else { mix(p.bg, p.text, 0.35) };
+            match cd.dwItemSpec {
+                TBCD_CHANNEL => {
+                    let mut th: RECT = std::mem::zeroed();
+                    SendMessageW(h, TBM_GETTHUMBRECT, 0, &mut th as *mut RECT as isize);
+                    let t = sc(4, d);
+                    let track = argb(mix(p.bg, p.text, 0.24), 255);
+                    // 範圍跨過 0 的滑桿（亮度 -100～100、等化器）：從 0 的位置塗到圓鈕；其他的從最小值那一頭塗起
+                    let (min, max) = (SendMessageW(h, TBM_GETRANGEMIN, 0, 0) as i32, SendMessageW(h, TBM_GETRANGEMAX, 0, 0) as i32);
+                    let zero = (min < 0 && max > 0).then(|| (-min) as f32 / (max - min) as f32);
+                    if vertical {
+                        let cx = (cd.rc.left + cd.rc.right) / 2;
+                        let r = rect(cx - t / 2, cd.rc.top, cx - t / 2 + t, cd.rc.bottom);
+                        g.round_rect(&r, t / 2, track);
+                        if let Some(z) = zero {
+                            let zy = r.top + ((r.bottom - r.top) as f32 * z) as i32;
+                            let mid = ((th.top + th.bottom) / 2).clamp(r.top, r.bottom);
+                            if (mid - zy).abs() > t / 2 {
+                                g.round_rect(&rect(r.left, zy.min(mid), r.right, zy.max(mid)), t / 2, argb(accent, 255));
+                            }
+                        }
+                    } else {
+                        let cy = (cd.rc.top + cd.rc.bottom) / 2;
+                        let r = rect(cd.rc.left, cy - t / 2, cd.rc.right, cy - t / 2 + t);
+                        g.round_rect(&r, t / 2, track);
+                        let mid = ((th.left + th.right) / 2).clamp(r.left, r.right);
+                        let from = zero.map_or(r.left, |z| r.left + ((r.right - r.left) as f32 * z) as i32);
+                        if (mid - from).abs() > t / 2 || zero.is_none() {
+                            g.round_rect(&rect(from.min(mid), r.top, from.max(mid), r.bottom), t / 2, argb(accent, 255));
+                        }
+                    }
+                    CDRF_SKIPDEFAULT as LRESULT
+                }
+                TBCD_THUMB => {
+                    let (cx, cy) = ((cd.rc.left + cd.rc.right) / 2, (cd.rc.top + cd.rc.bottom) / 2);
+                    let r = ((cd.rc.right - cd.rc.left).min(cd.rc.bottom - cd.rc.top) / 2).clamp(sc(5, d), sc(9, d));
+                    let c = if cd.uItemState & (CDIS_SELECTED | CDIS_HOT) != 0 { mix(accent, 0x00FF_FFFF, 0.18) } else { accent };
+                    g.circle(cx, cy, r, argb(c, 255));
+                    CDRF_SKIPDEFAULT as LRESULT
+                }
+                _ => CDRF_DODEFAULT as LRESULT,
+            }
+        }
+        _ => CDRF_DODEFAULT as LRESULT,
+    }
 }

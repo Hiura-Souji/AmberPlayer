@@ -19,7 +19,7 @@ When a video has no subtitles, the dialogue is turned into subtitles on your own
 | Whisper standard (465 MB) | Balance of speed and quality |
 | Whisper high quality (547 MB) | Most accurate; needs a faster PC, an NVIDIA GPU is recommended |
 
-Choose it in «Preferences › AI subtitles & vocal removal», where the language can be set as well. «Right-click › Subtitles › AI subtitles & translation › AI subtitle settings» opens that page directly.
+Choose it in «Preferences › AI & danmaku › AI subtitles & vocal removal», where the language can be set as well. «Right-click › Subtitles › AI subtitles & translation › AI subtitle settings» opens that page directly.
 
 ## Translating at the same time
 

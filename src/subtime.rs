@@ -158,7 +158,7 @@ pub fn open() {
         }
         put(create_ctrl(win, "STATIC", &tr("st.mode"), 0, 0, 0, font), 16, 202, 120, 24);
         let mode = put(create_ctrl(win, "COMBOBOX", "", WS_TABSTOP | WS_VSCROLL | 0x3, 0, IDC_MODE, font), 140, 198, 346, 200);
-        for k in ["st.m_shift", "st.m_fps", "st.m_merge", "st.m_auto"] {
+        for k in ["st.m_shift", "st.m_fps", "st.m_merge", "st.m_auto", "st.m_auto1"] {
             let t = w(&tr(k));
             SendMessageW(mode, CB_ADDSTRING, 0, t.as_ptr() as isize);
         }
@@ -184,10 +184,23 @@ pub fn open() {
 
 /// 直接開成「自動對時」模式
 pub fn open_auto() {
+    open_mode(MODE_AUTO);
+}
+
+/// 直接開成「自動對時（只有一部影片）」模式
+pub fn open_auto1() {
+    open_mode(MODE_AUTO1);
+}
+
+/// 功能下拉選單的第幾項
+const MODE_AUTO: isize = 3;
+const MODE_AUTO1: isize = 4;
+
+fn open_mode(i: isize) {
     open();
     if let Some(m) = with(|s| s.mode) {
         unsafe {
-            SendMessageW(m, CB_SETCURSEL, 3, 0);
+            SendMessageW(m, CB_SETCURSEL, i as usize, 0);
         }
         mode_changed();
     }
@@ -222,8 +235,8 @@ fn mode() -> isize {
 fn mode_changed() {
     let m = mode();
     let Some((la, lb, a, b, ud, al)) = with(|s| (s.la, s.lb, s.a, s.b, s.use_delay, s.alass)) else { return };
-    unsafe { ShowWindow(al, if m == 0 || m == 3 { SW_SHOW } else { SW_HIDE }) };
-    set_text(al, &tr(if m == 3 { "st.browse" } else { "st.alass" }));
+    unsafe { ShowWindow(al, if m == 0 || m == MODE_AUTO { SW_SHOW } else { SW_HIDE }) };
+    set_text(al, &tr(if m == MODE_AUTO { "st.browse" } else { "st.alass" }));
     let delay = mpv().get_f64("sub-delay").unwrap_or(0.0);
     match m {
         1 => {
@@ -233,7 +246,16 @@ fn mode_changed() {
             set_text(b, "25");
             unsafe { ShowWindow(ud, SW_HIDE) };
         }
-        3 => {
+        MODE_AUTO1 => {
+            // 只有一部影片：A＝要套用字幕的影片（預設為正在播放的）、B＝前後最多找幾秒
+            set_text(la, &tr("st.auto1_media"));
+            set_text(lb, &tr("st.auto1_max"));
+            set_text(a, &mpv().get_str("path").filter(|p| !p.contains("://")).unwrap_or_default());
+            set_text(b, "60");
+            set_text(ud, &tr("st.browse"));
+            unsafe { ShowWindow(ud, SW_SHOW) };
+        }
+        MODE_AUTO => {
             // 自動對時：A＝字幕目前對應的影片、B＝要套用的影片（預設為正在播放的）
             set_text(la, &tr("st.auto_src"));
             set_text(lb, &tr("st.auto_dst"));
@@ -258,7 +280,7 @@ fn mode_changed() {
             unsafe { ShowWindow(ud, SW_SHOW) };
         }
     }
-    set_text(with(|s| s.status).unwrap_or(null_mut()), &tr(["st.hint_shift", "st.hint_fps", "st.hint_merge", "st.hint_auto"][m.clamp(0, 3) as usize]));
+    set_text(with(|s| s.status).unwrap_or(null_mut()), &tr(["st.hint_shift", "st.hint_fps", "st.hint_merge", "st.hint_auto", "st.hint_auto1"][m.clamp(0, 4) as usize]));
 }
 
 fn status(t: &str) {
@@ -281,8 +303,12 @@ fn go() {
         status(&tr("st.no_files"));
         return;
     }
-    if mode() == 3 {
+    if mode() == MODE_AUTO {
         auto_sync(files, a.trim().trim_matches('"').to_string(), b.trim().trim_matches('"').to_string(), load);
+        return;
+    }
+    if mode() == MODE_AUTO1 {
+        auto_sync1(files, a.trim().trim_matches('"').to_string(), b.trim(), load);
         return;
     }
     let mut out: Vec<PathBuf> = Vec::new();
@@ -421,6 +447,37 @@ fn auto_sync(files: Vec<PathBuf>, src: String, dst: String, load: bool) {
     });
 }
 
+/// 「前後最多找幾秒」那一格的內容 → 毫秒：空白＝60 秒，範圍 5～600 秒；不是數字回傳 None
+fn max_offset_ms(text: &str) -> Option<i64> {
+    let t = text.trim().trim_end_matches(['s', 'S', '秒']).trim();
+    if t.is_empty() {
+        return Some(60_000);
+    }
+    let v: f64 = t.parse().ok()?;
+    v.is_finite().then(|| (v.clamp(5.0, 600.0) * 1000.0).round() as i64)
+}
+
+/// 只有一部影片的自動對時：字幕對上影片裡的人聲（背景執行；實驗性）
+fn auto_sync1(files: Vec<PathBuf>, media: String, max: &str, load: bool) {
+    if media.is_empty() || !std::path::Path::new(&media).is_file() {
+        status(&tr("st.auto1_need"));
+        return;
+    }
+    let Some(max_ms) = max_offset_ms(max) else {
+        status(&tr("st.bad_value"));
+        return;
+    };
+    if BUSY.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    status(&tr("as.start"));
+    std::thread::spawn(move || {
+        let r = crate::speechsync::run(&media, &files, max_ms, &|t| post_sync(SyncMsg::Progress(t)));
+        post_sync(SyncMsg::Done(r, load));
+        BUSY.store(false, Ordering::Release);
+    });
+}
+
 fn browse_media(target_b: bool) {
     let v = crate::app::file_dialog(&[&tr("app.filter_media"), &crate::assoc::media_filter(), &tr("app.filter_all"), "*.*"], false);
     if let (Some(p), Some((a, b))) = (v.first(), with(|s| (s.a, s.b))) {
@@ -472,8 +529,8 @@ unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                         }
                     }
                 }
-                IDC_USE_DELAY if mode() == 3 => browse_media(false),
-                IDC_ALASS if mode() == 3 => browse_media(true),
+                IDC_USE_DELAY if matches!(mode(), MODE_AUTO | MODE_AUTO1) => browse_media(false),
+                IDC_ALASS if mode() == MODE_AUTO => browse_media(true),
                 IDC_USE_DELAY => {
                     let d = mpv().get_f64("sub-delay").unwrap_or(0.0);
                     if let Some(a) = with(|s| s.a) {
@@ -524,5 +581,27 @@ unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             0
         }
         _ => DefWindowProcW(h, msg, wp, lp),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::max_offset_ms;
+
+    #[test]
+    fn search_range_field() {
+        assert_eq!(max_offset_ms(""), Some(60_000));
+        assert_eq!(max_offset_ms("  90 "), Some(90_000));
+        assert_eq!(max_offset_ms("120s"), Some(120_000));
+        assert_eq!(max_offset_ms("45 秒"), Some(45_000));
+        assert_eq!(max_offset_ms("12.5"), Some(12_500));
+        // 超出範圍的收進 5～600 秒
+        assert_eq!(max_offset_ms("1"), Some(5_000));
+        assert_eq!(max_offset_ms("-30"), Some(5_000));
+        assert_eq!(max_offset_ms("99999"), Some(600_000));
+        // 不是數字
+        assert_eq!(max_offset_ms("abc"), None);
+        assert_eq!(max_offset_ms("nan"), None);
+        assert_eq!(max_offset_ms("inf"), None);
     }
 }

@@ -124,8 +124,68 @@ fn image_mem(data: &'static [u8]) -> Option<(*mut GpImage, u32, u32)> {
     })
 }
 
+thread_local! {
+    /// 琥珀娘插圖的快取：(路徑, 圖片, 寬, 高)。和待機畫面的圖分開放，才不會互相擠掉；最多留 6 張
+    static KEEP: std::cell::RefCell<Vec<(String, usize, u32, u32)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// 讀取帶透明度的圖片檔（PNG），轉成預乘透明度的點陣圖留在記憶體。
+/// 轉完就放開檔案，更新程式要換檔時不會被占住；讀不到也記下來，不會每次重畫都再試一次
+fn image_keep(path: &str) -> Option<(*mut GpImage, u32, u32)> {
+    if !startup() {
+        return None;
+    }
+    KEEP.with(|c| {
+        if let Some((_, img, w, h)) = c.borrow().iter().find(|x| x.0 == path) {
+            return if *img == 0 { None } else { Some((*img as *mut GpImage, *w, *h)) };
+        }
+        const FMT_32PARGB: i32 = 0x000E_200B;
+        let (mut out, mut w, mut h) = (null_mut::<GpBitmap>(), 0u32, 0u32);
+        unsafe {
+            let wp: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
+            let mut img = null_mut();
+            if GdipLoadImageFromFile(wp.as_ptr(), &mut img) == 0 && !img.is_null() {
+                GdipGetImageWidth(img, &mut w);
+                GdipGetImageHeight(img, &mut h);
+                // 太大的圖不收（附的圖最大 640×960）：使用者換成自己的大圖時不會吃掉一堆記憶體
+                if w == 0 || h == 0 || w > 4096 || h > 4096 || GdipCloneBitmapAreaI(0, 0, w as i32, h as i32, FMT_32PARGB, img as *mut GpBitmap, &mut out) != 0 {
+                    out = null_mut();
+                }
+                GdipDisposeImage(img);
+            }
+            let mut v = c.borrow_mut();
+            if v.len() >= 6 {
+                let (_, old, _, _) = v.remove(0);
+                if old != 0 {
+                    GdipDisposeImage(old as *mut GpImage);
+                }
+            }
+            v.push((path.to_string(), out as usize, w, h));
+        }
+        if out.is_null() {
+            None
+        } else {
+            Some((out as *mut GpImage, w, h))
+        }
+    })
+}
+
+/// 琥珀娘插圖的大小（讀不到回傳 None）
+pub fn keep_size(path: &str) -> Option<(u32, u32)> {
+    image_keep(path).map(|(_, w, h)| (w, h))
+}
+
 /// 把圖片檔等比例縮進 w×h 的點陣（BGRX、由上到下），四周空的地方填 bg；媒體櫃的海報用，可以在背景執行緒呼叫
 pub fn render_image_fit(path: &str, w: i32, h: i32, bg: COLORREF) -> Option<Vec<u32>> {
+    render_image(path, w, h, bg, false)
+}
+
+/// 同上，但把 w×h 填滿（等比例放大、超出的裁掉）；背景圖片的縮圖用
+pub fn render_image_cover(path: &str, w: i32, h: i32, bg: COLORREF) -> Option<Vec<u32>> {
+    render_image(path, w, h, bg, true)
+}
+
+fn render_image(path: &str, w: i32, h: i32, bg: COLORREF, cover: bool) -> Option<Vec<u32>> {
     use windows_sys::Win32::Graphics::Gdi::*;
     if w <= 0 || h <= 0 {
         return None;
@@ -149,7 +209,7 @@ pub fn render_image_fit(path: &str, w: i32, h: i32, bg: COLORREF) -> Option<Vec<
         let b = CreateSolidBrush(bg);
         FillRect(dc, &r, b);
         DeleteObject(b as _);
-        let ok = G::new(dc).is_some_and(|g| g.image_fit(path, &r));
+        let ok = G::new(dc).is_some_and(|g| if cover { g.image_cover(path, &r) } else { g.image_fit(path, &r) });
         GdiFlush();
         let px = ok.then(|| std::slice::from_raw_parts(bits as *const u32, (w * h) as usize).iter().map(|p| p & 0x00FF_FFFF).collect());
         SelectObject(dc, old);
@@ -408,6 +468,15 @@ impl G {
         unsafe {
             GdipSetInterpolationMode(self.0, InterpolationModeHighQualityBicubic);
             GdipDrawImageRect(self.0, img, x, y, w, h) == 0
+        }
+    }
+
+    /// 把琥珀娘插圖畫到指定位置（拉伸成 w×h）；讀不到圖片回傳 false
+    pub fn image_keep(&self, path: &str, x: i32, y: i32, w: i32, h: i32) -> bool {
+        let Some((img, _, _)) = image_keep(path) else { return false };
+        unsafe {
+            GdipSetInterpolationMode(self.0, InterpolationModeHighQualityBicubic);
+            GdipDrawImageRectI(self.0, img, x, y, w, h) == 0
         }
     }
 

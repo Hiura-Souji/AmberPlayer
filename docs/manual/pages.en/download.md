@@ -45,7 +45,7 @@ When no online video is playing, the button opens the download window. Items mar
 | Playlist items | Download only some items of a playlist, for example `1-5,8` |
 | Save to | `Videos\AmberPlayer` by default |
 
-Subtitles, file naming, number of simultaneous downloads, SponsorBlock, speed limit and more are in «Preferences › Downloads (general)» and «Downloads (more)».
+Subtitles, file naming, number of simultaneous downloads, SponsorBlock, speed limit and more are in «Preferences › Downloads › Downloads (general)» and «Downloads (more)».
 
 ## FFmpeg
 

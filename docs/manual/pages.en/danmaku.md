@@ -16,7 +16,7 @@ A danmaku file with the same name next to a local video is loaded too, or use «
 
 ## Adjustments
 
-«Right-click › Subtitles › Danmaku (bullet comments)» (opacity, text size, speed and the rest can also be set in one place in «Preferences › Danmaku»):
+«Right-click › Subtitles › Danmaku (bullet comments)» (opacity, text size, speed and the rest can also be set in one place in «Preferences › AI & danmaku › Danmaku»):
 
 | Setting | Description |
 |---|---|

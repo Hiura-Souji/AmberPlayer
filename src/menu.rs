@@ -116,6 +116,8 @@ pub const ID_SUBTIME: u32 = 185;
 pub const ID_FONTORG: u32 = 186;
 pub const ID_AUTOSYNC: u32 = 187;
 pub const ID_THEME_TOGGLE: u32 = 188;
+/// 自動對時：只有一部影片（依人聲；實驗性）
+pub const ID_AUTOSYNC1: u32 = 189;
 pub const ID_SKIP_OPED: u32 = 8600;
 pub const ID_SKIP_SECS: u32 = 8601;
 pub const ID_GESTURES: u32 = 8602;
@@ -175,6 +177,8 @@ pub const ID_IC_BG: u32 = 8786;
 pub const ID_IC_BG_CLEAR: u32 = 8787;
 pub const ID_IC_RESET: u32 = 8788;
 pub const ID_IC_EDIT: u32 = 8789;
+/// 直接編輯 idle.ini（偏好設定「待機畫面」頁的按鈕）
+pub const ID_IC_FILE: u32 = 8790;
 pub const ID_PALETTE: u32 = 8680;
 const SCENE_BASE: u32 = 8690;
 const ID_SCENE_AUTO: u32 = 8699;
@@ -485,8 +489,8 @@ fn build() -> M {
     root.sep();
 
     let play = M::new();
-    // 正在播光碟（DVD／藍光）：原盤選單
-    if loaded && crate::disc::is_disc() && crate::disc::supported() {
+    // 正在播光碟（DVD／藍光）而且有開原盤選單：導覽項目（沒開的話 mpv 不會回應這些指令）
+    if loaded && crate::disc::is_disc() && crate::disc::supported() && crate::disc::boot_menu() {
         let dm = M::new();
         dm.add(ID_DISC_MENU, &tr("disc.root"));
         dm.add(ID_DISC_POPUP, &tr("disc.popup"));
@@ -906,6 +910,7 @@ fn build() -> M {
     let tools = M::new();
     tools.add(ID_SUBFONTS, &tr("sf.menu"));
     tools.add(ID_AUTOSYNC, &tr("as.menu"));
+    tools.add(ID_AUTOSYNC1, &tr("as1.menu"));
     tools.add(ID_SUBTIME, &tr("st.menu"));
     tools.add(ID_FONTORG, &tr("fo.menu"));
     let trm = M::new();
@@ -1231,6 +1236,8 @@ fn build() -> M {
 /// 選單有時會被主視窗蓋住，只露出視窗外的部分
 pub unsafe fn track(menu: HMENU, flags: u32, x: i32, y: i32, owner: windows_sys::Win32::Foundation::HWND) -> i32 {
     unsafe extern "system" fn raise(_: windows_sys::Win32::Foundation::HWND, _: u32, _: usize, _: u32) {
+        // 被工作列蓋到的選單搬回工作區裡（很長的子選單最下面幾項才點得到）
+        crate::menuaim::keep_menus_in_work_area();
         // 每個選單視窗的外框上色：選單互相重疊時才分得出邊界
         crate::menuaim::outline_open_menus();
         // 從最上層往下走一遍 Z 順序：記下本程式的選單視窗（子選單也是一個），直到碰到主視窗為止。
@@ -1549,10 +1556,6 @@ fn reveal_current() {
     shell_open("explorer.exe", Some(&format!("/select,\"{full}\"")));
 }
 
-fn edit_in_notepad(path: &std::path::Path) {
-    shell_open("notepad.exe", Some(&format!("\"{}\"", path.display())));
-}
-
 pub fn run(cmd: u32) {
     let m = mpv();
     match cmd {
@@ -1621,6 +1624,7 @@ pub fn run(cmd: u32) {
         ID_SUBTIME => crate::subtime::open(),
         ID_FONTORG => crate::fontorg::open(),
         ID_AUTOSYNC => crate::subtime::open_auto(),
+        ID_AUTOSYNC1 => crate::subtime::open_auto1(),
         ID_SKIP_OPED => crate::feats::toggle_skip_oped(),
         ID_SKIP_SECS => crate::feats::skip_seconds(),
         ID_GESTURES => {
@@ -1766,7 +1770,8 @@ pub fn run(cmd: u32) {
         ID_IC_BG => crate::idlecfg::choose_background(),
         ID_IC_BG_CLEAR => crate::idlecfg::clear_background(),
         ID_IC_RESET => crate::idlecfg::reset(),
-        ID_IC_EDIT => crate::idlecfg::edit_file(),
+        ID_IC_EDIT => crate::prefs::open_named("pf.page.idle"),
+        ID_IC_FILE => crate::idlecfg::edit_file(),
         ID_THEME_DARK | ID_THEME_LIGHT => {
             let want_dark = cmd == ID_THEME_DARK;
             let cur = theme::cur_id();
@@ -1893,8 +1898,8 @@ pub fn run(cmd: u32) {
         ID_OWN_CONF => app::use_own_config(),
         ID_SHOW_BAR => app::toggle_bar(),
         ID_BUILTIN_THUMB => app::toggle_builtin_thumbs(),
-        ID_EDIT_CONF => edit_in_notepad(&conf::mpv_conf_path()),
-        ID_EDIT_INPUT => edit_in_notepad(&conf::input_conf_path()),
+        ID_EDIT_CONF => crate::textedit::open(&conf::mpv_conf_path(), crate::textedit::Kind::Mpv),
+        ID_EDIT_INPUT => crate::textedit::open(&conf::input_conf_path(), crate::textedit::Kind::Input),
         ID_ABOUT => app::about(),
         ID_EXIT => app::request_close(),
         ID_PLAYLIST => playlist::toggle(),
@@ -1934,7 +1939,7 @@ pub fn run(cmd: u32) {
 /// 背景圖片：附的圖、使用者放在 backgrounds 資料夾的圖、自己選檔、移除
 fn bg_menu() -> M {
     let m = M::new();
-    let cur = crate::idlecfg::get().background_image;
+    let cur = crate::idlecfg::background();
     let list = crate::idlecfg::bg_list();
     let mut listed = false;
     for (i, (name, path)) in list.iter().enumerate() {

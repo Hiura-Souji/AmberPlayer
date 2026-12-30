@@ -18,7 +18,7 @@ Processing takes a little while; a simple filter stands in until it is done. The
 
 ## Settings
 
-«Preferences › AI subtitles & vocal removal» («Right-click › Audio › Vocal removal (karaoke) › AI vocal removal settings» opens the same page):
+«Preferences › AI & danmaku › AI subtitles & vocal removal» («Right-click › Audio › Vocal removal (karaoke) › AI vocal removal settings» opens the same page):
 
 - Choose the model: plain instrumental, or one that keeps the backing vocals
 - Choose the GPU, or use the CPU only
