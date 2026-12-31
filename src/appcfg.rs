@@ -183,10 +183,12 @@ pub fn update_mem(f: impl FnOnce(&mut AppCfg)) {
     f(g.get_or_insert_with(load));
 }
 
+/// 把目前的設定寫進設定檔。不等硬碟：交給背景執行緒寫（見 bgwrite），馬上回來。
+/// 結束程式、啟動另一個自己之前要 flush()
 pub fn save() {
-    // 一次只讓一個人寫：關閉時是在背景執行緒寫，兩邊同時寫的話，先取的舊內容可能後寫完、蓋掉新的
-    static SAVING: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _one = SAVING.lock().unwrap_or_else(|e| e.into_inner());
+    // 「取目前的設定」和「排進佇列」要一起做：兩條執行緒同時存的話，先取的舊內容不能排在後面
+    static ORDER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ORDER.lock().unwrap_or_else(|e| e.into_inner());
     let c = get();
     let s = format!(
         "; 琥珀影音介面設定（mpv 的設定在 mpv.conf）\r\nlang={}\r\ntheme={}\r\nplaylist={}\r\nplaylist_width={}\r\n\
@@ -224,16 +226,24 @@ pub fn save() {
     for (k, v) in &c.ext {
         s.push_str(&format!("{k}={v}\r\n"));
     }
-    if let Err(e) = crate::util::write_atomic(&path(), s.as_bytes()) {
-        crate::util::diag_note(&format!("設定寫入失敗：{e}"));
-        // 寫不進去（資料夾唯讀、磁碟滿等）：提示一次，避免使用者以為設定已保存；
-        // 播放核心還沒準備好時不算提示過，下次再提示
-        if let Some(m) = crate::app::try_mpv() {
-            if !SAVE_WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
-                m.cmd(&["show-text", &crate::lang::tr("app.save_fail"), "5000"]);
-            }
+    crate::bgwrite::queue(&path(), s.into_bytes(), save_failed);
+}
+
+/// 設定檔寫不進去（在背景執行緒上呼叫）
+fn save_failed(e: &std::io::Error) {
+    crate::util::diag_note(&format!("設定寫入失敗：{e}"));
+    // 寫不進去（資料夾唯讀、磁碟滿等）：提示一次，避免使用者以為設定已保存；
+    // 播放核心還沒準備好時不算提示過，下次再提示
+    if let Some(m) = crate::app::try_mpv() {
+        if !SAVE_WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            m.cmd(&["show-text", &crate::lang::tr("app.save_fail"), "5000"]);
         }
     }
+}
+
+/// 等設定檔（和其他排著的背景寫檔）確實寫進硬碟
+pub fn flush() {
+    crate::bgwrite::flush();
 }
 
 static SAVE_WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

@@ -548,6 +548,7 @@ pub fn toggle_startup_check() {
 
 /// 重新啟動成新版（帶 --new-window，避免被單一視窗模式轉給舊的自己）
 fn restart() {
+    crate::appcfg::flush();
     if let Ok(exe) = std::env::current_exe() {
         let mut c = std::process::Command::new(exe);
         c.arg("--new-window");

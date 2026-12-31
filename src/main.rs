@@ -15,6 +15,7 @@ mod appcfg;
 mod bar;
 mod barbtns;
 mod badge;
+mod bgwrite;
 mod disc;
 mod display;
 mod passthru;
@@ -161,4 +162,6 @@ fn main() {
         windows_sys::Win32::System::Threading::SetThreadStackGuarantee(&mut g);
     }
     app::run();
+    // 保險：還有排著沒寫的設定檔等它寫完再結束
+    bgwrite::flush();
 }

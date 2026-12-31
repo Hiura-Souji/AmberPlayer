@@ -29,9 +29,16 @@ fn invalidate() {
     }
 }
 
+/// 目前的內容。寫檔是在背景做的（見 bgwrite），還沒寫進硬碟的那一份才是最新的，先看它
+fn text() -> String {
+    match crate::bgwrite::pending(&path()) {
+        Some(b) => String::from_utf8_lossy(&b).into_owned(),
+        None => std::fs::read_to_string(path()).unwrap_or_default(),
+    }
+}
+
 fn read() -> Vec<(String, String)> {
-    std::fs::read_to_string(path())
-        .unwrap_or_default()
+    text()
         .lines()
         .filter_map(|l| {
             let l = l.trim();
@@ -60,21 +67,21 @@ pub fn add(p: &str, title: &str) {
         return;
     }
     let title = if p.contains("://") { title.replace(['|', '\r', '\n'], " ") } else { String::new() };
-    let mut items: Vec<String> = std::fs::read_to_string(path())
-        .unwrap_or_default()
+    let mut items: Vec<String> = text()
         .lines()
         .map(|l| l.trim().to_string())
         .filter(|l| !l.is_empty() && l.split('|').next() != Some(p))
         .collect();
     items.insert(0, if title.is_empty() { p.to_string() } else { format!("{p}|{title}") });
     items.truncate(MAX);
-    if let Err(e) = crate::util::write_atomic(&path(), items.join("\r\n").as_bytes()) {
-        crate::util::diag_note(&format!("最近播放寫入失敗：{e}"));
-    }
+    // 不等硬碟（以前每開一部影片都在這裡等寫檔）
+    crate::bgwrite::queue(&path(), items.join("\r\n").into_bytes(), |e| crate::util::diag_note(&format!("最近播放寫入失敗：{e}")));
     invalidate();
 }
 
 pub fn clear() {
+    // 還排著沒寫的那一份不要了，不然刪完又被寫回來
+    crate::bgwrite::cancel(&path());
     let _ = std::fs::remove_file(path());
     invalidate();
 }

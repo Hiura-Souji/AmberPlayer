@@ -1753,36 +1753,9 @@ fn hide_for_close() {
         ShowOwnedPopups(h, 0);
         ShowWindow(h, SW_HIDE);
     }
-    // 設定檔現在才寫，而且在背景寫：寫檔要等硬碟確實寫入，硬碟忙的時候要一兩秒，
-    // 以前是先寫完才收視窗，那一兩秒視窗就卡在畫面上（實測待機 0.4 秒、播放中 1.8 秒）
-    save_settings_in_background();
-}
-
-/// 關閉時在背景寫設定檔的執行緒；視窗銷毀前要等它寫完
-static CLOSE_SAVE: std::sync::Mutex<Option<std::thread::JoinHandle<()>>> = std::sync::Mutex::new(None);
-
-fn save_settings_in_background() {
-    let job = || {
-        appcfg::save();
-        close_mark("設定已存檔");
-    };
-    match std::thread::Builder::new().spawn(job) {
-        Ok(t) => {
-            if let Ok(mut g) = CLOSE_SAVE.lock() {
-                *g = Some(t);
-            }
-        }
-        // 開不了執行緒：照舊在這裡寫
-        Err(_) => appcfg::save(),
-    }
-}
-
-/// 等背景的設定存檔寫完（沒有在寫就馬上回來）
-fn wait_settings_saved() {
-    let t = CLOSE_SAVE.lock().ok().and_then(|mut g| g.take());
-    if let Some(t) = t {
-        let _ = t.join();
-    }
+    // 設定檔在視窗收起來以後才存，而且不等硬碟（appcfg::save 是交給背景執行緒寫）：
+    // 以前是先寫完才收視窗，硬碟忙的時候視窗就卡在畫面上（實測待機 0.4 秒、播放中 1.8 秒）
+    appcfg::save();
 }
 
 /// 關閉過程走到哪一步、距離開始關閉幾毫秒。平常不寫檔；關得慢或逾時才整理成一行寫進
@@ -2376,6 +2349,8 @@ fn activate_existing() -> bool {
 
 /// 開新的播放器視窗（不受「只開一個視窗」限制）
 pub fn open_new_window() {
+    // 新視窗啟動時會讀設定檔：先等還沒寫完的寫進去
+    appcfg::flush();
     if let Ok(exe) = std::env::current_exe() {
         let _ = std::process::Command::new(exe).arg("--new-window").spawn();
     }
@@ -2664,6 +2639,8 @@ pub fn use_own_config() {
 /// 設定資料夾要在 mpv 初始化前決定，所以需要重新啟動
 fn ask_restart() {
     if msgbox(hmain(), &tr("app.restart_needed"), MB_YESNO | MB_ICONQUESTION) == IDYES {
+        // 新的那個一啟動就讀設定檔：剛改的設定要先確實寫進去
+        appcfg::flush();
         if let Ok(exe) = std::env::current_exe() {
             let _ = std::process::Command::new(exe).spawn();
         }
@@ -2991,8 +2968,6 @@ unsafe extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
         }
         WM_DESTROY => {
             close_mark("視窗銷毀");
-            // 背景的設定存檔先等它寫完，後面的清理才不會和它同時寫
-            wait_settings_saved();
             let (t, d) = with_state(|s| (s.time, s.duration));
             crate::library::flush(t, d);
             crate::dl::shutdown();
@@ -3007,6 +2982,9 @@ unsafe extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                 save_placement();
             }
             crate::taskbar::shutdown();
+            // 排著的設定檔、最近播放等它們確實寫進硬碟
+            crate::bgwrite::flush();
+            close_mark("設定已存檔");
             close_mark("清理完成");
             close_report();
             PostQuitMessage(0);
