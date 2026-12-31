@@ -639,6 +639,57 @@ fn context_menu(h: HWND, row: Option<usize>) {
     }
 }
 
+/// 清單自己要用的按鍵。其餘的（F1 搜尋功能、空白鍵暫停、快轉…）照樣交給播放器，
+/// 不會因為焦點在清單上就沒反應
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+enum ListKey {
+    Remove(usize),
+    Play(usize),
+    Select(usize),
+    Toggle,
+    Find,
+    FindNext,
+}
+
+/// vk：按鍵；ctrl：Ctrl 是否按著；sel：目前選到第幾項；n：清單有幾項
+fn list_key(vk: u16, ctrl: bool, sel: Option<usize>, n: usize) -> Option<ListKey> {
+    match (vk, sel) {
+        (VK_DELETE, Some(s)) => Some(ListKey::Remove(s)),
+        (VK_RETURN, Some(s)) => Some(ListKey::Play(s)),
+        (VK_UP, s) if n > 0 => Some(ListKey::Select(s.map_or(0, |s| s.saturating_sub(1)))),
+        (VK_DOWN, s) if n > 0 => Some(ListKey::Select(s.map_or(0, |s| (s + 1).min(n - 1)))),
+        (VK_F6, _) => Some(ListKey::Toggle),
+        (0x46, _) if ctrl => Some(ListKey::Find),
+        (VK_F3, _) => Some(ListKey::FindNext),
+        _ => None,
+    }
+}
+
+fn ctrl_down() -> bool {
+    unsafe { GetKeyState(VK_CONTROL as i32) < 0 }
+}
+
+/// 訊息迴圈用：這個按鍵是不是清單自己要處理的（是的話不要轉給播放器）。
+/// 只看「按下」：放開和產生的字元（Enter、Ctrl+F 都是控制字元）播放器那邊本來就不會當成按鍵
+pub fn takes_key(msg: &MSG) -> bool {
+    if msg.message != WM_KEYDOWN || !owns(msg.hwnd) {
+        return false;
+    }
+    let (sel, n) = with(|p| (p.sel, p.items.len())).unwrap_or((None, 0));
+    list_key(msg.wParam as u16, ctrl_down(), sel, n).is_some()
+}
+
+/// 正在播的那一項是不是網址（關閉逾時的記錄用；只回傳種類，不碰檔名）
+pub fn current_is_url() -> Option<bool> {
+    with(|p| p.items.iter().find(|i| i.current).map(|i| i.path.contains("://"))).flatten()
+}
+
+/// 訊息的視窗是不是播放清單面板（或它裡面的東西）
+pub fn owns(h: HWND) -> bool {
+    let pl = hwnd();
+    !pl.is_null() && (h == pl || unsafe { IsChild(pl, h) } != 0)
+}
+
 unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_NCHITTEST => match crate::app::child_nchittest(lp) {
@@ -809,28 +860,57 @@ unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
         }
         WM_GETDLGCODE => DLGC_WANTARROWS as isize,
         WM_KEYDOWN => {
-            let sel = with(|p| (p.sel, p.items.len())).unwrap_or((None, 0));
-            match (wp as u16, sel) {
-                (VK_DELETE, (Some(s), _)) => remove(s),
-                (VK_RETURN, (Some(s), _)) => play(s),
-                (VK_UP, (s, n)) if n > 0 => {
-                    let i = s.map_or(0, |s| s.saturating_sub(1));
+            let (sel, n) = with(|p| (p.sel, p.items.len())).unwrap_or((None, 0));
+            match list_key(wp as u16, ctrl_down(), sel, n) {
+                Some(ListKey::Remove(s)) => remove(s),
+                Some(ListKey::Play(s)) => play(s),
+                Some(ListKey::Select(i)) => {
                     with(|p| p.sel = Some(i));
                     ensure_visible(h, i);
                 }
-                (VK_DOWN, (s, n)) if n > 0 => {
-                    let i = s.map_or(0, |s| (s + 1).min(n - 1));
-                    with(|p| p.sel = Some(i));
-                    ensure_visible(h, i);
-                }
-                (VK_F6, _) => toggle(),
-                (0x46, _) if unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyState(0x11) } < 0 => find_dialog(),
-                (VK_F3, _) => find_next(),
-                _ => return DefWindowProcW(h, msg, wp, lp),
+                Some(ListKey::Toggle) => toggle(),
+                Some(ListKey::Find) => find_dialog(),
+                Some(ListKey::FindNext) => find_next(),
+                None => return DefWindowProcW(h, msg, wp, lp),
             }
             InvalidateRect(h, null(), 0);
             0
         }
         _ => DefWindowProcW(h, msg, wp, lp),
+    }
+}
+
+#[cfg(test)]
+mod key_tests {
+    use super::*;
+
+    #[test]
+    fn list_keeps_only_its_own_keys() {
+        // 有選到東西：Delete 移除、Enter 播放
+        assert_eq!(list_key(VK_DELETE, false, Some(2), 5), Some(ListKey::Remove(2)));
+        assert_eq!(list_key(VK_RETURN, false, Some(2), 5), Some(ListKey::Play(2)));
+        // 上下移動選取，到頭就停
+        assert_eq!(list_key(VK_UP, false, Some(0), 5), Some(ListKey::Select(0)));
+        assert_eq!(list_key(VK_UP, false, Some(3), 5), Some(ListKey::Select(2)));
+        assert_eq!(list_key(VK_DOWN, false, Some(4), 5), Some(ListKey::Select(4)));
+        assert_eq!(list_key(VK_DOWN, false, None, 5), Some(ListKey::Select(0)));
+        assert_eq!(list_key(VK_F6, false, None, 0), Some(ListKey::Toggle));
+        assert_eq!(list_key(VK_F3, false, None, 0), Some(ListKey::FindNext));
+        assert_eq!(list_key(0x46, true, None, 0), Some(ListKey::Find));
+    }
+
+    #[test]
+    fn everything_else_goes_to_the_player() {
+        // F1（搜尋功能）、空白鍵、方向鍵左右、字母：清單不攔
+        for vk in [VK_F1, VK_SPACE, VK_LEFT, VK_RIGHT, VK_ESCAPE, VK_F5, 0x4D] {
+            assert_eq!(list_key(vk, false, Some(1), 3), None, "vk {vk:#x}");
+        }
+        // F 沒有按 Ctrl 就只是一般字母
+        assert_eq!(list_key(0x46, false, Some(1), 3), None);
+        // 沒選到東西時 Enter、Delete 清單用不到；空清單的上下也用不到
+        assert_eq!(list_key(VK_RETURN, false, None, 3), None);
+        assert_eq!(list_key(VK_DELETE, false, None, 3), None);
+        assert_eq!(list_key(VK_UP, false, None, 0), None);
+        assert_eq!(list_key(VK_DOWN, false, None, 0), None);
     }
 }

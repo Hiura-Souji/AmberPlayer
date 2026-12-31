@@ -140,7 +140,7 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 </tr>
 <tr>
 <td>✨ <strong>畫質增強與補幀</strong></td>
-<td>ArtCNN、Anime4K 等著色器，RIFE AI 補幀，NVIDIA RTX 影片超解析／RTX HDR</td>
+<td>ArtCNN、Anime4K 等著色器，RIFE AI 補幀，NVIDIA RTX 影片超解析／RTX HDR；實驗性功能：AnimeJaNai AI 超解析</td>
 </tr>
 <tr>
 <td>🎞️ <strong>HDR、杜比視界與家庭劇院</strong></td>
@@ -358,6 +358,11 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
   <code>shaders\</code> 資料夾裡新增或刪除的著色器會自動出現在「個別著色器」；想要自己的組合，用「編輯自訂組合…」在 <code>shaders\presets.ini</code> 寫一行「名稱 = 檔案1 ; 檔案2」，不用重新編譯。</li>
 <li><strong>補幀 60fps</strong>：一鍵安裝固定相容組合（VapourSynth R73＋Python 3.12.10 embeddable＋MVTools v24），放在 <code>vapoursynth\</code>，不影響系統；最多補到 60fps。</li>
 <li><strong>RIFE AI 補幀</strong>（另外下載，約 30 MB）：用顯示卡（Vulkan）把 24fps 補成 48fps；高階顯示卡用 RIFE 4.26，其他用 4.25 lite；中階顯示卡限 720p 以下，內顯不開放。下載檔固定版本並檢查 SHA-256。</li>
+<li><strong>AnimeJaNai AI 超解析</strong>（實驗性；另外下載，約 60 MB）：用 <a href="https://github.com/the-database/mpv-AnimeJaNai">AnimeJaNai</a> 的 2x_AnimeJaNai HD V3.1 模型把動畫放大 2 倍（例如 1080p 變 4K），用 DirectML 在顯示卡上執行，NVIDIA、AMD、Intel 都可以。
+  有「效能」「平衡」兩種模型，各有銳利版。非常吃顯示卡：1080p 放大到 4K，原作者的播放器建議至少 RTX 3060（效能）／RTX 3080（平衡），這裡用的是通用的 DirectML，還會再慢一些。
+  目前只在 GTX 1650 上實測過：功能正常，但這張卡只能即時處理 480×270，1280×720 只有每秒約 5 張；RTX 等級的顯示卡還沒有測過。
+  跟不上時自動改用效能模型，再跟不上就自動關閉。超過 1080p 或 HDR 的影片不處理；中階顯示卡不開放 720p 以上，內顯不開放。
+  模型的授權是 CC BY-NC-SA 4.0（限非商業用途），不隨程式散布，安裝時直接從原作者的 GitHub 下載；下載檔固定版本並檢查 SHA-256。</li>
 <li><strong>NVIDIA RTX 影片超解析／RTX HDR</strong>：RTX 顯示卡才會出現，交給驅動放大或轉 HDR，開啟時自動關閉著色器放大與補幀；開關會記住，下次播放自動套用。</li>
 <li><strong>快速濾鏡</strong>：降噪、銳化、去方塊、去交錯；<strong>色彩預設</strong>；<strong>裁切黑邊</strong>（含自動偵測）；<strong>3D 影片</strong>；<strong>360°／VR</strong>（拖曳轉視角）。</li>
 <li><strong>影像／音效調整</strong>（F7）：亮度、對比、飽和度、Gamma、色調、10 段等化器。</li>

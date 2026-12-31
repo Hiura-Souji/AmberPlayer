@@ -202,7 +202,8 @@ pub fn toggle_memc_opt() {
 /// 高階顯示卡、裝了 RIFE：AI 補幀；否則 MVTools（吃 CPU：要中階以上、8 執行緒以上）。用電池時都不開。
 fn start_memc(has_video: bool) -> Option<String> {
     use crate::{hw, vsynth};
-    if !has_video || !vsynth::installed() || hw::on_battery() || crate::rtx::vsr_on() {
+    // AI 超解析開著時不再自動補幀（兩個同時跑顯示卡一定跟不上）
+    if !has_video || !vsynth::installed() || hw::on_battery() || crate::rtx::vsr_on() || crate::janai::active() {
         return None;
     }
     let m = mpv();

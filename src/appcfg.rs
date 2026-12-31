@@ -184,6 +184,9 @@ pub fn update_mem(f: impl FnOnce(&mut AppCfg)) {
 }
 
 pub fn save() {
+    // 一次只讓一個人寫：關閉時是在背景執行緒寫，兩邊同時寫的話，先取的舊內容可能後寫完、蓋掉新的
+    static SAVING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = SAVING.lock().unwrap_or_else(|e| e.into_inner());
     let c = get();
     let s = format!(
         "; 琥珀影音介面設定（mpv 的設定在 mpv.conf）\r\nlang={}\r\ntheme={}\r\nplaylist={}\r\nplaylist_width={}\r\n\

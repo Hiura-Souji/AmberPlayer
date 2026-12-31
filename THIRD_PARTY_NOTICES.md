@@ -73,4 +73,6 @@ LGPL-3.0 全文見 `licenses\LGPL-3.0.txt`，Apache-2.0 全文見 `licenses\Apac
 | SenseVoice 模型 | FunASR 模型授權 | [FunAudioLLM/SenseVoice](https://github.com/FunAudioLLM/SenseVoice) |
 | CUDA 執行元件 | NVIDIA CUDA EULA（允許隨應用程式散佈） | 隨 whisper.cpp 官方發行包 |
 | VapourSynth、MVTools、Python embeddable | LGPL-2.1／GPL-2.0／PSF | [vapoursynth.com](https://www.vapoursynth.com/) |
+| vs-mlrt 的 ONNX Runtime 外掛（含 ONNX Runtime、DirectML） | GPL-3.0／MIT／Microsoft DirectML 授權條款 | [AmusementClub/vs-mlrt](https://github.com/AmusementClub/vs-mlrt) |
+| 2x_AnimeJaNai HD V3.1 模型 | CC BY-NC-SA 4.0（限非商業用途；由使用者安裝時直接從原作者下載） | [the-database/mpv-AnimeJaNai](https://github.com/the-database/mpv-AnimeJaNai) |
 | 其他著色器 | 依各檔案 | [hooke007/mpv_PlayKit](https://github.com/hooke007/mpv_PlayKit) |

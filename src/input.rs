@@ -346,7 +346,13 @@ pub fn is_player_window(h: HWND) -> bool {
 
 /// 訊息迴圈呼叫：處理掉就回傳 true（不要再 Translate／Dispatch）
 pub fn pre_translate(msg: &MSG) -> bool {
-    if !is_player_window(msg.hwnd) || app::mpv_ready().is_none() {
+    // 焦點在播放清單上：清單自己的鍵（上下、Enter、Delete、F3、F6、Ctrl+F）留給它，
+    // 其餘照樣是播放器的快速鍵。以前整個不轉，F1 搜尋功能、空白鍵暫停在點過清單以後都沒反應
+    let in_list = crate::playlist::owns(msg.hwnd);
+    if !(in_list || is_player_window(msg.hwnd)) || app::mpv_ready().is_none() {
+        return false;
+    }
+    if in_list && crate::playlist::takes_key(msg) {
         return false;
     }
     match msg.message {

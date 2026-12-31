@@ -102,6 +102,7 @@ pub fn toggle_rife() {
         m.cmd(&["vf", "remove", LABEL]);
     }
     crate::rtx::off();
+    crate::janai::off();
     let model = rife_model().to_string_lossy().replace('\\', "/");
     if std::fs::write(rife_path(), RIFE_VPY.replace("@@MODEL@@", &model)).is_err() {
         return;
@@ -116,15 +117,16 @@ pub fn toggle_rife() {
 }
 
 /// 關掉補幀後原地重新跳轉一次：補幀跟不上時濾鏡裡還卡著一堆畫面，不清掉的話影像會一直停住（只剩聲音）
-fn flush() {
+pub(crate) fn flush() {
     let m = mpv();
     if !m.get_bool("idle-active") {
         m.cmd(&["seek", "0", "relative+exact"]);
     }
 }
 
-/// VapourSynth 只能處理一般記憶體中的畫面：硬體解碼改成 copy 模式（記住原本的）
-fn copy_hwdec() {
+/// VapourSynth 只能處理一般記憶體中的畫面：硬體解碼改成 copy 模式（記住原本的）。
+/// 回傳有沒有真的切換（切換後 mpv 會重新建立解碼器並跳回原位）
+pub(crate) fn copy_hwdec() -> bool {
     let m = mpv();
     let hw = m.get_str("hwdec").unwrap_or_default();
     if hw != "no" && !hw.contains("copy") {
@@ -133,11 +135,14 @@ fn copy_hwdec() {
             *g = Some(hw);
         }
         let _ = m.set_prop("hwdec", "auto-copy");
+        return true;
     }
+    false
 }
 
-fn restore_hwdec() {
-    if any_active() {
+pub(crate) fn restore_hwdec() {
+    // 還有別的 VapourSynth 濾鏡（補幀或 AI 超解析）開著就先不還原
+    if any_active() || crate::janai::active() {
         return;
     }
     if let Some(h) = PREV_HWDEC.lock().unwrap_or_else(|e| e.into_inner()).take() {
@@ -215,6 +220,7 @@ pub fn toggle_memc() {
         m.cmd(&["vf", "remove", RIFE_LABEL]);
     }
     crate::rtx::off();
+    crate::janai::off();
     // 每次都重寫（程式更新後腳本也跟著更新）
     let _ = std::fs::write(memc_path(), MEMC_VPY);
     start_log("MVTools");
@@ -238,10 +244,10 @@ fn log_path() -> PathBuf {
     crate::appcfg::mpv_config_dir().join("vsynth.log")
 }
 
-fn start_log(what: &str) {
+pub(crate) fn start_log(what: &str) {
     let m = mpv();
     let head = format!(
-        "補幀：{what}\r\n影片：{}\r\n{}x{} {} fps，螢幕 {} Hz，hwdec={}，顯示卡等級：{}\r\n",
+        "濾鏡：{what}\r\n影片：{}\r\n{}x{} {} fps，螢幕 {} Hz，hwdec={}，顯示卡等級：{}\r\n",
         m.get_str("path").unwrap_or_default(),
         m.get_i64("width").unwrap_or(0),
         m.get_i64("height").unwrap_or(0),
@@ -252,6 +258,14 @@ fn start_log(what: &str) {
     );
     let _ = std::fs::write(log_path(), head);
     LOG_UNTIL.store(now_ms() + 30_000, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// 在記錄檔加一行（AI 超解析的監看數字用；記錄檔還沒建立就不寫）
+pub(crate) fn log_line(text: &str) {
+    use std::io::Write;
+    if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(log_path()) {
+        let _ = write!(f, "{text}\r\n");
+    }
 }
 
 /// app 收到 mpv 訊息時呼叫

@@ -9,7 +9,7 @@
 
 ## 使用的開源專案
 
-mpv、FFmpeg、libplacebo、yt-dlp、VapourSynth、MVTools、ONNX Runtime、whisper.cpp、sherpa-onnx、SenseVoice、Ultimate Vocal Remover 的模型，以及 mpv_PlayKit 收錄的著色器。
+mpv、FFmpeg、libplacebo、yt-dlp、VapourSynth、MVTools、vs-mlrt、AnimeJaNai 的模型、ONNX Runtime、whisper.cpp、sherpa-onnx、SenseVoice、Ultimate Vocal Remover 的模型，以及 mpv_PlayKit 收錄的著色器。
 
 字型使用霞鶩文楷、jf open 粉圓和 Noto。看板娘「琥珀娘」的插圖和節慶標誌是用 AI 繪圖工具產生後整理的。完整授權請看程式資料夾裡的 `THIRD_PARTY_NOTICES.md` 和 `licenses`。
 

@@ -109,6 +109,7 @@ fn apply(s: St) {
     }
     // 驅動處理畫面：VapourSynth 補幀（要一般記憶體的畫面）和我們的放大著色器都關掉，避免重複處理
     crate::vsynth::off_all();
+    crate::janai::off();
     if s.vsr {
         crate::shaders::set_list(&[]);
     }

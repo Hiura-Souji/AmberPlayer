@@ -1001,6 +1001,43 @@ fn install_rife() -> Result<String, String> {
     Ok(trf("vs.rife_installed", &[v::RIFE_VER]))
 }
 
+/// AnimeJaNai AI 超解析：vs-mlrt 的 ONNX Runtime 外掛（DirectML）＋四個模型；沒有 VapourSynth 會先裝。
+/// 模型授權是 CC BY-NC-SA 4.0，不隨程式散布，這裡直接從原作者的 GitHub 下載（固定版本＋SHA-256）。
+fn install_janai() -> Result<String, String> {
+    use crate::janai as j;
+    use crate::vsynth as v;
+    if !v::installed() {
+        log(format!("✔ {}", install_vs()?));
+    }
+    let plugins = v::dir().join("vs-plugins");
+    std::fs::create_dir_all(&plugins).map_err(|e| e.to_string())?;
+    // 1. 外掛（7z，用 VapourSynth 附的 7z.exe 解；只解 DirectML 需要的檔，CUDA 的 90 MB 不解）
+    let data = fetch_checked(j::VSORT_URL, j::VSORT_SHA256)?;
+    let tmp = std::env::temp_dir().join(format!("amber-janai-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+    let arc = tmp.join("vsort.7z");
+    let r = std::fs::write(&arc, data).map_err(|e| e.to_string()).and_then(|_| {
+        log(tr("upd.extracting"));
+        let mut args = vec!["x".to_string(), "-y".to_string(), format!("-o{}", plugins.display()), arc.to_string_lossy().to_string()];
+        args.extend(j::VSORT_FILES.iter().map(|f| f.to_string()));
+        let a: Vec<&str> = args.iter().map(|x| x.as_str()).collect();
+        exec(&v::dir().join("7z.exe"), &a)
+    });
+    let _ = std::fs::remove_dir_all(&tmp);
+    r?;
+    // 2. 模型
+    std::fs::create_dir_all(j::models_dir()).map_err(|e| e.to_string())?;
+    for m in j::MODELS {
+        let data = fetch_checked(&format!("{}{}", j::MODEL_BASE, m.file), m.sha256)?;
+        std::fs::write(j::models_dir().join(m.file), data).map_err(|e| e.to_string())?;
+    }
+    if !j::installed() {
+        return Err(tr("vs.verify_fail_files"));
+    }
+    Ok(trf("janai.installed", &[j::MODEL_VER, j::VSORT_VER]))
+}
+
 fn run(job: u32) {
     if BUSY.swap(true, Ordering::AcqRel) {
         return;
@@ -1013,6 +1050,7 @@ fn run(job: u32) {
                 JOB_YTDLP => update_ytdlp(),
                 JOB_VS => install_vs(),
                 JOB_RIFE => install_rife(),
+                JOB_JANAI => install_janai(),
                 JOB_APP => update_app(),
                 _ => update_shaders(),
             };
@@ -1052,6 +1090,7 @@ const IDC_RESTORE: u32 = 905;
 const IDC_LOG: u32 = 906;
 const JOB_VS: u32 = 907;
 const JOB_RIFE: u32 = 911;
+const JOB_JANAI: u32 = 912;
 const JOB_APP: u32 = 908;
 const IDC_AUTO_CHECK: u32 = 909;
 const WM_ASK_RESTART: u32 = WM_APP + 51;
@@ -1147,7 +1186,8 @@ pub fn open() {
         put(create_ctrl(win, "STATIC", &vs_info, 0x80, 0, 0, font), 20, 180, 270, 66);
         put(create_ctrl(win, "BUTTON", &tr(if crate::vsynth::installed() { "vs.reinstall" } else { "vs.install" }), WS_TABSTOP | BS_PUSHBUTTON as u32, 0, JOB_VS, font), 296, 184, 150, 34);
         put(create_ctrl(win, "BUTTON", &tr(if crate::vsynth::rife_installed() { "vs.rife_reinstall" } else { "vs.rife_install" }), WS_TABSTOP | BS_PUSHBUTTON as u32, 0, JOB_RIFE, font), 452, 184, 148, 34);
-        let logw = put(create_ctrl(win, "EDIT", "", WS_VSCROLL | 0x4 | 0x800 | 0x40, WS_EX_CLIENTEDGE, IDC_LOG, font), 20, 252, 580, 268);
+        put(create_ctrl(win, "BUTTON", &tr(if crate::janai::installed() { "janai.reinstall" } else { "janai.install" }), WS_TABSTOP | BS_PUSHBUTTON as u32, 0, JOB_JANAI, font), 296, 222, 304, 30);
+        let logw = put(create_ctrl(win, "EDIT", "", WS_VSCROLL | 0x4 | 0x800 | 0x40, WS_EX_CLIENTEDGE, IDC_LOG, font), 20, 260, 580, 260);
         put(create_ctrl(win, "BUTTON", &tr("upd.restore"), WS_TABSTOP | BS_PUSHBUTTON as u32, 0, IDC_RESTORE, font), 20, 532, 240, 32);
         let yc = put(create_ctrl(win, "BUTTON", &tr("ytdl.auto"), WS_TABSTOP | BS_AUTOCHECKBOX as u32, 0, IDC_YTDLP_AUTO, font), 272, 532, 220, 32);
         if ytdlp_auto_on() {
@@ -1180,7 +1220,7 @@ unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             match loword(wp) {
                 IDC_AUTO_CHECK => toggle_startup_check(),
                 IDC_YTDLP_AUTO => toggle_ytdlp_auto(),
-                j @ (JOB_MPV | JOB_YTDLP | JOB_SHADERS | JOB_ALL | JOB_VS | JOB_RIFE | JOB_APP) => {
+                j @ (JOB_MPV | JOB_YTDLP | JOB_SHADERS | JOB_ALL | JOB_VS | JOB_RIFE | JOB_JANAI | JOB_APP) => {
                     if BUSY.load(Ordering::Acquire) {
                         append_log(&tr("upd.busy"));
                     } else {
@@ -1188,6 +1228,8 @@ unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                         let done = match j {
                             JOB_VS => crate::vsynth::installed().then(|| trf("vs.ask_reinstall", &["VapourSynth"])),
                             JOB_RIFE => crate::vsynth::rife_installed().then(|| trf("vs.ask_reinstall", &["RIFE"])),
+                            // 第一次安裝也要問：說明會下載什麼、模型的授權（限非商業用途）、顯示卡門檻
+                            JOB_JANAI => Some(if crate::janai::installed() { trf("vs.ask_reinstall", &["AnimeJaNai"]) } else { tr("janai.ask_install") }),
                             _ => None,
                         };
                         let go = match done {
@@ -1215,6 +1257,7 @@ unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             for (id, key) in [
                 (JOB_VS, if crate::vsynth::installed() { "vs.reinstall" } else { "vs.install" }),
                 (JOB_RIFE, if crate::vsynth::rife_installed() { "vs.rife_reinstall" } else { "vs.rife_install" }),
+                (JOB_JANAI, if crate::janai::installed() { "janai.reinstall" } else { "janai.install" }),
             ] {
                 let t = w(&tr(key));
                 SetWindowTextW(GetDlgItem(h, id as i32), t.as_ptr());

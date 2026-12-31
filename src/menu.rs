@@ -88,6 +88,10 @@ pub const ID_SH_USER: u32 = 161;
 pub const ID_UPDATE: u32 = 138;
 pub const ID_MEMC: u32 = 139;
 pub const ID_RIFE: u32 = 162;
+pub const ID_JANAI: u32 = 199;
+const ID_JANAI_PERF: u32 = 210;
+const ID_JANAI_BALANCED: u32 = 211;
+const ID_JANAI_SHARP: u32 = 212;
 pub const ID_RTX_VSR: u32 = 163;
 pub const ID_RTX_HDR: u32 = 164;
 pub const ID_AFX_VOICE: u32 = 147;
@@ -606,6 +610,18 @@ fn build() -> M {
     let memc = crate::vsynth::installed() && crate::vsynth::memc_active();
     sh.item(ID_MEMC, &tr(if crate::vsynth::installed() { "vs.memc" } else { "vs.memc_install" }), memc, true);
     sh.item(ID_RIFE, &tr(if crate::vsynth::rife_installed() { "vs.rife" } else { "vs.rife_menu_install" }), crate::vsynth::rife_installed() && crate::vsynth::rife_active(), true);
+    // AI 超解析（AnimeJaNai，實驗性）：裝好才顯示選模型的子選單
+    let janai = crate::janai::installed();
+    sh.item(ID_JANAI, &tr(if janai { "janai.menu" } else { "janai.menu_install" }), janai && crate::janai::active(), true);
+    if janai {
+        let jm = M::new();
+        let p = crate::janai::profile();
+        jm.item(ID_JANAI_PERF, &tr("janai.p_perf"), p == crate::janai::Profile::Perf, true);
+        jm.item(ID_JANAI_BALANCED, &tr("janai.p_balanced"), p == crate::janai::Profile::Balanced, true);
+        jm.sep();
+        jm.item(ID_JANAI_SHARP, &tr("janai.sharp"), crate::janai::sharp(), true);
+        sh.sub(&tr("janai.model_menu"), jm);
+    }
     if crate::rtx::available() {
         sh.sep();
         sh.item(ID_RTX_VSR, &tr("rtx.vsr"), crate::rtx::vsr_on(), true);
@@ -1606,6 +1622,10 @@ pub fn run(cmd: u32) {
         ID_UPDATE => crate::update::open(),
         ID_MEMC => crate::vsynth::toggle_memc(),
         ID_RIFE => crate::vsynth::toggle_rife(),
+        ID_JANAI => crate::janai::toggle(),
+        ID_JANAI_PERF => crate::janai::set_profile(crate::janai::Profile::Perf),
+        ID_JANAI_BALANCED => crate::janai::set_profile(crate::janai::Profile::Balanced),
+        ID_JANAI_SHARP => crate::janai::toggle_sharp(),
         ID_RTX_VSR => crate::rtx::toggle_vsr(),
         ID_RTX_HDR => crate::rtx::toggle_hdr(),
         ID_AFX_VOICE => crate::audiofx::toggle_voice(),

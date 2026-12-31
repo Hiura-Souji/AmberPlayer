@@ -11,7 +11,7 @@ All settings live next to the program, so the whole folder can be copied to a US
 | `mascot` | Pictures of the mascot, Amber-chan |
 | `runtime` | Vulkan runtime, used only when the system has none |
 | `yt-dlp` | For playing URLs; downloaded when needed |
-| `vapoursynth` | For frame interpolation; downloaded when needed |
+| `vapoursynth` | For frame interpolation and AI upscaling; downloaded when needed |
 | `ai` | Programs and models for AI vocal removal and AI subtitles |
 | `portable_config` | All of your settings |
 

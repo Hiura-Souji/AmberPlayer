@@ -11,7 +11,7 @@
 | `mascot` | 看板娘「琥珀娘」的圖片 |
 | `runtime` | Vulkan 執行元件，系統沒有時才會用到 |
 | `yt-dlp` | 播放網址用，需要時下載 |
-| `vapoursynth` | 補幀用，需要時下載 |
+| `vapoursynth` | 補幀、AI 超解析用，需要時下載 |
 | `ai` | AI 消人聲、AI 字幕的程式與模型 |
 | `portable_config` | 你的所有設定 |
 

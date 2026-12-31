@@ -14,6 +14,8 @@ pub struct Gpu {
     pub vendor: u32,
     pub vram_mb: u64,
     pub discrete: bool,
+    /// DXGI 列舉順序裡的編號（DirectML 用這個編號指定顯示卡；跳過軟體介面卡後，和 gpus 的索引不一定相同）
+    pub adapter: u32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -110,10 +112,11 @@ fn detect_gpu(hw: &mut Hw) {
                     }
                 }
             }
-            hw.gpus.push(Gpu { name: wstr(&d.Description), vendor: d.VendorId, vram_mb, discrete });
+            hw.gpus.push(Gpu { name: wstr(&d.Description), vendor: d.VendorId, vram_mb, discrete, adapter: i - 1 });
         }
     }
-    hw.best = hw.gpus.iter().enumerate().max_by_key(|(_, g)| (g.discrete, g.vram_mb)).map(|(i, _)| i);
+    // 同分時取排在前面的（同一張顯示卡有時會被列出兩次，前面那個才是接螢幕、負責畫面的）
+    hw.best = hw.gpus.iter().enumerate().max_by_key(|(i, g)| (g.discrete, g.vram_mb, std::cmp::Reverse(*i))).map(|(i, _)| i);
     hw.hybrid = hw.gpus.iter().any(|g| g.discrete) && hw.gpus.iter().any(|g| !g.discrete);
 }
 

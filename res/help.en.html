@@ -140,7 +140,7 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 </tr>
 <tr>
 <td>✨ <strong>Enhancement and frame interpolation</strong></td>
-<td>ArtCNN, Anime4K and other shaders, RIFE AI interpolation, NVIDIA RTX Video Super Resolution / RTX HDR</td>
+<td>ArtCNN, Anime4K and other shaders, RIFE AI interpolation, NVIDIA RTX Video Super Resolution / RTX HDR; experimental: AnimeJaNai AI upscaling</td>
 </tr>
 <tr>
 <td>🎞️ <strong>HDR, Dolby Vision and home theater</strong></td>
@@ -358,6 +358,11 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
   Shaders added to or removed from the <code>shaders\</code> folder show up under "Individual shaders" automatically; for your own combination, use "Edit custom presets…" and add a line <code>name = file1 ; file2</code> to <code>shaders\presets.ini</code>. No recompiling needed.</li>
 <li><strong>60 fps interpolation</strong>: one-click install of a fixed, compatible set (VapourSynth R73 + Python 3.12.10 embeddable + MVTools v24) into <code>vapoursynth\</code>, without touching the system; interpolates up to 60 fps.</li>
 <li><strong>RIFE AI interpolation</strong> (separate download, about 30 MB): uses the GPU (Vulkan) to turn 24 fps into 48 fps; RIFE 4.26 on high-end GPUs, 4.25 lite on others; limited to 720p and below on mid-range GPUs, and not offered on integrated graphics. Downloads are pinned to a version and verified with SHA-256.</li>
+<li><strong>AnimeJaNai AI upscaling</strong> (experimental; separate download, about 60 MB): uses the 2x_AnimeJaNai HD V3.1 models from <a href="https://github.com/the-database/mpv-AnimeJaNai">AnimeJaNai</a> to double the resolution of anime (for example 1080p to 4K), running on the GPU through DirectML, so NVIDIA, AMD and Intel cards all work.
+  There are two models, Performance and Balanced, each with a sharp variant. It needs a very strong GPU: for 1080p to 4K the author's own player recommends at least an RTX 3060 (Performance) or RTX 3080 (Balanced), and this player uses generic DirectML, which is somewhat slower.
+  So far it has only been tested on a GTX 1650: it works, but that card manages real time at 480×270 only, and about 5 frames per second at 1280×720. RTX-class cards have not been tested yet.
+  When the GPU can't keep up it switches to the Performance model, and turns itself off if that is still too slow. Videos above 1080p and HDR videos are left alone; mid-range GPUs are not offered 720p and above, and integrated graphics are not offered it at all.
+  The models are licensed CC BY-NC-SA 4.0 (non-commercial use only). They are not shipped with the player; the installer downloads them straight from the author's GitHub, pinned to a fixed version and checked by SHA-256.</li>
 <li><strong>NVIDIA RTX Video Super Resolution / RTX HDR</strong>: only appears on RTX GPUs; upscaling or HDR conversion is done by the driver, and shader upscaling and interpolation are turned off while it is on. The switch is remembered and applied to the next playback.</li>
 <li><strong>Quick filters</strong>: denoise, sharpen, deblock, deinterlace; <strong>color presets</strong>; <strong>crop black bars</strong> (with auto-detection); <strong>3D video</strong>; <strong>360° / VR</strong> (drag to look around).</li>
 <li><strong>Video / audio adjustments</strong> (F7): brightness, contrast, saturation, gamma, hue and a 10-band equalizer.</li>

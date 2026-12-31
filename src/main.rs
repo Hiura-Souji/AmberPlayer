@@ -90,6 +90,7 @@ mod thumb;
 mod tracks;
 mod update;
 mod vsynth;
+mod janai;
 mod util;
 mod vocal;
 mod aisub;

@@ -40,11 +40,15 @@ const TIMER_FSBAR: usize = 1;
 const TIMER_CLOSE: usize = 2;
 const TIMER_CURSOR: usize = 3;
 const TIMER_PLAYLIST: usize = 4;
-/// 關閉保險：開始關閉後 15 秒仍未完成，就結束視窗（含派送與清理，保證 20 秒內退出）
+/// 關閉保險：開始關閉後 15 秒仍未完成，就結束視窗（含派送與清理，保證 20 秒內退出）。
+/// 播放核心通知結束以後改成只再等 FORCE_QUIT_AFTER_SHUTDOWN_MS
 const TIMER_FORCE_QUIT: usize = 5;
 /// 網址解析中：每 100ms 重畫「正在解析網址…」
 const TIMER_URL_LOAD: usize = 6;
 const FORCE_QUIT_MS: u32 = 15_000;
+/// 播放核心已經通知結束（播放位置這時已經存好）之後，最多再等這麼久讓它釋放資源。
+/// 正常是幾毫秒到一兩秒；卡住的話（實際遇過卡超過 12 秒）不值得讓程序一直留著、檔案一直被占用
+const FORCE_QUIT_AFTER_SHUTDOWN_MS: u32 = 5_000;
 const TIMER_MPV_RETRY: usize = 0x4D50;
 
 pub static MAIN: AtomicIsize = AtomicIsize::new(0);
@@ -1531,6 +1535,7 @@ fn handle_mpv_events() {
                 Event::None => break,
                 Event::Shutdown => {
                     close_mark("核心通知結束");
+                    on_core_shutdown();
                     begin_terminate();
                     break;
                 }
@@ -1544,6 +1549,7 @@ fn handle_mpv_events() {
             Event::None => break,
             Event::Shutdown => {
                 close_mark("核心通知結束");
+                on_core_shutdown();
                 begin_terminate();
                 break;
             }
@@ -1598,6 +1604,7 @@ fn handle_mpv_events() {
             Event::Log(prefix, level, text) => {
                 crate::loadlog::on_log(&prefix, &level, &text);
                 crate::vsynth::on_log(&prefix, &level, &text);
+                crate::janai::on_log(&prefix, &level, &text);
                 if matches!(level.as_str(), "warn" | "error" | "fatal") {
                     crate::playerr::on_log(&prefix, &level, &text);
                     crate::partial::on_log(&prefix, &text);
@@ -1731,8 +1738,8 @@ fn hide_for_close() {
     if h.is_null() {
         return;
     }
-    // 視窗位置趁還看得到的時候存
-    save_placement();
+    // 視窗位置趁還看得到的時候記下來（只記在記憶體，寫檔在視窗收起來以後）
+    remember_placement();
     PLACE_SAVED.store(true, Ordering::Release);
     // 換過更新率、幫忙開過 HDR 的話現在就還原，不等播放核心結束
     crate::display::restore_all();
@@ -1745,6 +1752,36 @@ fn hide_for_close() {
         // 屬於主視窗的其他視窗（偏好設定、編輯器、懸浮控制列…）一起收
         ShowOwnedPopups(h, 0);
         ShowWindow(h, SW_HIDE);
+    }
+    // 設定檔現在才寫，而且在背景寫：寫檔要等硬碟確實寫入，硬碟忙的時候要一兩秒，
+    // 以前是先寫完才收視窗，那一兩秒視窗就卡在畫面上（實測待機 0.4 秒、播放中 1.8 秒）
+    save_settings_in_background();
+}
+
+/// 關閉時在背景寫設定檔的執行緒；視窗銷毀前要等它寫完
+static CLOSE_SAVE: std::sync::Mutex<Option<std::thread::JoinHandle<()>>> = std::sync::Mutex::new(None);
+
+fn save_settings_in_background() {
+    let job = || {
+        appcfg::save();
+        close_mark("設定已存檔");
+    };
+    match std::thread::Builder::new().spawn(job) {
+        Ok(t) => {
+            if let Ok(mut g) = CLOSE_SAVE.lock() {
+                *g = Some(t);
+            }
+        }
+        // 開不了執行緒：照舊在這裡寫
+        Err(_) => appcfg::save(),
+    }
+}
+
+/// 等背景的設定存檔寫完（沒有在寫就馬上回來）
+fn wait_settings_saved() {
+    let t = CLOSE_SAVE.lock().ok().and_then(|mut g| g.take());
+    if let Some(t) = t {
+        let _ = t.join();
     }
 }
 
@@ -1769,8 +1806,8 @@ pub fn close_mark(what: &str) {
 }
 
 /// 整理成一行：「關閉花了 5210 ms：按下關閉 0 → 核心通知結束 480 → …」；不用記的時候回傳 None
-fn close_line(total: u64, forced: bool, marks: &[(u64, String)]) -> Option<String> {
-    if !forced && total < CLOSE_SLOW_MS {
+fn close_line(total: u64, forced: bool, always: bool, marks: &[(u64, String)]) -> Option<String> {
+    if !forced && !always && total < CLOSE_SLOW_MS {
         return None;
     }
     let steps: Vec<String> = marks.iter().map(|(t, w)| format!("{w} {t}")).collect();
@@ -1783,7 +1820,9 @@ fn close_report() {
         return;
     }
     let marks = CLOSE_MARKS.lock().map(|g| g.clone()).unwrap_or_default();
-    if let Some(line) = close_line(now_ms().saturating_sub(t0), CLOSE_FORCED.load(Ordering::Relaxed), &marks) {
+    // 查問題用：portable_config\AmberPlayer.ini 寫 close_log=yes，每次關閉都記（平常只記慢的）
+    let always = crate::appcfg::ext_on("close_log", false);
+    if let Some(line) = close_line(now_ms().saturating_sub(t0), CLOSE_FORCED.load(Ordering::Relaxed), always, &marks) {
         use std::io::Write;
         let path = crate::util::config_dir().join("close.log");
         // 只留最近的記錄：超過 64 KB 就重新開始
@@ -1820,6 +1859,61 @@ fn begin_terminate() {
             unsafe { DestroyWindow(hmain()) };
         }
     }
+}
+
+/// 播放核心通知結束了：保險計時器改短（見 FORCE_QUIT_AFTER_SHUTDOWN_MS）
+static CORE_SHUTDOWN: AtomicBool = AtomicBool::new(false);
+
+fn on_core_shutdown() {
+    if CORE_SHUTDOWN.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    with_state(|s| {
+        // 同一個計時器再設一次＝重新計時
+        s.force_quit_armed = unsafe { SetTimer(hmain(), TIMER_FORCE_QUIT, FORCE_QUIT_AFTER_SHUTDOWN_MS, None) } != 0 || s.force_quit_armed;
+    });
+}
+
+/// 逾時記錄的開頭：是哪一段等太久
+fn timeout_text(after_shutdown: bool) -> String {
+    if after_shutdown {
+        format!("逾時：播放核心通知結束後 {} 秒還沒釋放完", FORCE_QUIT_AFTER_SHUTDOWN_MS / 1000)
+    } else {
+        format!("逾時：播放核心 {} 秒內沒有結束", FORCE_QUIT_MS / 1000)
+    }
+}
+
+/// 關閉當時在做什麼（逾時才會寫進記錄）：只記種類，不記檔名和網址
+fn close_context(idle: bool, paused: bool, url: Option<bool>, filters: &[&str]) -> String {
+    let what = if idle {
+        "沒有在播"
+    } else {
+        match (url, paused) {
+            (Some(true), true) => "網路串流（暫停中）",
+            (Some(true), false) => "網路串流",
+            (_, true) => "本機檔案（暫停中）",
+            (_, false) => "本機檔案",
+        }
+    };
+    if filters.is_empty() {
+        format!("當時：{what}")
+    } else {
+        format!("當時：{what}，開著 {}", filters.join("、"))
+    }
+}
+
+static CLOSE_CONTEXT: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+/// 視訊濾鏡清單（mpv 的 vf 屬性文字）裡，我們自己加的、收尾比較花時間的那幾種
+fn close_filters(vf: &str) -> Vec<&'static str> {
+    let mut v = Vec::new();
+    if vf.contains("rsjanai") {
+        v.push("AI 超解析");
+    }
+    if vf.contains("rsmemc") || vf.contains("rsrife") {
+        v.push("補幀");
+    }
+    v
 }
 
 fn arm_force_quit() -> bool {
@@ -2053,6 +2147,12 @@ unsafe fn restore_placement(h: HWND) {
 static START_MAXIMIZED: AtomicBool = AtomicBool::new(false);
 
 fn save_placement() {
+    remember_placement();
+    appcfg::save();
+}
+
+/// 把視窗位置記進設定（只改記憶體，不寫檔）
+fn remember_placement() {
     let h = hmain();
     let mut wp: WINDOWPLACEMENT = unsafe { std::mem::zeroed() };
     wp.length = std::mem::size_of::<WINDOWPLACEMENT>() as u32;
@@ -2066,7 +2166,7 @@ fn save_placement() {
     let r = wp.rcNormalPosition;
     let max = (wp.showCmd == SW_SHOWMAXIMIZED as u32) as i32;
     let s = format!("{},{},{},{},{}", r.left, r.top, r.right - r.left, r.bottom - r.top, max);
-    appcfg::update(|c| c.window = s);
+    appcfg::update_mem(|c| c.window = s);
 }
 
 /// mpv 的 border 屬性變化：切換無邊框
@@ -2157,9 +2257,17 @@ pub fn request_close() {
     let first = with_state(|s| !std::mem::replace(&mut s.closing, true));
     if first {
         close_mark("按下關閉");
+        // 萬一逾時，記錄裡要看得出當時在做什麼（都是手邊已經有的狀態，不去問播放核心）
+        let (idle, paused) = with_state(|s| (s.idle, s.paused));
+        if let Ok(mut g) = CLOSE_CONTEXT.lock() {
+            *g = close_context(idle, paused, playlist::current_is_url(), &[]);
+        }
     }
     // 視窗馬上收起來，收尾在背景做
     hide_for_close();
+    if first {
+        close_mark("視窗已收起");
+    }
     if first && mpv().alive() {
         if !arm_force_quit() {
             begin_terminate();
@@ -2167,7 +2275,15 @@ pub fn request_close() {
         }
         let grace = unsafe { SetTimer(hmain(), TIMER_CLOSE, 3000, None) };
         // 正常 quit 仍可儲存播放位置，送出指令時讓 UI 繼續派送訊息。
-        let quit = || {
+        let ((idle, paused), url) = (with_state(|s| (s.idle, s.paused)), playlist::current_is_url());
+        let quit = move || {
+            // 開著哪些會拖慢收尾的濾鏡（要問播放核心，所以在這條執行緒問，不擋住介面）
+            if let Some(vf) = mpv().get_str("vf") {
+                if let Ok(mut g) = CLOSE_CONTEXT.lock() {
+                    *g = close_context(idle, paused, url, &close_filters(&vf));
+                }
+            }
+            close_mark("送出 quit");
             mpv().cmd(&["quit"]);
             close_mark("quit 指令回來");
         };
@@ -2816,7 +2932,8 @@ unsafe extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                     // 記下這時候還有哪些呼叫沒回來（要在取出 handle 之前問）
                     let m = mpv();
                     let pending = m.pending();
-                    close_mark(&format!("逾時：播放核心 15 秒內沒有結束，還沒回來的呼叫 {} 個{}{}", m.inflight_count(), if pending.is_empty() { "" } else { "：" }, pending.join("、")));
+                    let ctx = CLOSE_CONTEXT.lock().map(|g| g.clone()).unwrap_or_default();
+                    close_mark(&format!("{}，還沒回來的呼叫 {} 個{}{}（{ctx}）", timeout_text(CORE_SHUTDOWN.load(Ordering::Acquire)), m.inflight_count(), if pending.is_empty() { "" } else { "：" }, pending.join("、")));
                     CLOSE_FORCED.store(true, Ordering::Relaxed);
                     // 若寬限期尚未處理，避免離開訊息迴圈後同步銷毀核心。
                     m.take_handle();
@@ -2874,6 +2991,8 @@ unsafe extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
         }
         WM_DESTROY => {
             close_mark("視窗銷毀");
+            // 背景的設定存檔先等它寫完，後面的清理才不會和它同時寫
+            wait_settings_saved();
             let (t, d) = with_state(|s| (s.time, s.duration));
             crate::library::flush(t, d);
             crate::dl::shutdown();
@@ -3122,10 +3241,37 @@ mod close_tests {
     fn close_line_only_when_slow_or_forced() {
         let marks = vec![(0u64, "按下關閉".to_string()), (480, "核心通知結束".to_string())];
         // 關得快：不記
-        assert_eq!(super::close_line(900, false, &marks), None);
+        assert_eq!(super::close_line(900, false, false, &marks), None);
         // 慢：記下每一步
-        assert_eq!(super::close_line(5210, false, &marks).as_deref(), Some("關閉花了 5210 ms：按下關閉 0 → 核心通知結束 480"));
+        assert_eq!(super::close_line(5210, false, false, &marks).as_deref(), Some("關閉花了 5210 ms：按下關閉 0 → 核心通知結束 480"));
         // 逾時：再快也記
-        assert!(super::close_line(100, true, &marks).unwrap().contains("逾時，強制結束"));
+        assert!(super::close_line(100, true, false, &marks).unwrap().contains("逾時，強制結束"));
+        // 設定成每次都記
+        assert!(super::close_line(900, false, true, &marks).is_some());
+    }
+
+    #[test]
+    fn timeout_record_says_which_wait_ran_out() {
+        // 核心通知結束以後只再等 5 秒，還沒通知的照舊 15 秒
+        assert_eq!(super::timeout_text(true), "逾時：播放核心通知結束後 5 秒還沒釋放完");
+        assert_eq!(super::timeout_text(false), "逾時：播放核心 15 秒內沒有結束");
+        const { assert!(super::FORCE_QUIT_AFTER_SHUTDOWN_MS < super::FORCE_QUIT_MS) };
+    }
+
+    #[test]
+    fn close_context_names_the_kind_only() {
+        assert_eq!(super::close_context(true, false, None, &[]), "當時：沒有在播");
+        assert_eq!(super::close_context(false, false, Some(false), &[]), "當時：本機檔案");
+        assert_eq!(super::close_context(false, true, Some(true), &[]), "當時：網路串流（暫停中）");
+        assert_eq!(super::close_context(false, false, Some(true), &["AI 超解析"]), "當時：網路串流，開著 AI 超解析");
+    }
+
+    #[test]
+    fn close_filters_finds_our_own_filters() {
+        assert!(super::close_filters("").is_empty());
+        assert_eq!(super::close_filters("@rsjanai:vapoursynth=file=x.vpy"), vec!["AI 超解析"]);
+        assert_eq!(super::close_filters("@rsmemc:vapoursynth=file=y.vpy"), vec!["補幀"]);
+        // 使用者自己加的一般濾鏡不算
+        assert!(super::close_filters("hflip,@mine:vflip").is_empty());
     }
 }

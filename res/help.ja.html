@@ -140,7 +140,7 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 </tr>
 <tr>
 <td>✨ <strong>高画質化とフレーム補間</strong></td>
-<td>ArtCNN、Anime4K などのシェーダー、RIFE AI フレーム補間、NVIDIA RTX ビデオスーパーレゾリューション／RTX HDR</td>
+<td>ArtCNN、Anime4K などのシェーダー、RIFE AI フレーム補間、NVIDIA RTX ビデオスーパーレゾリューション／RTX HDR。実験的な機能：AnimeJaNai AI 超解像</td>
 </tr>
 <tr>
 <td>🎞️ <strong>HDR、Dolby Vision とホームシアター</strong></td>
@@ -358,6 +358,11 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
   <code>shaders\</code> フォルダーに追加・削除したシェーダーは「個別シェーダー」に自動で反映されます。自分の組み合わせを作るには「カスタムプリセットを編集…」で <code>shaders\presets.ini</code> に「名前 = ファイル1 ; ファイル2」と 1 行書くだけで、再コンパイルは不要です。</li>
 <li><strong>60fps フレーム補間</strong>：互換性を確認済みの組み合わせ（VapourSynth R73＋Python 3.12.10 embeddable＋MVTools v24）をワンクリックで <code>vapoursynth\</code> にインストールします。システムには影響せず、最大 60fps まで補間します。</li>
 <li><strong>RIFE AI フレーム補間</strong>（別途ダウンロード、約 30 MB）：GPU（Vulkan）を使って 24fps を 48fps に補間します。高性能 GPU は RIFE 4.26、そのほかは 4.25 lite。中程度の GPU は 720p 以下に限定し、内蔵 GPU では使えません。ダウンロードするファイルはバージョンを固定し、SHA-256 で確認します。</li>
+<li><strong>AnimeJaNai AI 超解像</strong>（実験的。別途ダウンロード、約 60 MB）：<a href="https://github.com/the-database/mpv-AnimeJaNai">AnimeJaNai</a> の 2x_AnimeJaNai HD V3.1 モデルでアニメを 2 倍に拡大します（例：1080p→4K）。DirectML で GPU 上で動くため、NVIDIA、AMD、Intel のどれでも使えます。
+  モデルは「パフォーマンス」と「バランス」の 2 種類で、それぞれにシャープ版があります。とても高性能な GPU が必要です：1080p→4K では、作者のプレーヤーは RTX 3060 以上（パフォーマンス）／RTX 3080 以上（バランス）を推奨しています。このプレーヤーは汎用の DirectML を使うため、それよりやや遅くなります。
+  いまのところ GTX 1650 でのみ実機テスト済みです：動作は正常ですが、この GPU でリアルタイムに処理できるのは 480×270 までで、1280×720 では毎秒約 5 フレームでした。RTX クラスの GPU ではまだテストしていません。
+  追いつかないときは自動でパフォーマンスモデルに切り替え、それでも追いつかなければ自動でオフになります。1080p を超える動画と HDR 動画は処理しません。ミドルクラスの GPU では 720p 以上は使えず、内蔵 GPU では使えません。
+  モデルのライセンスは CC BY-NC-SA 4.0（非商用利用のみ）です。プレーヤーには同梱せず、インストール時に作者の GitHub から直接ダウンロードします。ファイルはバージョンを固定し、SHA-256 で検証します。</li>
 <li><strong>NVIDIA RTX ビデオスーパーレゾリューション／RTX HDR</strong>：RTX の GPU でのみ表示されます。拡大や HDR 変換をドライバーに任せ、オンのときはシェーダーによる拡大とフレーム補間を自動でオフにします。オン／オフは記憶され、次の再生にも自動で適用されます。</li>
 <li><strong>クイックフィルター</strong>：ノイズ除去、シャープ、ブロックノイズ除去、インターレース解除。<strong>色のプリセット</strong>、<strong>黒帯の切り取り</strong>（自動検出あり）、<strong>3D 動画</strong>、<strong>360°／VR</strong>（ドラッグで視点を移動）。</li>
 <li><strong>映像／音声の調整</strong>（F7）：明るさ、コントラスト、彩度、ガンマ、色相、10 バンドイコライザー。</li>
