@@ -93,9 +93,15 @@ unsafe fn set_nc_policy(h: HWND, disabled: bool) {
     DwmSetWindowAttribute(h, 2, &v as *const _ as *const _, 4);
 }
 
+/// 是不是獨立的視窗（主視窗或對話框）。視窗裡的子視窗（例如偏好設定右邊放設定項目的那一塊）不是
+unsafe fn top_level(h: HWND) -> bool {
+    GetWindowLongPtrW(h, GWL_STYLE) as u32 & WS_CHILD == 0
+}
+
 /// 套用到視窗（主題不是 Apple／IINA 時會自動移除）
+/// 只有獨立的視窗才加標題列：子視窗加了會多出一排紅黃綠圓鈕，位置也會被當成螢幕座標搬走
 pub fn attach(h: HWND, main: bool) {
-    if h.is_null() {
+    if h.is_null() || !unsafe { top_level(h) } {
         return;
     }
     if !active() {
@@ -520,5 +526,33 @@ unsafe extern "system" fn sub_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _i
             r
         }
         _ => DefSubclassProc(h, msg, wp, lp),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 偏好設定的設定頁是對話框裡的子視窗，skin::apply 也會經過它；它不能被當成獨立的視窗加上標題列
+    #[test]
+    fn only_top_level_windows_get_the_frame() {
+        unsafe {
+            let cls = w("STATIC");
+            let parent = CreateWindowExW(0, cls.as_ptr(), cls.as_ptr(), WS_POPUP, 300, 200, 400, 300, null_mut(), null_mut(), null_mut(), std::ptr::null());
+            assert!(!parent.is_null());
+            let child = CreateWindowExW(0, cls.as_ptr(), cls.as_ptr(), WS_CHILD | WS_VISIBLE, 170, 100, 200, 150, parent, null_mut(), null_mut(), std::ptr::null());
+            assert!(!child.is_null());
+            assert!(top_level(parent));
+            assert!(!top_level(child));
+            // 不管現在是哪個主題，子視窗都不會被登記，位置也不會動
+            attach(child, false);
+            assert!(!attached(child));
+            let mut rc: RECT = std::mem::zeroed();
+            GetWindowRect(child, &mut rc);
+            let mut pt = POINT { x: rc.left, y: rc.top };
+            windows_sys::Win32::Graphics::Gdi::ScreenToClient(parent, &mut pt);
+            assert_eq!((pt.x, pt.y), (170, 100));
+            DestroyWindow(parent);
+        }
     }
 }
