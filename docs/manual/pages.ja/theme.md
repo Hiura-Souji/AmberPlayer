@@ -18,6 +18,8 @@
 | Windows Media Player、KMPlayer、GOM、YouTube、bilibili | それぞれのおなじみの配置 |
 | ミッドナイトパープル、サクラピンク、フォレストグリーン | 配色テーマ |
 
+Amber I と Amber II のダークは、青みがかったスレートブルーの配色で、アクセントはアンバー色です。
+
 ![PotPlayer テーマ](theme_potplayer)
 
 ![Modern X テーマ](theme_modernx)

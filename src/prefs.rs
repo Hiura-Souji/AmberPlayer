@@ -94,7 +94,7 @@ const C_BASE_W: i32 = 840;
 const C_BASE_H: i32 = 620;
 /// 傳統版面：左邊分頁清單的高度、每個分頁名稱的高度（清單不能捲動，測試會檢查放不放得下）
 const C_NAV_AREA: i32 = 548;
-const C_NAV_H: i32 = 24;
+const C_NAV_H: i32 = 21;
 /// 傳統版面：分頁容器的位置，每一項的高度、名稱那一行的高度、右邊控制項的位置和寬度
 const C_PANEL_X: i32 = 184;
 const C_PANEL_Y: i32 = 56;
@@ -140,6 +140,8 @@ const PAGES: &[(&str, &[Item])] = &[
         &[
             it("app:lang", "lang", Kind::Dynamic(langs)),
             it("app:single_instance", "single", Kind::Check("yes", "no")),
+            it("app:ai_control", "ai_control", Kind::Check("yes", "no")),
+            it("act:ai_copy", "ai_copy", Kind::Action(crate::menu::ID_AI_COPY)),
             it("act:assoc", "assoc", Kind::Action(crate::menu::ID_ASSOC)),
             it("app:app_update_check", "upd_check", Kind::Check("yes", "no")),
             it("app:ytdlp_auto", "ytdlp_auto", Kind::Check("yes", "no")),
@@ -293,6 +295,7 @@ const PAGES: &[(&str, &[Item])] = &[
             it("app:assrt_token", "assrt_token", Kind::Text),
             it("app:opensub_key", "opensub_key", Kind::Text),
             it("app:font_autoload", "font_autoload", Kind::Check("yes", "no")),
+            it("app:lean_fonts", "lean_fonts", Kind::Check("yes", "no")),
             it("app:font_dirs", "font_dirs", Kind::Text),
         ],
     ),
@@ -362,6 +365,10 @@ const PAGES: &[(&str, &[Item])] = &[
             it("app:prefs_layout", "prefs_layout", Kind::Choice(&[("modern", "pf.pl.modern"), ("classic", "pf.pl.classic")])),
             it("app:ctl_style", "ctl_style", Kind::Choice(&[("modern", "pf.cs.modern"), ("classic", "pf.cs.classic")])),
             it("app:use_uosc", "use_uosc", Kind::Check("yes", "no")),
+            it("app:theme_icon", "theme_icon", Kind::Check("yes", "no")),
+            it("app:theme_icon_acg", "theme_icon_acg", Kind::Check("yes", "no")),
+            it("app:theme_icon_lnk", "theme_icon_lnk", Kind::Check("yes", "no")),
+            it("act:theme_icon_add", "theme_icon_add", Kind::Action(crate::menu::ID_ICON_ADD_LNK)),
             it(
                 "app:festival_logo",
                 "festival_logo",
@@ -393,6 +400,64 @@ const PAGES: &[(&str, &[Item])] = &[
                 Kind::Choice(&[("auto", "fr.auto"), ("tw", "fr.tw"), ("cn", "fr.cn"), ("jp", "fr.jp"), ("uk", "fr.uk"), ("intl", "fr.intl")]),
             ),
             it("app:mascot", "mascot", Kind::Check("yes", "no")),
+        ],
+    ),
+    // 主題製作：改的是目前的自訂主題（改了立刻生效）；目前是內建主題時，第一次改會先以它為底建立新主題
+    (
+        "pf.page.theme",
+        &[
+            it("act:thm_new", "thm_new", Kind::Action(crate::menu::ID_THEME_NEW)),
+            it("thm:name", "thm_name", Kind::Text),
+            it("thm:author", "thm_author", Kind::Text),
+            it("thm:link", "thm_link", Kind::Text),
+            it("thm:base", "thm_base", Kind::Dynamic(crate::themeedit::bases)),
+            it("thm:accent", "thm_accent", Kind::ColorOpt),
+            it("thm:bg_image", "thm_bg", Kind::Image),
+            it("thm:glass", "thm_glass", Kind::Check("yes", "no")),
+            it("thm:glass_alpha", "thm_glass_alpha", Kind::Slider(0, 100, 1, "%")),
+            it("thm:bar", "thm_bar", Kind::Dynamic(crate::themeedit::bars)),
+            it("thm:idle", "thm_idle", Kind::Dynamic(crate::themeedit::idles)),
+            it("thm:float", "thm_float", Kind::Check("yes", "no")),
+            it("thm:radius", "thm_radius", Kind::Slider(0, 40, 1, "")),
+            it("act:thm_pair", "thm_pair", Kind::Action(crate::menu::ID_THEME_PAIR)),
+            it("act:thm_export", "thm_export", Kind::Action(crate::menu::ID_THEME_EXPORT)),
+            it("act:thm_lib", "thm_lib", Kind::Action(crate::menu::ID_THEME_LIB)),
+        ],
+    ),
+    // 主題製作（人物）：場景、看板人物和台詞、空播放清單的人物、主題圖示
+    (
+        "pf.page.themefigure",
+        &[
+            it("act:thm_scene_add", "thm_scene_add", Kind::Action(crate::menu::ID_THEME_SCENE_ADD)),
+            it("act:thm_fig_add", "thm_fig_add", Kind::Action(crate::menu::ID_FIG_ADD)),
+            it("act:thm_fig_clear", "thm_fig_clear", Kind::Action(crate::menu::ID_FIG_CLEAR)),
+            it("act:thm_fig_lines", "thm_fig_lines", Kind::Action(crate::menu::ID_FIG_LINES)),
+            it("act:thm_fig_list_a", "thm_fig_list_a", Kind::Action(crate::menu::ID_FIG_LIST_A)),
+            it("act:thm_fig_list_b", "thm_fig_list_b", Kind::Action(crate::menu::ID_FIG_LIST_B)),
+            it("act:thm_fig_list_clear", "thm_fig_list_clear", Kind::Action(crate::menu::ID_FIG_LIST_CLEAR)),
+            it("act:thm_icon", "thm_icon", Kind::Action(crate::menu::ID_THEME_ICON)),
+            it("act:thm_icon_clear", "thm_icon_clear", Kind::Action(crate::menu::ID_THEME_ICON_CLEAR)),
+        ],
+    ),
+    (
+        "pf.page.themecolors",
+        &[
+            it("thm:bar_bg", "thm_c_bar_bg", Kind::ColorOpt),
+            it("thm:bar_text", "thm_c_bar_text", Kind::ColorOpt),
+            it("thm:bar_icon", "thm_c_bar_icon", Kind::ColorOpt),
+            it("thm:track", "thm_c_track", Kind::ColorOpt),
+            it("thm:hover", "thm_c_hover", Kind::ColorOpt),
+            it("thm:press", "thm_c_press", Kind::ColorOpt),
+            it("thm:panel_bg", "thm_c_panel_bg", Kind::ColorOpt),
+            it("thm:panel_text", "thm_c_panel_text", Kind::ColorOpt),
+            it("thm:panel_dim", "thm_c_panel_dim", Kind::ColorOpt),
+            it("thm:panel_sel", "thm_c_panel_sel", Kind::ColorOpt),
+            it("thm:panel_hover", "thm_c_panel_hover", Kind::ColorOpt),
+            it("thm:idle_text", "thm_c_idle_text", Kind::ColorOpt),
+            it("thm:idle_bg", "thm_c_idle_bg", Kind::ColorOpt),
+            it("thm:idle_card", "thm_c_idle_card", Kind::ColorOpt),
+            it("thm:idle_dim", "thm_c_idle_dim", Kind::ColorOpt),
+            it("thm:outer", "thm_c_outer", Kind::ColorOpt),
         ],
     ),
     (
@@ -427,6 +492,20 @@ const PAGES: &[(&str, &[Item])] = &[
             it("app:builtin_thumbs", "thumbs", Kind::Check("yes", "no")),
             it("app:src_strip", "src_strip", Kind::Check("yes", "no")),
             it("app:fmt_badge", "fmt_badge", Kind::Choice(&[("off", "pf.off"), ("special", "pf.fb.special"), ("always", "pf.fb.always")])),
+            it(
+                "app:fmt_badge_style",
+                "fmt_badge_style",
+                Kind::Choice(&[
+                    ("auto", "pf.bs.auto"),
+                    ("pill", "pf.bs.pill"),
+                    ("plate", "pf.bs.plate"),
+                    ("sticker", "pf.bs.sticker"),
+                    ("bubble", "pf.bs.bubble"),
+                    ("chain", "pf.bs.chain"),
+                    ("title", "pf.bs.title"),
+                    ("classic", "pf.bs.classic"),
+                ]),
+            ),
         ],
     ),
     (
@@ -434,6 +513,8 @@ const PAGES: &[(&str, &[Item])] = &[
         &[
             it("app:wheel_mode", "wheel", Kind::Choice(&[("volume", "mo.wheel_volume"), ("seek", "mo.wheel_seek"), ("none", "mo.wheel_none")])),
             it("app:gestures", "gestures", Kind::Check("yes", "no")),
+            it("app:hold_drag", "hold_drag", Kind::Check("yes", "no")),
+            it("app:ime_bypass", "ime_bypass", Kind::Check("yes", "no")),
             it("app:hold_speed", "hold_speed", Kind::Check("yes", "no")),
             it("act:keys", "keys", Kind::Action(crate::menu::ID_KEYS)),
             it("act:edit_input", "edit_input", Kind::Action(crate::menu::ID_EDIT_INPUT)),
@@ -519,6 +600,7 @@ const NAV: &[Entry] = &[
     en("pf.nav.sub", 0xED1E, &["pf.page.sub", "pf.page.sub2", "pf.page.subfont", "pf.page.substyle"], ""),
     en("pf.nav.ai", 0xE99A, &["pf.page.ai", "pf.page.dm"], ""),
     en("pf.nav.look", 0xE771, &["pf.page.ui", "pf.page.window"], "pf.cap.look"),
+    en("pf.nav.theme", 0xE790, &["pf.page.theme", "pf.page.themefigure", "pf.page.themecolors"], ""),
     en("pf.page.idle", 0xE80F, &["pf.page.idle"], ""),
     en("pf.page.osd", 0xE8BD, &["pf.page.osd"], ""),
     en("pf.page.net", 0xE774, &["pf.page.net"], "pf.cap.net"),
@@ -530,6 +612,9 @@ const NAV: &[Entry] = &[
 fn breaks(page_key: &str) -> &'static [usize] {
     match page_key {
         "pf.page.general" => &[3, 6],
+        "pf.page.theme" => &[1, 7, 13],
+        "pf.page.themecolors" => &[6, 11, 15],
+        "pf.page.themefigure" => &[1, 4, 7],
         "pf.page.play" => &[6, 7],
         "pf.page.video" => &[2, 5],
         "pf.page.hdr" => &[4, 6],
@@ -893,7 +978,7 @@ unsafe fn paint_panel(h: HWND, dc: HDC) {
     let Some(dec) = DECOR.with(|c| c.try_borrow().ok().map(|g| g.clone())) else { return };
     let card = skin::card_color();
     let Some(g) = G::new(dc) else { return };
-    let edge = mix(card, pl.text, if pl.dark { 0.1 } else { 0.14 });
+    let edge = mix(card, pl.text, 0.14);
     for c in &dec.cards {
         let r = rect(c.left, c.top - pos, c.right - 1, c.bottom - pos - 1);
         if r.bottom < 0 || r.top > rc.bottom {
@@ -902,7 +987,7 @@ unsafe fn paint_panel(h: HWND, dc: HDC) {
         g.round_rect(&r, zs(10, d), argb(card, 255));
         g.round_outline(&r, zs(10, d), argb(edge, 255), 1.0);
     }
-    let lb = CreateSolidBrush(mix(card, pl.text, if pl.dark { 0.09 } else { 0.12 }));
+    let lb = CreateSolidBrush(mix(card, pl.text, if pl.dark { 0.11 } else { 0.12 }));
     for (l, r, y) in &dec.lines {
         FillRect(dc, &rect(*l, y - pos, *r, y - pos + 1), lb);
     }
@@ -1365,6 +1450,7 @@ fn app_value(key: &str) -> String {
     }
     match key {
         "single_instance" => yn(c.single_instance),
+        "ai_control" => yn(crate::aictl::enabled()),
         "show_bar" => yn(c.show_bar),
         "bar_float" => yn(c.bar_float),
         "proxy" => c.proxy.clone(),
@@ -1374,6 +1460,7 @@ fn app_value(key: &str) -> String {
         "afx_voice" => yn(crate::audiofx::voice_on()),
         "sub2_auto" => yn(c.sub2_auto),
         "font_autoload" => yn(c.font_autoload),
+        "lean_fonts" => yn(crate::leanfonts::enabled()),
         "font_dirs" => c.font_dirs.clone(),
         "sub2_lang" => c.sub2_lang.clone(),
         "sub2_layout" => c.sub2_layout.clone(),
@@ -1387,10 +1474,15 @@ fn app_value(key: &str) -> String {
         "ui_scale" => crate::util::ui_font().1.to_string(),
         "opacity" => crate::more::opacity().to_string(),
         "use_uosc" => yn(appcfg::ext_on("use_uosc", false)),
+        "theme_icon" => yn(crate::appicon::enabled()),
+        "theme_icon_lnk" => yn(crate::appicon::shortcuts_on()),
+        "theme_icon_acg" => yn(crate::appicon::acg_on()),
         "prefs_layout" => layout_mode(),
         "ctl_style" => skin::style_mode(),
         "wheel_mode" => crate::more::wheel_mode(),
         "gestures" => yn(crate::input::gestures_on()),
+        "hold_drag" => yn(crate::input::hold_drag_on()),
+        "ime_bypass" => yn(crate::input::ime_bypass_on()),
         "hold_speed" => yn(crate::input::hold_on()),
         "pause_min" => yn(crate::feats::pause_minimize_on()),
         "festival_logo" => crate::festival::mode(),
@@ -1413,6 +1505,7 @@ fn app_value(key: &str) -> String {
         "hdr_tip" => yn(crate::badge::hdr_tip_on()),
         "mascot" => yn(crate::mascot::on()),
         "fmt_badge" => crate::badge::mode(),
+        "fmt_badge_style" => crate::badgestyle::style(),
         "src_strip" => yn(crate::srcinfo::enabled()),
         "disc_menu" => yn(crate::disc::boot_menu()),
         "ai_prefetch" => yn(crate::vocal::prefetch_on()),
@@ -1438,6 +1531,9 @@ fn current(p: &P, name: &str) -> String {
     }
     if let Some(k) = name.strip_prefix("idle:") {
         return crate::idleui::value(k);
+    }
+    if let Some(k) = name.strip_prefix("thm:") {
+        return crate::themeedit::value(k);
     }
     if name.starts_with("act:") {
         return String::new();
@@ -2074,6 +2170,51 @@ fn row_value(r: &Row) -> String {
     }
 }
 
+fn is_theme_page(page: usize) -> bool {
+    matches!(PAGES[page].0, "pf.page.theme" | "pf.page.themefigure" | "pf.page.themecolors")
+}
+
+/// 「主題製作」的某一項改了：立刻寫進主題檔，整個程式跟著換
+fn theme_apply(row: usize) {
+    let Some((key, value)) = with(|p| p.rows.get(row).map(|r| (r.item.key, row_value(r)))).flatten() else { return };
+    let Some(k) = key.strip_prefix("thm:") else { return };
+    // 這次順便建立了新主題（原本是內建主題）：名稱、底都變了，整頁重新整理
+    if crate::themeedit::set(k, &value) {
+        rebuild_theme_pages();
+    }
+}
+
+/// 主題換了樣子（主題製作改了顏色）：偏好設定自己也重畫成新的樣子
+pub fn retheme() {
+    let h = hwnd();
+    if h.is_null() {
+        return;
+    }
+    let panel = with(|p| p.panel).unwrap_or(null_mut());
+    unsafe {
+        skin::apply(h);
+        if !panel.is_null() {
+            skin::apply(panel);
+        }
+        RedrawWindow(h, null(), null_mut(), RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME);
+    }
+}
+
+/// 主題製作那幾頁整頁重新整理（建立了新主題、換了深淺版本）
+pub fn rebuild_theme_pages() {
+    let h = hwnd();
+    if !h.is_null() {
+        unsafe {
+            PostMessageW(h, WM_IDLE_REBUILD, 0, 0);
+        }
+    }
+}
+
+/// 打開偏好設定的「主題製作」
+pub fn open_theme_editor() {
+    open_page(page_index("pf.page.theme"));
+}
+
 /// 「待機畫面」頁的某一項改了：立刻寫進 idle.ini，主視窗和預覽跟著變
 fn idle_apply(row: usize) {
     let Some((key, kind, value)) = with(|p| p.rows.get(row).map(|r| (r.item.key, r.item.kind, row_value(r)))).flatten() else { return };
@@ -2084,7 +2225,8 @@ fn idle_apply(row: usize) {
         Kind::Tiles => {
             let v = if value.is_empty() { String::new() } else { crate::idlecfg::portable_path(&value) };
             // 背景圖：琥珀娘主題有它自己的一格
-            crate::idlecfg::set(if k == "background_image" { crate::idlecfg::bg_key() } else { k }, &v);
+            let slot = crate::idlecfg::bg_key();
+            crate::idlecfg::set(if k == "background_image" { &slot } else { k }, &v);
         }
         _ => crate::idlecfg::set(k, &value),
     }
@@ -2125,7 +2267,7 @@ fn apply_page() {
         p.rows
             .iter()
             // 待機畫面的項目改了就已經寫進 idle.ini；按鈕沒有值
-            .filter(|r| !r.name.starts_with("idle:") && !r.name.starts_with("act:"))
+            .filter(|r| !r.name.starts_with("idle:") && !r.name.starts_with("thm:") && !r.name.starts_with("act:"))
             .filter_map(|r| {
                 let v = row_value(r);
                 let changed = match r.item.kind {
@@ -2141,6 +2283,8 @@ fn apply_page() {
         return;
     }
     let mut mpv_changed = false;
+    let mut fonts_changed = false;
+    let mut osd_font_changed = false;
     let mut errors = Vec::new();
     let mut reopen = false;
     for (name, v, _) in &changes {
@@ -2148,6 +2292,10 @@ fn apply_page() {
             match k {
                 k if k.starts_with("dl_") => appcfg::set_ext(k, v.trim()),
                 "single_instance" => appcfg::update(|c| c.single_instance = v == "yes"),
+                "ai_control" => {
+                    appcfg::set_ext("ai_control", v);
+                    crate::aictl::sync();
+                }
                 "prefer_external_sub" => appcfg::update(|c| c.prefer_external_sub = v == "yes"),
                 "prefer_external_audio" => appcfg::update(|c| c.prefer_external_audio = v == "yes"),
                 "proxy" => {
@@ -2177,6 +2325,10 @@ fn apply_page() {
                     crate::subdl::auto_secondary();
                 }
                 "font_autoload" => appcfg::update(|c| c.font_autoload = v == "yes"),
+                "lean_fonts" => {
+                    appcfg::set_ext("lean_fonts", v);
+                    crate::leanfonts::apply();
+                }
                 "font_dirs" => {
                     appcfg::update(|c| c.font_dirs = v.trim().to_string());
                     crate::fontidx::init();
@@ -2214,6 +2366,10 @@ fn apply_page() {
                         crate::more::set_opacity(n);
                     }
                 }
+                "theme_icon" | "theme_icon_lnk" | "theme_icon_acg" => {
+                    appcfg::set_ext(k, v);
+                    crate::appicon::refresh();
+                }
                 "use_uosc" => {
                     appcfg::set_ext("use_uosc", v);
                     msgbox(hwnd(), &tr("ui.restart"), MB_ICONINFORMATION);
@@ -2226,6 +2382,11 @@ fn apply_page() {
                 }
                 "wheel_mode" => appcfg::set_ext("wheel_mode", v),
                 "gestures" => appcfg::set_ext("gestures", v),
+                "hold_drag" => appcfg::set_ext("hold_drag", v),
+                "ime_bypass" => {
+                    appcfg::set_ext("ime_bypass", v);
+                    crate::input::ime_sync();
+                }
                 "hold_speed" => {
                     if (v == "yes") != crate::input::hold_on() {
                         crate::input::toggle_hold();
@@ -2289,6 +2450,13 @@ fn apply_page() {
                 "hdr_tip" => crate::badge::set_hdr_tip(v == "yes"),
                 "mascot" => crate::mascot::set_on(v == "yes"),
                 "fmt_badge" => crate::badge::set_mode(v),
+                "fmt_badge_style" => {
+                    crate::badgestyle::set_style(v);
+                    // 播放中馬上顯示一次，看得到換成什麼樣子
+                    if crate::badge::enabled() {
+                        crate::badge::show();
+                    }
+                }
                 "src_strip" => crate::srcinfo::set_enabled(v == "yes"),
                 "disc_menu" => crate::disc::set_boot_menu(v == "yes"),
                 "ai_cpu" => {
@@ -2330,11 +2498,22 @@ fn apply_page() {
         if let Err(e) = mpv().set_prop(&format!("options/{name}"), v) {
             errors.push(format!("{name}：{e}"));
         }
+        fonts_changed |= matches!(name.as_str(), "sub-font" | "osd-font");
+        osd_font_changed |= name == "osd-font";
         with(|p| p.conf.set(name, v));
     }
     if mpv_changed {
         if let Some(Err(e)) = with(|p| p.conf.save()) {
             errors.push(e.to_string());
+        }
+    }
+    // 換了字幕或畫面提示的字型：把新字型補進「用得到的字型」，並重新載入字幕讓它馬上生效
+    if fonts_changed {
+        let added = crate::leanfonts::apply();
+        crate::leanfonts::reinit_subs();
+        // 畫面提示的文字引擎建立後不會再讀字型資料夾：新字型要重新啟動才會出現
+        if added && osd_font_changed && crate::leanfonts::enabled() {
+            msgbox(hwnd(), &tr("pf.osd_font_restart"), MB_ICONINFORMATION);
         }
     }
     // 套用後以新值為基準
@@ -2365,6 +2544,13 @@ fn reset_page() {
     // 待機畫面：idle.ini 的值全部清空（跟著主題）
     if PAGES[page].0 == "pf.page.idle" {
         crate::idlecfg::reset();
+        build_page(page);
+        return;
+    }
+    // 主題製作：這一頁的項目從主題檔拿掉（回到跟著「底」的主題）；名稱和底不動
+    if is_theme_page(page) {
+        let keys: Vec<String> = with(|p| p.rows.iter().filter_map(|r| r.name.strip_prefix("thm:").map(|k| k.to_string())).collect()).unwrap_or_default();
+        crate::themeedit::reset(&keys);
         build_page(page);
         return;
     }
@@ -2476,19 +2662,20 @@ unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                     let v = SendMessageW(ctl, TBM_GETPOS, 0, 0);
                     set_text(r.value_label, &format!("{v}{unit}"));
                 }
-                r.item.key.starts_with("idle:").then_some(i)
+                (r.item.key.starts_with("idle:") || r.item.key.starts_with("thm:")).then_some(i)
             })
             .flatten();
-            // 待機畫面的滑桿：拉的時候就看得到效果
+            // 待機畫面、主題製作的滑桿：拉的時候就看得到效果
             if let Some(i) = row {
                 idle_apply(i);
+                theme_apply(i);
             }
             0
         }
         WM_IDLE_REBUILD => {
             let st = with(|p| (p.page, p.panel));
             if let Some((page, panel)) = st {
-                if PAGES[page].0 == "pf.page.idle" {
+                if PAGES[page].0 == "pf.page.idle" || is_theme_page(page) {
                     let (pos, _) = page_pos(panel);
                     build_page(page);
                     if let Some(np) = with(|p| p.panel) {
@@ -2661,6 +2848,7 @@ unsafe fn draw_nav_item(di: &DRAWITEMSTRUCT) {
 fn on_row_command(h: HWND, row: usize, sub: u32, code: u32) {
     let Some((item, ctrl, color)) = with(|p| p.rows.get(row).map(|r| (r.item, r.ctrl, r.color))).flatten() else { return };
     let idle = item.key.starts_with("idle:");
+    let thm = item.key.starts_with("thm:");
     match (item.kind, sub) {
         (Kind::Color | Kind::ColorOpt, 0) => {
             static mut CUSTOM: [COLORREF; 16] = [0xFFFFFF; 16];
@@ -2683,6 +2871,9 @@ fn on_row_command(h: HWND, row: usize, sub: u32, code: u32) {
                 if idle {
                     idle_apply(row);
                 }
+                if thm {
+                    theme_apply(row);
+                }
             }
         }
         // 「預設」：不指定顏色
@@ -2698,6 +2889,9 @@ fn on_row_command(h: HWND, row: usize, sub: u32, code: u32) {
             if idle {
                 idle_apply(row);
             }
+            if thm {
+                theme_apply(row);
+            }
         }
         (Kind::Action(cmd), 0) => crate::menu::run(cmd),
         (Kind::Folder, 1) => {
@@ -2705,6 +2899,28 @@ fn on_row_command(h: HWND, row: usize, sub: u32, code: u32) {
                 set_text(ctrl, &dir);
             }
         }
+        // 主題的背景圖：選的圖複製進主題資料夾，設定只記檔名
+        (Kind::Image, 1) if thm => {
+            if let Some(p) = crate::idlecfg::pick_image_file(h, "ic.pick_bg") {
+                if let Some(name) = crate::themeedit::set_background(&p) {
+                    set_text(ctrl, &name);
+                }
+            }
+        }
+        // 背景圖自己打了完整路徑：和用「…」選的一樣，複製進主題資料夾、設定只記檔名
+        (Kind::Image, 0) if thm && code == EN_KILLFOCUS && crate::themeedit::is_path(&get_text(ctrl)) => {
+            let path = get_text(ctrl).trim().trim_matches('"').to_string();
+            match crate::themeedit::set_background(&path) {
+                Some(name) => set_text(ctrl, &name),
+                None => {
+                    msgbox(h, &crate::lang::trf("te.bg_fail", &[&path]), MB_ICONWARNING);
+                }
+            }
+        }
+        // 名稱、背景圖檔名：打完離開輸入框才套用
+        (Kind::Text | Kind::Image, 0) if thm && code == EN_KILLFOCUS => theme_apply(row),
+        (Kind::Check(..), 0) if thm && code == BN_CLICKED => theme_apply(row),
+        (Kind::Dynamic(_) | Kind::Choice(_), 0) if thm && code == CBN_SELCHANGE => theme_apply(row),
         (Kind::Image, 1) => {
             if let Some(p) = crate::idlecfg::pick_image_file(h, "ic.pick_logo") {
                 set_text(ctrl, &crate::idlecfg::portable_path(&p));

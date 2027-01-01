@@ -37,3 +37,7 @@ Backing up `portable_config` is enough.
 ## File associations
 
 «Preferences › General › File associations» lets you choose the formats Amber Player opens and pick an icon style. It only affects the current user and needs no administrator rights.
+
+There are six icon styles: Flat, Document, Dark, Gradient, ACG (cat ears) (pastel rounded tiles with cat ears and a star), and macOS document (a white sheet with a folded corner and a colored badge for the file type). When you pick a style, a preview of a few formats is shown.
+
+**Using your own icons**: make a folder inside `icons` in the program folder (for example `icons\MyIcons`) and put icon files named after the extensions in it (`mkv.ico`, `mp4.ico`, `mp3.ico`, and so on). The folder then appears in the style list. Formats without a file use the program's own icon. To show a different name in the list, add an `info.ini` to the folder with one line: `name=The name to show`.

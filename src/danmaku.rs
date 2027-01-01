@@ -100,7 +100,7 @@ fn smooth_apply() {
 }
 
 fn diag(msg: &str) {
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(crate::util::exe_dir().join("diag.log")) {
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(crate::util::log_file("diag.log")) {
         use std::io::Write;
         let _ = f.write_all(format!("{msg}\r\n").as_bytes());
     }

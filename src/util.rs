@@ -51,6 +51,45 @@ pub fn config_dir() -> PathBuf {
     exe_dir().join("portable_config")
 }
 
+/// 記錄檔的資料夾：portable_config\_log。以前記錄檔散在設定資料夾和程式資料夾裡，現在集中放這裡
+pub fn log_dir() -> PathBuf {
+    config_dir().join("_log")
+}
+
+/// 某個記錄檔的路徑（資料夾不在就先建立）
+pub fn log_file(name: &str) -> PathBuf {
+    let d = log_dir();
+    let _ = std::fs::create_dir_all(&d);
+    d.join(name)
+}
+
+/// 以前放在設定資料夾的記錄檔
+const OLD_CONFIG_LOGS: &[&str] = &["start.log", "close.log", "load.log", "load_slow.log", "menu_slow.log", "bahamut.log", "cast.log", "vsynth.log"];
+/// 以前放在程式資料夾的記錄檔
+const OLD_EXE_LOGS: &[&str] = &["crash.log", "hang.log", "diag.log", "frame.log"];
+
+/// 把舊位置的記錄檔搬進 _log（啟動時做一次）。新位置已經有同名的，舊的改名成 .old.log 一起搬過去
+pub fn migrate_logs() {
+    migrate_logs_in(&config_dir(), &exe_dir(), &log_dir());
+}
+
+fn migrate_logs_in(cfg: &std::path::Path, exe: &std::path::Path, dest: &std::path::Path) {
+    let old: Vec<PathBuf> = OLD_CONFIG_LOGS.iter().map(|n| cfg.join(n)).chain(OLD_EXE_LOGS.iter().map(|n| exe.join(n))).filter(|p| p.is_file()).collect();
+    if old.is_empty() {
+        return;
+    }
+    let _ = std::fs::create_dir_all(dest);
+    for p in old {
+        let Some(name) = p.file_name().and_then(|n| n.to_str()) else { continue };
+        let to = dest.join(name);
+        let to = if to.exists() { dest.join(format!("{}.old.log", name.trim_end_matches(".log"))) } else { to };
+        // 搬不動（檔案正被別的程式開著）就留在原地，下次再試
+        if std::fs::rename(&p, &to).is_err() && std::fs::copy(&p, &to).is_ok() {
+            let _ = std::fs::remove_file(&p);
+        }
+    }
+}
+
 pub fn fmt_time(t: f64) -> String {
     if !t.is_finite() || t < 0.0 {
         return "00:00".into();
@@ -256,6 +295,7 @@ pub fn make_font(px: i32, dpi: u32, face: &str) -> HFONT {
 }
 
 pub fn msgbox(owner: HWND, text: &str, flags: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
+    let owner = crate::skin::top_owner(owner);
     let t = w(text);
     let c = w(&app_name());
     unsafe { MessageBoxW(owner, t.as_ptr(), c.as_ptr(), flags) }
@@ -328,6 +368,7 @@ pub unsafe fn create_ctrl(parent: HWND, class: &str, text: &str, style: u32, ex:
 
 /// 選擇資料夾（可選網路位置，例如 \\NAS\影片）
 pub fn pick_folder(owner: HWND, title: &str) -> Option<String> {
+    let owner = crate::skin::top_owner(owner);
     use windows_sys::Win32::UI::Shell::{SHBrowseForFolderW, SHGetPathFromIDListW, BROWSEINFOW};
     let title = w(title);
     let mut name = vec![0u16; 260];
@@ -437,6 +478,12 @@ pub fn set_clipboard_text(owner: HWND, text: &str) {
 
 /// 開啟檔案對話框（單選）；filter 為「說明, *.ext;…」，回傳選擇的路徑
 pub fn open_dialog(owner: HWND, filter: &[&str], title: &str) -> Option<String> {
+    open_dialog_with(owner, filter, title, false)
+}
+
+/// 同上；keep_links＝選到捷徑（.lnk）時回傳捷徑本身，不要換成它指向的檔案
+pub fn open_dialog_with(owner: HWND, filter: &[&str], title: &str, keep_links: bool) -> Option<String> {
+    let owner = crate::skin::top_owner(owner);
     use windows_sys::Win32::UI::Controls::Dialogs::*;
     let filt = w_multi(filter);
     let mut buf = vec![0u16; 2048];
@@ -449,7 +496,7 @@ pub fn open_dialog(owner: HWND, filter: &[&str], title: &str) -> Option<String> 
         ofn.lpstrFile = buf.as_mut_ptr();
         ofn.nMaxFile = buf.len() as u32;
         ofn.lpstrTitle = t.as_ptr();
-        ofn.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
+        ofn.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | if keep_links { OFN_NODEREFERENCELINKS } else { 0 };
         let _d = crate::app::SysDialog::enter();
         if GetOpenFileNameW(&mut ofn) == 0 {
             return None;
@@ -460,6 +507,7 @@ pub fn open_dialog(owner: HWND, filter: &[&str], title: &str) -> Option<String> 
 
 /// 另存新檔對話框；filter 為「說明\0*.ext\0…」，回傳選擇的路徑
 pub fn save_dialog(owner: HWND, filter: &[&str], default_name: &str, ext: &str) -> Option<String> {
+    let owner = crate::skin::top_owner(owner);
     use windows_sys::Win32::UI::Controls::Dialogs::*;
     let filt = w_multi(filter);
     let mut buf = vec![0u16; 1024];
@@ -575,6 +623,7 @@ pub fn now_string() -> String {
 
 /// 選顏色（Windows 色彩對話框）；回傳 RRGGBB
 pub fn pick_color(owner: HWND, init: u32) -> Option<String> {
+    let owner = crate::skin::top_owner(owner);
     use windows_sys::Win32::UI::Controls::Dialogs::{ChooseColorW, CC_FULLOPEN, CC_RGBINIT, CHOOSECOLORW};
     static mut CUSTOM: [u32; 16] = [0xFFFFFF; 16];
     let mut cc: CHOOSECOLORW = unsafe { std::mem::zeroed() };
@@ -630,11 +679,11 @@ pub fn write_atomic(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> 
     Ok(())
 }
 
-/// 寫一行到程式旁的 diag.log；程式資料夾不能寫時改寫到暫存資料夾的 AmberPlayer-diag.log（除錯用，失敗就算了）
+/// 寫一行到 _log\diag.log；不能寫時改寫到暫存資料夾的 AmberPlayer-diag.log（除錯用，失敗就算了）
 pub fn diag_note(msg: &str) {
     use std::io::Write;
     let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    for p in [exe_dir().join("diag.log"), std::env::temp_dir().join("AmberPlayer-diag.log")] {
+    for p in [log_file("diag.log"), std::env::temp_dir().join("AmberPlayer-diag.log")] {
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&p) {
             if writeln!(f, "[{t}] {msg}").is_ok() {
                 return;
@@ -797,5 +846,42 @@ mod lang_face_tests {
         assert_eq!(lang_face("ja", "Segoe MDL2 Assets"), "Segoe MDL2 Assets");
         assert_eq!(lang_face("en", "Consolas"), "Consolas");
         assert_eq!(lang_face("ja", "LXGW WenKai TC"), "LXGW WenKai TC");
+    }
+}
+
+#[cfg(test)]
+mod log_tests {
+    use super::*;
+
+    #[test]
+    fn old_logs_move_into_the_log_folder() {
+        let base = std::env::temp_dir().join(format!("amber_logmove_{}", std::process::id()));
+        let (cfg, exe, dest) = (base.join("portable_config"), base.clone(), base.join("portable_config").join("_log"));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&cfg).unwrap();
+        std::fs::write(cfg.join("start.log"), "a").unwrap();
+        std::fs::write(cfg.join("cast.log"), "b").unwrap();
+        std::fs::write(exe.join("crash.log"), "c").unwrap();
+        // 不是記錄檔的不動
+        std::fs::write(cfg.join("mpv.conf"), "x").unwrap();
+        std::fs::write(cfg.join("my.log"), "y").unwrap();
+        migrate_logs_in(&cfg, &exe, &dest);
+        assert_eq!(std::fs::read_to_string(dest.join("start.log")).unwrap(), "a");
+        assert_eq!(std::fs::read_to_string(dest.join("cast.log")).unwrap(), "b");
+        assert_eq!(std::fs::read_to_string(dest.join("crash.log")).unwrap(), "c");
+        assert!(!cfg.join("start.log").exists() && !exe.join("crash.log").exists());
+        assert!(cfg.join("mpv.conf").exists() && cfg.join("my.log").exists());
+        // 新位置已經有同名的：舊的改名成 .old.log，兩個都留著
+        std::fs::write(cfg.join("start.log"), "older").unwrap();
+        migrate_logs_in(&cfg, &exe, &dest);
+        assert_eq!(std::fs::read_to_string(dest.join("start.log")).unwrap(), "a");
+        assert_eq!(std::fs::read_to_string(dest.join("start.old.log")).unwrap(), "older");
+        assert!(!cfg.join("start.log").exists());
+        // 沒有舊檔時不會平白建立資料夾
+        let empty = base.join("empty");
+        std::fs::create_dir_all(&empty).unwrap();
+        migrate_logs_in(&empty, &empty, &empty.join("_log"));
+        assert!(!empty.join("_log").exists());
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

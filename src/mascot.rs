@@ -267,6 +267,10 @@ static MAIN_OK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new
 /// 待機畫面要不要畫她：琥珀娘主題（或自訂主題寫了 mascot=yes）、看板娘開著、圖檔在。
 /// 背景選了「琥珀娘（黃昏天台）」那一張時不畫：圖裡已經有她了，再站一個會疊在一起
 pub fn main_wanted() -> bool {
+    // 主題自己帶了人物圖：畫它的（不看 mascot=yes，也不用檢查內建的圖檔在不在）
+    if crate::figure::main_active() {
+        return on();
+    }
     if !crate::theme::cur().mascot || !on() || crate::glass::picture_is(IN_PICTURE) {
         return false;
     }
@@ -290,8 +294,16 @@ fn fest_skipped(key: &str) -> bool {
     crate::appcfg::ext("mascot_fest_skip", "") == key
 }
 
+/// 待機畫面右邊整塊可以點來換場景（人物畫在背景圖裡、有好幾個場景的主題）
+pub fn scene_wanted() -> bool {
+    on() && crate::figure::scene_mode()
+}
+
 /// 主畫面上的她現在要畫哪一張圖
 fn main_file() -> Option<String> {
+    if crate::figure::main_active() {
+        return crate::figure::main_file();
+    }
     if let Some((key, _, file)) = fest_now() {
         if !fest_skipped(key) {
             return Some(file);
@@ -351,7 +363,72 @@ pub fn draw_main(g: &G, r: &RECT) -> bool {
     let k = if t0 == 0 { 1.0 } else { poke_scale(now_ms().saturating_sub(t0)) };
     let (w_, h_) = ((r.right - r.left) as f64, (r.bottom - r.top) as f64);
     let (dw, dh) = ((w_ * (1.0 - k) / 2.0).round() as i32, (h_ * (1.0 - k)).round() as i32);
-    draw_file(g, &file, &rect(r.left + dw, r.top + dh, r.right - dw, r.bottom))
+    // 彈跳動畫的那幾格用快的縮放（每格都重畫，高品質縮放會拖慢），停下來的那一格才用高品質
+    draw_file_q(g, &file, &rect(r.left + dw, r.top + dh, r.right - dw, r.bottom), t0 != 0)
+}
+
+/// 下一次點她會換成哪一張圖（先讀進記憶體，點的時候才不用等讀檔）
+fn main_next_file() -> Option<String> {
+    use std::sync::atomic::Ordering::Relaxed;
+    if crate::figure::active() {
+        return crate::figure::next_main();
+    }
+    let fest = fest_now();
+    let now = MainState {
+        fest: fest.is_some(),
+        wearing: fest.as_ref().is_some_and(|(key, ..)| !fest_skipped(key)),
+        greeted: FEST_GREETED.load(Relaxed),
+        step: main_step(),
+        since: FEST_SINCE.load(Relaxed),
+    };
+    let (after, _) = main_next(now);
+    if after.wearing {
+        return fest.map(|(_, _, file)| file);
+    }
+    path_step(Pose::Full, after.step)
+}
+
+/// 把下一張圖（人物，或下一個場景的背景）先讀好：點的時候就不用等讀檔、解碼
+fn preload_next() {
+    if !on() {
+        return;
+    }
+    if let Some(f) = main_next_file() {
+        crate::gfx::keep_preload(&f);
+    }
+    if crate::figure::scene_mode() {
+        if let Some(f) = crate::theme::scene_peek() {
+            crate::gfx::image_preload(&f);
+        }
+    }
+}
+
+/// 過 ms 毫秒後把下一張圖先讀好（待機畫面出現時、每次點完動畫播完之後）。
+/// 排在後面做：現在這一下的畫面先出來，不要被「準備下一張」拖到
+pub fn schedule_preload(ms: u32) {
+    unsafe extern "system" fn tick(h: HWND, _: u32, id: usize, _: u32) {
+        KillTimer(h, id);
+        if crate::app::idle_screen() {
+            preload_next();
+        }
+    }
+    let h = crate::app::hvideo();
+    if !h.is_null() {
+        unsafe {
+            SetTimer(h, TIMER_PRELOAD, ms, Some(tick));
+        }
+    }
+}
+
+/// 現在對話框裡要顯示的那句話（已經是目前語言的文字）；沒有在說回傳 None
+pub fn main_text() -> Option<String> {
+    if crate::figure::active() {
+        if now_ms() >= MAIN_SAY_UNTIL.load(std::sync::atomic::Ordering::Relaxed) {
+            return None;
+        }
+        return crate::figure::line();
+    }
+    main_line().map(crate::lang::tr)
 }
 
 /// 她現在在說的話（語言鍵）；沒有在說回傳 None
@@ -371,6 +448,12 @@ pub fn main_line() -> Option<&'static str> {
 /// 待機畫面上的她被點到：換下一套穿搭、說一句話，縮一下再彈回來
 pub fn main_click() {
     use std::sync::atomic::Ordering::Relaxed;
+    // 主題自己的人物／場景：換下一張，有台詞就說一句
+    if crate::figure::active() {
+        let say = crate::figure::click();
+        main_animate(crate::figure::main_active(), say);
+        return;
+    }
     let fest = fest_now();
     let before = MainState {
         fest: fest.is_some(),
@@ -397,9 +480,16 @@ pub fn main_click() {
             MAIN_CLICKS.fetch_add(1, Relaxed);
         }
     }
+    main_animate(true, true);
+}
+
+/// 被點到之後的動畫：poke＝人物縮一下再彈回來、say＝對話框出現幾秒
+fn main_animate(poke: bool, say: bool) {
+    use std::sync::atomic::Ordering::Relaxed;
     let now = now_ms();
-    MAIN_POKE.store(now, Relaxed);
-    MAIN_SAY_UNTIL.store(now + SAY_MS, Relaxed);
+    MAIN_POKE.store(if poke { now } else { 0 }, Relaxed);
+    MAIN_SAY_UNTIL.store(if say { now + SAY_MS } else { 0 }, Relaxed);
+    schedule_preload(POKE_MS as u32 + 140);
     unsafe extern "system" fn tick(h: HWND, _: u32, id: usize, _: u32) {
         use std::sync::atomic::Ordering::Relaxed;
         // 已經開始播放（待機畫面不在了）：不用再重畫，計時器收掉
@@ -432,6 +522,8 @@ pub fn main_click() {
 
 /// 影片區上，主畫面琥珀娘用的計時器代號
 const TIMER_MAIN: usize = 0x4B48;
+/// 「先讀下一張圖」用的計時器代號
+const TIMER_PRELOAD: usize = 0x4B49;
 
 /// 這個姿勢點了 n 下之後要畫的圖檔路徑；沒開、或檔案不在回傳 None
 fn path_step(p: Pose, clicks: usize) -> Option<String> {
@@ -494,6 +586,16 @@ pub fn playlist_pose() -> Pose {
     }
 }
 
+/// 空的播放清單上那隻：主題自己帶了就畫主題的，不然是琥珀娘（平常在睡，被點醒的幾秒是比讚）。
+/// 畫不出來（看板娘關掉、沒有圖）回傳 false
+pub fn draw_playlist(g: &G, r: &RECT) -> bool {
+    let awake = now_ms() < AWAKE_UNTIL.load(std::sync::atomic::Ordering::Relaxed);
+    if let Some(f) = crate::figure::list_file(awake).filter(|_| on()) {
+        return draw_file(g, &f, r);
+    }
+    draw(g, playlist_pose(), r)
+}
+
 /// 這個姿勢的圖檔路徑；沒開、或檔案不在回傳 None
 pub fn path(p: Pose) -> Option<String> {
     if !on() {
@@ -520,13 +622,17 @@ pub fn draw(g: &G, p: Pose, r: &RECT) -> bool {
     draw_file(g, &file, r)
 }
 
-fn draw_file(g: &G, file: &str, r: &RECT) -> bool {
+pub fn draw_file(g: &G, file: &str, r: &RECT) -> bool {
+    draw_file_q(g, file, r, false)
+}
+
+fn draw_file_q(g: &G, file: &str, r: &RECT, fast: bool) -> bool {
     let Some((iw, ih)) = crate::gfx::keep_size(file) else { return false };
     let (bw, bh) = ((r.right - r.left).max(1) as f64, (r.bottom - r.top).max(1) as f64);
     let k = (bw / iw as f64).min(bh / ih as f64);
     let (w_, h_) = ((iw as f64 * k).round() as i32, (ih as f64 * k).round() as i32);
     let x = r.left + ((r.right - r.left) - w_) / 2;
-    g.image_keep(file, x, r.bottom - h_, w_, h_)
+    g.image_keep_q(file, x, r.bottom - h_, w_, h_, fast)
 }
 
 pub fn register(hinst: HINSTANCE) {

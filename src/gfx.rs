@@ -125,7 +125,9 @@ fn image_mem(data: &'static [u8]) -> Option<(*mut GpImage, u32, u32)> {
 }
 
 thread_local! {
-    /// 琥珀娘插圖的快取：(路徑, 圖片, 寬, 高)。和待機畫面的圖分開放，才不會互相擠掉；最多留 6 張
+    /// 人物插圖（琥珀娘、自訂主題的看板人物）的快取：(路徑, 圖片, 寬, 高)。和待機畫面的圖分開放，才不會互相擠掉。
+    /// 最多留 KEEP_MAX 張，滿了丟最久沒用到的。以前只留 6 張、先進先出：節日期間是節慶服裝加六套穿搭共七張輪流，
+    /// 每點一下要的那張都剛好被擠掉，每次都得重新讀檔解碼，點了要等一下才換
     static KEEP: std::cell::RefCell<Vec<(String, usize, u32, u32)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
@@ -136,8 +138,15 @@ fn image_keep(path: &str) -> Option<(*mut GpImage, u32, u32)> {
         return None;
     }
     KEEP.with(|c| {
-        if let Some((_, img, w, h)) = c.borrow().iter().find(|x| x.0 == path) {
-            return if *img == 0 { None } else { Some((*img as *mut GpImage, *w, *h)) };
+        {
+            let mut v = c.borrow_mut();
+            if let Some(i) = v.iter().position(|x| x.0 == path) {
+                // 剛用過的排到最後面（最不會被丟掉）
+                let e = v.remove(i);
+                let out = if e.1 == 0 { None } else { Some((e.1 as *mut GpImage, e.2, e.3)) };
+                v.push(e);
+                return out;
+            }
         }
         const FMT_32PARGB: i32 = 0x000E_200B;
         let (mut out, mut w, mut h) = (null_mut::<GpBitmap>(), 0u32, 0u32);
@@ -147,14 +156,29 @@ fn image_keep(path: &str) -> Option<(*mut GpImage, u32, u32)> {
             if GdipLoadImageFromFile(wp.as_ptr(), &mut img) == 0 && !img.is_null() {
                 GdipGetImageWidth(img, &mut w);
                 GdipGetImageHeight(img, &mut h);
-                // 太大的圖不收（附的圖最大 640×960）：使用者換成自己的大圖時不會吃掉一堆記憶體
-                if w == 0 || h == 0 || w > 4096 || h > 4096 || GdipCloneBitmapAreaI(0, 0, w as i32, h as i32, FMT_32PARGB, img as *mut GpBitmap, &mut out) != 0 {
+                // 太大的圖不收：使用者換成自己的大圖時不會吃掉一堆記憶體
+                if w == 0 || h == 0 || w > 4096 || h > 4096 {
+                    out = null_mut();
+                } else if h > KEEP_MAX_H {
+                    // 比畫面上用得到的大很多（附的圖最高 960）：先縮小再留著，省記憶體，之後每次畫也比較快
+                    let (nw, nh) = (((w as u64 * KEEP_MAX_H as u64) / h as u64).max(1) as i32, KEEP_MAX_H as i32);
+                    let mut g = null_mut();
+                    if GdipCreateBitmapFromScan0(nw, nh, 0, FMT_32PARGB, null_mut(), &mut out) == 0 && !out.is_null() && GdipGetImageGraphicsContext(out as *mut GpImage, &mut g) == 0 {
+                        GdipSetInterpolationMode(g, InterpolationModeHighQualityBicubic);
+                        GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
+                        GdipDrawImageRectI(g, img, 0, 0, nw, nh);
+                        GdipDeleteGraphics(g);
+                        (w, h) = (nw as u32, nh as u32);
+                    } else {
+                        out = null_mut();
+                    }
+                } else if GdipCloneBitmapAreaI(0, 0, w as i32, h as i32, FMT_32PARGB, img as *mut GpBitmap, &mut out) != 0 {
                     out = null_mut();
                 }
                 GdipDisposeImage(img);
             }
             let mut v = c.borrow_mut();
-            if v.len() >= 6 {
+            if v.len() >= KEEP_MAX {
                 let (_, old, _, _) = v.remove(0);
                 if old != 0 {
                     GdipDisposeImage(old as *mut GpImage);
@@ -168,6 +192,72 @@ fn image_keep(path: &str) -> Option<(*mut GpImage, u32, u32)> {
             Some((out as *mut GpImage, w, h))
         }
     })
+}
+
+/// 把圖片等比例縮進 size×size，回傳帶透明度的像素（0xAARRGGBB、沒有預乘、由上到下）；
+/// 四周空的地方是透明的。做主題圖示用
+pub fn render_image_argb(path: &str, size: i32) -> Option<Vec<u32>> {
+    const FMT_32ARGB: i32 = 0x0026_200A;
+    if !startup() || size <= 0 {
+        return None;
+    }
+    unsafe {
+        let wp: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
+        let mut img = null_mut();
+        if GdipLoadImageFromFile(wp.as_ptr(), &mut img) != 0 || img.is_null() {
+            return None;
+        }
+        let (mut iw, mut ih) = (0u32, 0u32);
+        GdipGetImageWidth(img, &mut iw);
+        GdipGetImageHeight(img, &mut ih);
+        let mut out = None;
+        let mut bmp = null_mut::<GpBitmap>();
+        if iw > 0 && ih > 0 && GdipCreateBitmapFromScan0(size, size, 0, FMT_32ARGB, null_mut(), &mut bmp) == 0 && !bmp.is_null() {
+            let mut g = null_mut();
+            if GdipGetImageGraphicsContext(bmp as *mut GpImage, &mut g) == 0 {
+                let k = (size as f64 / iw as f64).min(size as f64 / ih as f64);
+                let (w, h) = (((iw as f64 * k).round() as i32).max(1), ((ih as f64 * k).round() as i32).max(1));
+                GdipSetInterpolationMode(g, InterpolationModeHighQualityBicubic);
+                GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
+                GdipDrawImageRectI(g, img, (size - w) / 2, (size - h) / 2, w, h);
+                GdipDeleteGraphics(g);
+                let rc = Rect { X: 0, Y: 0, Width: size, Height: size };
+                let mut data: BitmapData = std::mem::zeroed();
+                // 1＝ImageLockModeRead
+                if GdipBitmapLockBits(bmp, &rc, 1, FMT_32ARGB, &mut data) == 0 {
+                    let mut px = Vec::with_capacity((size * size) as usize);
+                    for y in 0..size as isize {
+                        let row = (data.Scan0 as *const u8).offset(y * data.Stride as isize) as *const u32;
+                        px.extend_from_slice(std::slice::from_raw_parts(row, size as usize));
+                    }
+                    GdipBitmapUnlockBits(bmp, &mut data);
+                    out = Some(px);
+                }
+            }
+            GdipDisposeImage(bmp as *mut GpImage);
+        }
+        GdipDisposeImage(img);
+        out
+    }
+}
+
+/// 先把一張背景圖讀進記憶體並解碼好（換場景前先準備下一張，換的時候才不用等）
+pub fn image_preload(path: &str) {
+    if let Some((img, _, _)) = image(path) {
+        unsafe {
+            GdipImageForceValidation(img);
+        }
+    }
+}
+
+/// 人物插圖的快取最多留幾張
+const KEEP_MAX: usize = 16;
+/// 人物插圖留在記憶體裡的高度上限（像素）；更高的先縮小
+const KEEP_MAX_H: u32 = 1440;
+
+/// 先把一張人物插圖讀進快取（等一下要畫的時候就不用等讀檔）
+pub fn keep_preload(path: &str) {
+    let _ = image_keep(path);
 }
 
 /// 琥珀娘插圖的大小（讀不到回傳 None）
@@ -233,6 +323,32 @@ pub fn forget_image() {
             }
         }
     });
+}
+
+/// 圓角矩形四個角各 k×k 的小方塊（左上、右上、左下、右下）的左上角座標
+pub fn corner_boxes(r: &RECT, k: i32) -> [(i32, i32); 4] {
+    [(r.left, r.top), (r.right - k, r.top), (r.left, r.bottom - k), (r.right - k, r.bottom - k)]
+}
+
+/// 第 i 個角（順序同 corner_boxes）要畫的形狀：圓弧外框的左上角、圓弧的起始角度，以及圓弧之後順時針接著走的三個點。
+/// d＝圓弧的直徑
+pub fn corner_shape(r: &RECT, k: i32, d: i32, i: usize) -> (i32, i32, f32, [(i32, i32); 3]) {
+    let (l, t, rt, b) = (r.left, r.top, r.right, r.bottom);
+    match i {
+        // 左上：弧從左邊到上邊，再走 右上 → 右下 → 左下
+        0 => (l, t, 180.0, [(l + k, t), (l + k, t + k), (l, t + k)]),
+        // 右上：弧從上邊到右邊，再走 右下 → 左下 → 左上
+        1 => (rt - d, t, 270.0, [(rt, t + k), (rt - k, t + k), (rt - k, t)]),
+        // 左下：弧從下邊到左邊，再走 左上 → 右上 → 右下
+        2 => (l, b - d, 90.0, [(l, b - k), (l + k, b - k), (l + k, b)]),
+        // 右下：弧從右邊到下邊，再走 左下 → 左上 → 右上
+        _ => (rt - d, b - d, 0.0, [(rt - k, b), (rt - k, b - k), (rt, b - k)]),
+    }
+}
+
+/// 圓角矩形扣掉四個角（各 k×k）以後剩下的三條直的：中間整條、上面那條、下面那條（left, top, right, bottom）
+pub fn straight_bands(r: &RECT, k: i32) -> [(i32, i32, i32, i32); 3] {
+    [(r.left, r.top + k, r.right, r.bottom - k), (r.left + k, r.top, r.right - k, r.top + k), (r.left + k, r.bottom - k, r.right - k, r.bottom)]
 }
 
 impl G {
@@ -337,6 +453,56 @@ impl G {
             }
             GdipDisposeImage(bmp as *mut GpImage);
             ok
+        }
+    }
+
+    /// 同 round_texture，但只畫四個角各 k×k 的那一小塊（k 要比圓角半徑大）。
+    /// 大面板整塊用貼圖筆刷填一次要幾十毫秒；中間是直的，呼叫端直接複製就好，只有圓角需要這裡的反鋸齒。
+    /// 每個角各用一小塊圖、一條小路徑來畫，花的時間只跟角的大小有關。整塊圖都要在 bits 的範圍裡，不然回傳 false
+    #[allow(clippy::too_many_arguments)]
+    pub fn round_texture_corners(&self, r: &RECT, radius: i32, k: i32, bits: *mut u32, w: i32, h: i32, ox: i32, oy: i32) -> bool {
+        const FMT_32RGB: i32 = 0x0002_2009;
+        let (rw, rh) = (r.right - r.left, r.bottom - r.top);
+        if bits.is_null() || k <= radius || rw < k * 2 || rh < k * 2 || r.left + ox < 0 || r.top + oy < 0 || r.right + ox > w || r.bottom + oy > h {
+            return false;
+        }
+        let d = (radius * 2).max(1);
+        let mut ok = true;
+        unsafe {
+            for (i, (x, y)) in corner_boxes(r, k).into_iter().enumerate() {
+                let mut bmp = null_mut();
+                let scan = bits.add(((y + oy) * w + (x + ox)) as usize) as *mut u8;
+                if GdipCreateBitmapFromScan0(k, k, w * 4, FMT_32RGB, scan, &mut bmp) != 0 || bmp.is_null() {
+                    ok = false;
+                    continue;
+                }
+                let mut br = null_mut();
+                if GdipCreateTexture(bmp as *mut GpImage, WrapModeTileFlipXY, &mut br) == 0 && !br.is_null() {
+                    GdipTranslateTextureTransform(br, x as f32, y as f32, MatrixOrderPrepend);
+                    let mut p = null_mut();
+                    GdipCreatePath(FillModeAlternate, &mut p);
+                    // 圓弧＋沿著小方塊另外三個角走一圈（順時針）
+                    let (ax, ay, start, pts) = corner_shape(r, k, d, i);
+                    GdipAddPathArcI(p, ax, ay, d, d, start, 90.0);
+                    GdipAddPathLineI(p, pts[0].0, pts[0].1, pts[1].0, pts[1].1);
+                    GdipAddPathLineI(p, pts[1].0, pts[1].1, pts[2].0, pts[2].1);
+                    GdipClosePathFigure(p);
+                    GdipFillPath(self.0, br as *mut GpBrush, p);
+                    GdipDeletePath(p);
+                    GdipDeleteBrush(br as *mut GpBrush);
+                } else {
+                    ok = false;
+                }
+                GdipDisposeImage(bmp as *mut GpImage);
+            }
+        }
+        ok
+    }
+
+    /// 把還沒送出去的繪圖送到畫面上（接下來要直接用 GDI 畫同一塊時先呼叫）
+    pub fn flush(&self) {
+        unsafe {
+            GdipFlush(self.0, FlushIntentionSync);
         }
     }
 
@@ -471,11 +637,12 @@ impl G {
         }
     }
 
-    /// 把琥珀娘插圖畫到指定位置（拉伸成 w×h）；讀不到圖片回傳 false
-    pub fn image_keep(&self, path: &str, x: i32, y: i32, w: i32, h: i32) -> bool {
+    /// 把人物插圖畫到指定位置（拉伸成 w×h）；讀不到圖片回傳 false。
+    /// fast＝用比較快的縮放（動畫進行中的那幾格用，停下來的那一格再用高品質的）
+    pub fn image_keep_q(&self, path: &str, x: i32, y: i32, w: i32, h: i32, fast: bool) -> bool {
         let Some((img, _, _)) = image_keep(path) else { return false };
         unsafe {
-            GdipSetInterpolationMode(self.0, InterpolationModeHighQualityBicubic);
+            GdipSetInterpolationMode(self.0, if fast { InterpolationModeBilinear } else { InterpolationModeHighQualityBicubic });
             GdipDrawImageRectI(self.0, img, x, y, w, h) == 0
         }
     }
@@ -497,6 +664,53 @@ impl Drop for G {
     fn drop(&mut self) {
         unsafe {
             GdipDeleteGraphics(self.0);
+        }
+    }
+}
+
+#[cfg(test)]
+mod band_tests {
+    use super::*;
+
+    #[test]
+    fn corners_and_bands_cover_the_card_exactly_once() {
+        let r = RECT { left: 10, top: 20, right: 210, bottom: 120 };
+        let k = 13;
+        let (w, h) = ((r.right - r.left) as usize, (r.bottom - r.top) as usize);
+        let mut hits = vec![0u8; w * h];
+        let mut mark = |x0: i32, y0: i32, x1: i32, y1: i32| {
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    hits[(y - r.top) as usize * w + (x - r.left) as usize] += 1;
+                }
+            }
+        };
+        for (x0, y0, x1, y1) in straight_bands(&r, k) {
+            mark(x0, y0, x1, y1);
+        }
+        for (x, y) in corner_boxes(&r, k) {
+            mark(x, y, x + k, y + k);
+        }
+        assert!(hits.iter().all(|n| *n == 1));
+    }
+
+    #[test]
+    fn each_corner_shape_stays_inside_its_own_box() {
+        let r = RECT { left: 10, top: 20, right: 210, bottom: 120 };
+        let (radius, k) = (12, 13);
+        for (i, (x, y)) in corner_boxes(&r, k).into_iter().enumerate() {
+            let (ax, ay, start, pts) = corner_shape(&r, k, radius * 2, i);
+            // 圓弧那四分之一圈落在小方塊裡
+            let (cx, cy) = (ax + radius, ay + radius);
+            for deg in [start, start + 45.0, start + 90.0] {
+                let (px, py) = (cx as f32 + radius as f32 * deg.to_radians().cos(), cy as f32 + radius as f32 * deg.to_radians().sin());
+                assert!(px >= x as f32 - 0.01 && px <= (x + k) as f32 + 0.01 && py >= y as f32 - 0.01 && py <= (y + k) as f32 + 0.01, "角 {i} 的弧跑出去了：{px},{py}");
+            }
+            // 三個點都是小方塊的角，而且不重複
+            for p in pts {
+                assert!((p.0 == x || p.0 == x + k) && (p.1 == y || p.1 == y + k), "角 {i}：{p:?}");
+            }
+            assert!(pts[0] != pts[1] && pts[1] != pts[2] && pts[0] != pts[2]);
         }
     }
 }

@@ -54,6 +54,7 @@ LGPL-3.0 全文見 `licenses\LGPL-3.0.txt`，Apache-2.0 全文見 `licenses\Apac
 |---|---|
 | 看板娘「琥珀娘」的立繪、主題穿搭、節慶服裝（`mascot\`）與待機背景（`portable_config\backgrounds\amber-*.jpg`） | 格雷資訊用 AI 繪圖工具（Google Gemini、Google Antigravity）產生，再去背、整理 |
 | 節慶標誌（編進主程式） | 格雷資訊用 AI 繪圖工具（OpenAI ChatGPT）產生，再對齊、整理 |
+| 隨附自訂主題「貓耳娘」「狐耳娘」「兔耳娘」的背景圖（`portable_config\themes\*_night.jpg`、`*_day.jpg`） | 格雷資訊用 AI 繪圖工具（OpenAI ChatGPT）產生，再裁切、壓縮 |
 
 ### 設定
 
@@ -70,6 +71,7 @@ LGPL-3.0 全文見 `licenses\LGPL-3.0.txt`，Apache-2.0 全文見 `licenses\Apac
 | Whisper 模型 | MIT | [openai/whisper](https://github.com/openai/whisper) |
 | Silero VAD | MIT | [snakers4/silero-vad](https://github.com/snakers4/silero-vad) |
 | sherpa-onnx | Apache-2.0 | [k2-fsa/sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) |
+| AutoEq 的耳機型號清單與校正設定（「耳機校正」選型號時才下載） | MIT | [jaakkopasanen/AutoEq](https://github.com/jaakkopasanen/AutoEq)（量測資料來自 oratory1990、crinacle、Rtings 等，各筆在清單裡標明來源） |
 | SenseVoice 模型 | FunASR 模型授權 | [FunAudioLLM/SenseVoice](https://github.com/FunAudioLLM/SenseVoice) |
 | CUDA 執行元件 | NVIDIA CUDA EULA（允許隨應用程式散佈） | 隨 whisper.cpp 官方發行包 |
 | VapourSynth、MVTools、Python embeddable | LGPL-2.1／GPL-2.0／PSF | [vapoursynth.com](https://www.vapoursynth.com/) |

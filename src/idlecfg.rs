@@ -23,6 +23,8 @@ pub struct IdleCfg {
     pub background_image: Option<String>,
     /// 琥珀娘主題自己的那一格背景圖（那個主題有配好的背景，另外記才不會和其他主題選的互相蓋掉）
     pub mascot_background_image: Option<String>,
+    /// 自己帶背景圖的自訂主題各有一格（主題檔名, 圖片路徑）；idle.ini 裡寫成 background_image@檔名=
+    pub theme_backgrounds: Vec<(String, String)>,
     pub background_dim: i32,
 }
 
@@ -188,6 +190,11 @@ fn parse(text: &str) -> IdleCfg {
             "background_image" => c.background_image = opt(v).filter(|s| !s.is_empty()).map(|p| resolve(&p)),
             "mascot_background_image" => c.mascot_background_image = opt(v).filter(|s| !s.is_empty()).map(|p| resolve(&p)),
             "background_dim" => c.background_dim = v.parse().unwrap_or(30).clamp(0, 90),
+            _ if k.starts_with(THEME_BG) => {
+                if let Some(p) = opt(v).filter(|s| !s.is_empty()) {
+                    c.theme_backgrounds.push((k[THEME_BG.len()..].to_string(), resolve(&p)));
+                }
+            }
             _ => {}
         }
     }
@@ -289,6 +296,7 @@ pub fn portable_path(p: &str) -> String {
 
 /// 選一張圖片（設定畫面用）
 pub fn pick_image_file(owner: windows_sys::Win32::Foundation::HWND, title_key: &str) -> Option<String> {
+    let owner = crate::skin::top_owner(owner);
     let filter = [&tr("ic.images") as &str, "*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.ico;*.tif;*.tiff"];
     crate::util::open_dialog(owner, &filter, &tr(title_key))
 }
@@ -391,9 +399,20 @@ pub fn toggle_hide_hint() {
 
 /// 「背景圖片」現在寫在 idle.ini 的哪一項：有看板娘的磨砂主題（琥珀娘主題、或自訂主題寫了 mascot=yes）用它自己的那一格。
 /// 主題自己有沒有配背景都一樣：沒配的話留空就是光暈，不會把別的主題選的圖（例如海邊貓）拿來墊在她身後
-pub fn bg_key() -> &'static str {
+pub fn bg_key() -> String {
     let th = theme::cur();
-    bg_key_for(th.mascot && th.glass)
+    bg_key_of(th.mascot && th.glass, theme::own_bg_stem().as_deref())
+}
+
+/// 自訂主題那一格在 idle.ini 裡的鍵名開頭
+const THEME_BG: &str = "background_image@";
+
+/// 背景圖記在哪一格：琥珀娘主題一格、自己帶背景圖的自訂主題每個一格、其餘共用一格
+fn bg_key_of(mascot_glass: bool, own: Option<&str>) -> String {
+    match own {
+        Some(stem) if !mascot_glass => format!("{THEME_BG}{stem}"),
+        _ => bg_key_for(mascot_glass).to_string(),
+    }
 }
 
 fn bg_key_for(mascot_glass: bool) -> &'static str {
@@ -407,16 +426,26 @@ fn bg_key_for(mascot_glass: bool) -> &'static str {
 /// 使用者替現在這個主題選的背景圖（沒選＝None，由主題決定）
 pub fn background() -> Option<String> {
     let c = get();
-    if bg_key() == "background_image" {
-        c.background_image
-    } else {
-        c.mascot_background_image
+    match bg_key().as_str() {
+        "background_image" => c.background_image,
+        "mascot_background_image" => c.mascot_background_image,
+        k => {
+            let stem = k.strip_prefix(THEME_BG).unwrap_or(k);
+            theme_bg_for(&c.theme_backgrounds, stem)
+        }
     }
+}
+
+/// 這個主題（代號 stem）自己選的背景圖。主題檔從 themes 搬進自己的資料夾後代號變成「資料夾/檔名」：
+/// 新代號沒記錄時，沿用搬家前用檔名記的那一格
+fn theme_bg_for(slots: &[(String, String)], stem: &str) -> Option<String> {
+    let find = |k: &str| slots.iter().find(|(s, _)| s == k).map(|(_, p)| p.clone());
+    find(stem).or_else(|| stem.rsplit_once('/').and_then(|(_, f)| find(f)))
 }
 
 pub fn choose_background() {
     if let Some(p) = pick_image("ic.pick_bg") {
-        set(bg_key(), &portable(&p));
+        set(&bg_key(), &portable(&p));
         redraw();
     }
 }
@@ -453,13 +482,13 @@ pub const BG_MAX: usize = 40;
 
 pub fn use_background(i: usize) {
     if let Some((_, p)) = bg_list().get(i) {
-        set(bg_key(), &portable(p));
+        set(&bg_key(), &portable(p));
         redraw();
     }
 }
 
 pub fn clear_background() {
-    set(bg_key(), "");
+    set(&bg_key(), "");
     redraw();
 }
 
@@ -499,6 +528,17 @@ mod tests {
         // 有看板娘的磨砂主題用它自己的那一項，其他主題都是共用的那一項
         assert_eq!(bg_key_for(true), "mascot_background_image");
         assert_eq!(bg_key_for(false), "background_image");
+        // 自己帶背景圖的自訂主題：每個主題一格；琥珀娘版型仍用琥珀娘那一格
+        assert_eq!(bg_key_of(false, Some("nekomimi")), "background_image@nekomimi");
+        // 主題搬進自己的資料夾後：新代號優先，沒有就沿用以前用檔名記的
+        let slots = vec![("nekomimi".to_string(), "old.jpg".to_string()), ("kitsune/kitsune".to_string(), "new.jpg".to_string()), ("kitsune".to_string(), "old2.jpg".to_string())];
+        assert_eq!(theme_bg_for(&slots, "nekomimi/nekomimi").as_deref(), Some("old.jpg"));
+        assert_eq!(theme_bg_for(&slots, "kitsune/kitsune").as_deref(), Some("new.jpg"));
+        assert_eq!(theme_bg_for(&slots, "usagi/usagi"), None);
+        assert_eq!(bg_key_of(false, None), "background_image");
+        assert_eq!(bg_key_of(true, Some("x")), "mascot_background_image");
+        let c = parse("background_image=a.jpg\r\nbackground_image@nekomimi_light=D:\\pic\\b.png\r\nbackground_image@empty=\r\n");
+        assert_eq!(c.theme_backgrounds, vec![("nekomimi_light".to_string(), "D:\\pic\\b.png".to_string())]);
     }
 
     #[test]

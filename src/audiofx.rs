@@ -96,7 +96,10 @@ fn apply_ch(ch: i64) {
     let m = mpv();
     LAST_CH.store(ch, Ordering::Relaxed);
     // 非同步：重建濾鏡時不卡住介面（mpv 依序處理）
-    m.command_async(&["af", "remove", LABEL]);
+    // 沒有掛著就不用移除（移除不存在的濾鏡，mpv 會在主控台印一行找不到的錯誤訊息）
+    if crate::hpeq::has_af(LABEL) {
+        m.command_async(&["af", "remove", LABEL]);
+    }
     let c = chain(ch);
     if !c.is_empty() {
         m.command_async(&["af", "add", &format!("{LABEL}:lavfi=[{}]", c.join(","))]);

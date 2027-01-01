@@ -196,7 +196,33 @@ pub fn run() {
         if args.is_empty() && activate_existing() {
             return;
         }
+        // 另一個琥珀影音還在啟動（電腦很忙時可能要幾十秒，主視窗還沒建立）：等它，不要再開一個
+        if crate::splash::wait_for_other(|| !find_live().is_null()) {
+            if !args.is_empty() && send_to_existing(&args, enqueue) {
+                return;
+            }
+            if args.is_empty() && activate_existing() {
+                return;
+            }
+        }
     }
+    // 從這裡開始是真的要啟動：宣告「正在啟動」，並準備好啟動太久時要顯示的小視窗
+    crate::splash::claim();
+    crate::splash::start();
+    // 測試用：模擬載入播放核心卡住（ini 寫 test_slow_start=毫秒）
+    if let Ok(ms) = appcfg::ext("test_slow_start", "").parse::<u64>() {
+        std::thread::sleep(std::time::Duration::from_millis(ms.min(120_000)));
+    }
+
+    // 待機畫面要用的字先在背景準備（和下面載入播放核心同時進行），視窗才不用等它。
+    // 直接開檔案的時候看不到待機畫面，不用準備
+    if args.is_empty() {
+        crate::idle::prewarm();
+    }
+    // 顯示卡偵測也先在背景做（後面設定播放核心選項時要用，到時候直接拿結果）
+    let _ = std::thread::Builder::new().name("hw".into()).spawn(|| {
+        crate::hw::get();
+    });
 
     // 一鍵更新下載好的新版 libmpv 在載入前換上
     start_watchdog();
@@ -216,6 +242,7 @@ pub fn run() {
         Err(e) => {
             // 找出原因；少了 Vulkan 執行元件、libmpv 不見或不完整時，問過使用者後下載補上，再載入一次
             step("mpv_repair");
+            crate::splash::done();
             if !crate::repair::on_load_failed(&e) {
                 return;
             }
@@ -252,7 +279,9 @@ pub fn run() {
         crate::update::register(hinst);
         crate::extras::register(hinst);
         crate::feats::register(hinst);
+        crate::infocard::register(hinst);
         crate::more::register(hinst);
+        crate::themelib::register(hinst);
         crate::keys::register(hinst);
         crate::subdl::register(hinst);
         crate::dl::register(hinst);
@@ -285,6 +314,8 @@ pub fn run() {
             null(),
         );
         MAIN.store(main as isize, Ordering::Relaxed);
+        // 主視窗有了：之後再開的琥珀影音找得到它，不用再等
+        crate::splash::release();
 
         let vcls = w(VIDEO_CLASS);
         let video = CreateWindowExW(
@@ -307,6 +338,7 @@ pub fn run() {
         playlist::create(main, hinst);
         crate::side::create(main, hinst);
         apply_theme_window(main);
+        crate::appicon::refresh();
         crate::macframe::attach(main, true);
         step("placement");
         restore_placement(main);
@@ -325,6 +357,9 @@ pub fn run() {
         let _ = m.set_option("gpu-shader-cache-dir", "~~/_cache/shader");
         let _ = m.set_option("icc-cache-dir", "~~/_cache/icc");
         let _ = m.set_option("watch-later-dir", "~~/_cache/watch_later");
+        // 字型資料夾先指到「用得到的字型」：要在腳本載入之前設好，有些腳本（例如 auto_sub_fonts_dir.lua）
+        // 會記住一開始的值、每次開檔換回去
+        crate::leanfonts::pre_init(&m);
         // 只整理琥珀影音自己的設定資料夾；外部 mpv 設定資料夾（例如 G:\mpv）不去動
         if cfg == crate::util::config_dir() {
             merge_old_cache(&cfg);
@@ -404,6 +439,7 @@ pub fn run() {
         }
         step("mpv_initialize");
         if let Err(e) = m.initialize() {
+            crate::splash::done();
             msgbox(main, &trf("app.err_init", &[&e]), MB_ICONERROR);
             return;
         }
@@ -418,11 +454,11 @@ pub fn run() {
         }
         // 字型改版後名稱帶版本號的（jf open 粉圓）：舊名稱找不到時改用附的那一版
         crate::subfonts::fix_renamed_fonts();
-        for (i, p) in ["time-pos", "duration", "pause", "volume", "mute", "media-title", "fullscreen", "ontop", "idle-active", "playlist", "border", "window-scale", "window-maximized", "window-minimized", "speed", "loop-file", "loop-playlist", "stream-record", "audio-params", "eof-reached", "chapter", "sub-text", "chapter-list", "disc-menu-active"]
+        for (i, p) in ["time-pos", "duration", "pause", "volume", "mute", "media-title", "fullscreen", "ontop", "idle-active", "playlist", "border", "window-scale", "window-maximized", "window-minimized", "speed", "loop-file", "loop-playlist", "stream-record", "audio-params", "eof-reached", "chapter", "sub-text", "chapter-list", "disc-menu-active", "sid", "input-ime", "audio-device", "audio-device-list", "user-data/mpv/console/open"]
             .iter()
             .enumerate()
         {
-            if *p == "playlist" {
+            if *p == "playlist" || *p == "sid" || *p == "audio-device-list" {
                 m.observe_change(i as u64 + 1, p);
             } else {
                 m.observe(i as u64 + 1, p);
@@ -439,6 +475,7 @@ pub fn run() {
         step("restore_volume");
         crate::feats::restore_volume();
         crate::adjust::apply_saved();
+        crate::hpeq::apply_saved();
         crate::audiofx::apply();
         crate::subdl::apply_layout();
         crate::feats::apply_margin();
@@ -449,6 +486,14 @@ pub fn run() {
         // 字型索引（背景），供字幕字型自動載入與字型檢查
         step("fontidx");
         crate::fontidx::init();
+        // 只把用得到的字型交給 libass（其餘留在 fonts 資料夾，用到才載入）
+        crate::leanfonts::apply();
+        // 播放器視窗關掉輸入法，快捷鍵才不會被中文輸入法攔走
+        crate::input::ime_sync();
+        // AI 操作接口（設定有開才會接受連線）
+        crate::aictl::sync();
+        // 音訊裝置清單先在背景問好（右鍵選單要用，現問會頓一下）
+        crate::extras::warm_audio_devices();
         crate::tracks::register_hook();
         crate::bahamut::register_hook();
         // 警告也記下來，播放失敗時判斷原因用（不會直接顯示）
@@ -527,7 +572,7 @@ pub fn run() {
             if !j.is_null() && IsDialogMessageW(j, &msg) != 0 {
                 continue;
             }
-            for dlg in [crate::listedit::words_hwnd(), crate::listedit::places_hwnd(), crate::extras::jump_hwnd(), crate::update::hwnd(), crate::keys::hwnd(), crate::subdl::hwnd(), crate::subfonts::hwnd(), crate::subtime::hwnd(), crate::fontorg::hwnd(), crate::feats::text_hwnd(), crate::more::list_hwnd(), crate::more::input_hwnd(), crate::welcome::hwnd(), crate::about::hwnd(), crate::cleanup::hwnd(), crate::dl::hwnd()] {
+            for dlg in [crate::listedit::words_hwnd(), crate::listedit::places_hwnd(), crate::extras::jump_hwnd(), crate::update::hwnd(), crate::infocard::hwnd(), crate::keys::hwnd(), crate::subdl::hwnd(), crate::subfonts::hwnd(), crate::subtime::hwnd(), crate::fontorg::hwnd(), crate::feats::text_hwnd(), crate::more::list_hwnd(), crate::more::input_hwnd(), crate::welcome::hwnd(), crate::about::hwnd(), crate::cleanup::hwnd(), crate::dl::hwnd()] {
                 if !dlg.is_null() && IsDialogMessageW(dlg, &msg) != 0 {
                     continue 'msgloop;
                 }
@@ -608,6 +653,9 @@ pub fn layout() {
         if overlay {
             position_overlay();
         }
+        if console_open() {
+            console_margins();
+        }
         // 控制列和待機畫面的版面依寬度計算，縮小時也要整個重畫
         InvalidateRect(hbar(), null(), 0);
         InvalidateRect(hvideo(), null(), 0);
@@ -669,6 +717,7 @@ pub fn set_theme(id: &str) {
     }
     crate::skin::set_app_mode();
     apply_theme_window(hmain());
+    crate::appicon::refresh();
     crate::macframe::refresh_all();
     crate::macframe::attach(hmain(), true);
     crate::macframe::ensure_native(hmain());
@@ -678,6 +727,11 @@ pub fn set_theme(id: &str) {
     if !tw.is_null() {
         crate::skin::apply(tw);
     }
+    let iw = crate::infocard::hwnd();
+    if !iw.is_null() {
+        crate::skin::apply(iw);
+        crate::skin::theme_scrollbars(iw);
+    }
     // 不同主題的控制列高度不同
     layout();
     unsafe {
@@ -686,6 +740,8 @@ pub fn set_theme(id: &str) {
         }
         SetWindowPos(hmain(), null_mut(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
     }
+    // 新主題的下一張圖（人物或下一個場景）等畫面出來後先讀好
+    crate::mascot::schedule_preload(900);
 }
 
 /// 即時切換介面語言
@@ -790,8 +846,11 @@ fn fs_bar_tick() {
         let mut br: RECT = std::mem::zeroed();
         GetWindowRect(hbar(), &mut br);
         let bh = bar::overlay_height(dpi_of(h));
-        let inside = pt_in(&rc, pt.x, pt.y);
-        let over_bar = (IsWindowVisible(hbar()) != 0 && pt_in(&br, pt.x, pt.y)) || crate::side::mouse_over(pt);
+        // 播放器被別的程式蓋住時，滑鼠座標雖然落在播放器的範圍裡，其實是在別人的視窗上：不算。
+        // 以前照算，結果滑鼠在別的程式上移到控制列的位置，控制列就跳出來，還把整個播放器帶到最前面
+        let on_us = cursor_on_player(pt);
+        let inside = on_us && pt_in(&rc, pt.x, pt.y);
+        let over_bar = on_us && ((IsWindowVisible(hbar()) != 0 && pt_in(&br, pt.x, pt.y)) || crate::side::mouse_over(pt));
         let dragging = STATE.with(|s| s.try_borrow().map(|s| s.bar.drag_seek.is_some() || s.bar.drag_vol).unwrap_or(true));
         // 只算影片區（播放清單面板下方不算）
         let mut vr: RECT = std::mem::zeroed();
@@ -823,7 +882,9 @@ fn fs_bar_tick() {
             if want {
                 position_overlay();
                 // 主視窗是最上層（播放時置頂等）時控制列也要是最上層，否則會被影片蓋住
-                SetWindowPos(hbar(), just_above(h), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                // SWP_NOOWNERZORDER：只排控制列自己。少了它，Windows 會把擁有它的主視窗連同其他附屬視窗一起重排，
+                // 主視窗可能被帶到別的程式前面
+                SetWindowPos(hbar(), just_above(h), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOOWNERZORDER);
                 InvalidateRect(hbar(), null(), 0);
             } else {
                 ShowWindow(hbar(), SW_HIDE);
@@ -915,7 +976,7 @@ fn repair_frame(why: &str) {
                 GetWindowLongW(h, GWL_EXSTYLE) as u32,
                 crate::macframe::attached(h)
             );
-            let p = exe_dir().join("frame.log");
+            let p = crate::util::log_file("frame.log");
             let mut old = std::fs::read_to_string(&p).unwrap_or_default();
             old.push_str(&line);
             let _ = std::fs::write(&p, old);
@@ -933,21 +994,38 @@ fn repair_frame(why: &str) {
 /// 疊在主視窗「正上方」的位置（給 SetWindowPos 的 insert-after）：
 /// 只蓋住影片，不會蓋住設定視窗、對話框這些也在主視窗上面的視窗
 pub unsafe fn just_above(main: HWND) -> HWND {
+    let topmost = |w: HWND| GetWindowLongW(w, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0;
     let mut prev = GetWindow(main, GW_HWNDPREV);
     // 正上方就是控制列自己：再往上一個
     if prev == hbar() {
         prev = GetWindow(prev, GW_HWNDPREV);
     }
-    if !prev.is_null() {
-        return prev;
+    above_target(!prev.is_null(), topmost(main), !prev.is_null() && topmost(prev)).unwrap_or(prev)
+}
+
+/// 控制列要排在誰後面。回傳 None＝排在主視窗正上方那個視窗（prev）後面。
+/// - 主視窗上面沒有別的視窗：放最上面（主視窗是最上層時要一起最上層，否則會被影片蓋住）
+/// - 主視窗不是最上層、正上方那個卻是最上層視窗（主視窗已經是一般視窗裡最前面的）：排在它後面會跟著變成最上層，
+///   暫停後明明取消了置頂，控制列一出現又浮到所有視窗上面——改放一般視窗的最前面
+fn above_target(has_prev: bool, main_topmost: bool, prev_topmost: bool) -> Option<HWND> {
+    if !has_prev {
+        return Some(if main_topmost { HWND_TOPMOST } else { HWND_TOP });
     }
-    // 主視窗已經在最上面：放最上面（主視窗是最上層時要一起最上層，否則會被影片蓋住）
-    let topmost = GetWindowLongW(main, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0;
-    if topmost {
-        HWND_TOPMOST
-    } else {
-        HWND_TOP
+    if !main_topmost && prev_topmost {
+        return Some(HWND_TOP);
     }
+    None
+}
+
+/// 滑鼠底下是不是播放器自己的視窗（主視窗、控制列、提示、對話框…都算；別的程式的視窗不算）
+unsafe fn cursor_on_player(pt: POINT) -> bool {
+    let under = WindowFromPoint(pt);
+    if under.is_null() {
+        return false;
+    }
+    let mut pid = 0u32;
+    GetWindowThreadProcessId(under, &mut pid);
+    pid == windows_sys::Win32::System::Threading::GetCurrentProcessId()
 }
 
 unsafe fn bar_below_main() -> bool {
@@ -1166,7 +1244,11 @@ fn add_rs_keybinds() {
             let _ = mpv().command(&["keybind", k, c]);
         }
     }
-    let bound = conf::bound_keys();
+    // 沒載入 uosc 時，input.conf 裡指向 uosc 的按鍵按了沒有反應：當成沒定義，讓琥珀影音自己的功能綁上去
+    let bound = conf::bound_keys(no_uosc());
+    // 右鍵是琥珀影音的選單時（使用者沒有另外指定右鍵做別的事），在影片上按右鍵由介面直接開選單：
+    // 不用等播放核心轉一手，核心正忙（載入、畫面跟不上）時選單才不會晚一兩秒出現
+    crate::input::set_right_menu(NO_UOSC.load(Ordering::Relaxed) || conf::right_is_menu(no_uosc()));
     for (key, cmd) in [
         ("F5", "script-message rs-settings"),
         ("F6", "script-message rs-playlist"),
@@ -1261,6 +1343,221 @@ pub fn step(s: &'static str) {
     if let Ok(mut g) = STEP.lock() {
         *g = s;
     }
+    // 正在量待機畫面重畫花多久的話，記下每一步開始的時間（見 paint_slow）
+    PAINT_STEPS.with(|c| {
+        if let Ok(mut v) = c.try_borrow_mut() {
+            if let Some(v) = v.as_mut() {
+                v.push((s, std::time::Instant::now()));
+            }
+        }
+    });
+    // 視窗出現以前的每一步都記時間（見 start_report）；出現以後只是一個旗標判斷
+    if !START_DONE.load(Ordering::Relaxed) && s != "loop" {
+        start_mark(s);
+    }
+}
+
+// ── 待機畫面重畫花了多久 ──────────────────────────────────────────────────
+// 待機畫面重畫一次超過 PAINT_SLOW_MS 就在 portable_config\_log\paint_slow.log 記一行，列出每一段花了幾毫秒。
+// 「點了人物要等一下才換」「滑鼠移過去一頓一頓」這類問題，有這個才知道慢在哪一段。
+// 一次執行最多記 PAINT_SLOW_MAX 行，免得動畫進行中每一格都寫檔
+
+const PAINT_SLOW_MS: u64 = 60;
+const PAINT_SLOW_MAX: u32 = 25;
+
+thread_local! {
+    /// 這一次重畫經過的每一步和開始時間（None＝沒有在量）
+    static PAINT_STEPS: std::cell::RefCell<Option<Vec<(&'static str, std::time::Instant)>>> = const { std::cell::RefCell::new(None) };
+}
+
+fn paint_begin() {
+    PAINT_STEPS.with(|c| *c.borrow_mut() = Some(vec![("開始", std::time::Instant::now())]));
+}
+
+/// 每一步花了幾毫秒（最後一步算到 end）
+fn paint_laps(steps: &[(&'static str, std::time::Instant)], end: std::time::Instant) -> Vec<(&'static str, u64)> {
+    steps.iter().enumerate().map(|(i, (name, t))| (*name, steps.get(i + 1).map_or(end, |n| n.1).duration_since(*t).as_millis() as u64)).collect()
+}
+
+/// 一行記錄的內容：總時間、視窗大小，和花了 5 毫秒以上的每一段
+fn paint_text(total: u64, w: i32, h: i32, laps: &[(&'static str, u64)]) -> String {
+    let parts: Vec<String> = laps.iter().filter(|l| l.1 >= 5).map(|(n, ms)| format!("{n} {ms}")).collect();
+    format!("待機畫面重畫了 {total} ms（{w}×{h}；各段毫秒）：{}", if parts.is_empty() { "每一段都不到 5".to_string() } else { parts.join("、") })
+}
+
+fn paint_end(w: i32, h: i32) {
+    static COUNT: AtomicU32 = AtomicU32::new(0);
+    static PRELOADED: AtomicBool = AtomicBool::new(false);
+    // 待機畫面第一次畫出來之後：把「點一下會換成的那張圖」先讀好，第一次點也不用等
+    if !PRELOADED.swap(true, Ordering::Relaxed) {
+        crate::mascot::schedule_preload(900);
+    }
+    let Some(steps) = PAINT_STEPS.with(|c| c.borrow_mut().take()) else { return };
+    let end = std::time::Instant::now();
+    let total = steps.first().map_or(0, |s| end.duration_since(s.1).as_millis() as u64);
+    if total < PAINT_SLOW_MS || COUNT.fetch_add(1, Ordering::Relaxed) >= PAINT_SLOW_MAX {
+        return;
+    }
+    let line = format!("[{}] {} {}\r\n", crate::util::now_string(), env!("CARGO_PKG_VERSION"), paint_text(total, w, h, &paint_laps(&steps, end)));
+    // 寫檔放到背景做：硬碟正忙的時候寫一行也可能等很久，不能讓畫面跟著等
+    std::thread::spawn(move || {
+        let p = crate::util::log_file("paint_slow.log");
+        let fresh = std::fs::metadata(&p).map(|m| m.len() > 64 * 1024).unwrap_or(true);
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(!fresh).write(true).truncate(fresh).open(&p) {
+            use std::io::Write;
+            let _ = f.write_all(if fresh { format!("\u{feff}{line}") } else { line }.as_bytes());
+        }
+    });
+}
+
+// ── 啟動花了多久 ────────────────────────────────────────────────────────────
+// 從程式開始執行（Windows 建立程序的那一刻，包含把程式檔讀進記憶體的時間）到主視窗出現，
+// 每一步開始時距離開頭幾毫秒。太慢（START_SLOW_MS 以上）就寫一行到 portable_config\_log\start.log，
+// 和 close.log 一樣是找「為什麼慢」用的
+
+/// 視窗已經出現（之後不再記）
+static START_DONE: AtomicBool = AtomicBool::new(false);
+/// 程序建立的時間（now_ms 的時間基準）
+static START_T0: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static START_MARKS: std::sync::Mutex<Vec<(u64, &'static str)>> = std::sync::Mutex::new(Vec::new());
+/// 啟動超過這麼久才記錄
+const START_SLOW_MS: u64 = 1500;
+
+/// 主視窗出現了沒
+pub fn start_done() -> bool {
+    START_DONE.load(Ordering::Relaxed)
+}
+
+/// 從程式開始執行到現在幾毫秒
+pub fn start_elapsed_ms() -> u64 {
+    match START_T0.load(Ordering::Relaxed) {
+        0 => 0,
+        t0 => now_ms().saturating_sub(t0),
+    }
+}
+
+/// main 一開始呼叫：記下程序是什麼時候建立的
+pub fn start_begin() {
+    use windows_sys::Win32::Foundation::FILETIME;
+    let mut t: [FILETIME; 4] = unsafe { std::mem::zeroed() };
+    let (mut created, now) = (0u64, now_ms());
+    // FILETIME：1601 年起算、單位 100 奈秒；換成 1970 年起算的毫秒
+    let ok = unsafe { windows_sys::Win32::System::Threading::GetProcessTimes(windows_sys::Win32::System::Threading::GetCurrentProcess(), &mut t[0], &mut t[1], &mut t[2], &mut t[3]) };
+    if ok != 0 {
+        let ft = ((t[0].dwHighDateTime as u64) << 32) | t[0].dwLowDateTime as u64;
+        created = (ft / 10_000).saturating_sub(11_644_473_600_000);
+    }
+    // 拿不到、或時間不合理（系統時間被調過）就從現在算
+    if created == 0 || created > now || now - created > 600_000 {
+        created = now;
+    }
+    START_T0.store(created, Ordering::Relaxed);
+    start_mark("main");
+}
+
+fn start_mark(s: &'static str) {
+    let t0 = START_T0.load(Ordering::Relaxed);
+    if t0 == 0 {
+        return;
+    }
+    if let Ok(mut g) = START_MARKS.lock() {
+        if g.len() < 200 {
+            g.push((now_ms().saturating_sub(t0), s));
+        }
+    }
+}
+
+/// 步驟的內部名稱換成看得懂的說明；同一類的會併成一項
+fn start_label(s: &str) -> &'static str {
+    match s {
+        "main" => "讀設定、語言與主題",
+        "apply_pending" | "vsynth_env" => "套用更新、補幀環境",
+        "mpv_load" | "mpv_repair" => "載入播放核心（libmpv）",
+        "taskbar" | "placement" => "建立視窗",
+        "options" | "sites" => "準備播放核心的選項",
+        "hw" => "偵測顯示卡、螢幕與聲音裝置",
+        "mpv_initialize" => "播放核心初始化（讀 mpv.conf、載入腳本）",
+        "observe" | "keybinds" | "restore_volume" => "套用快速鍵與上次的設定",
+        "remote" | "iptv" | "fontidx" => "遙控、頻道表、字型索引",
+        "geometry" | "layout" | "showwindow" => "排版面",
+        "reveal_redraw" | "reveal_gdiflush" | "reveal_dwmflush" | "reveal_done" => "畫第一個畫面",
+        "after_reveal" => "檢查更新與缺少的檔案、開啟要播的檔案",
+        "playlist_paint" => "畫播放清單",
+        "playlist_glass" => "播放清單：磨砂底",
+        "playlist_mascot" => "播放清單：琥珀娘的圖",
+        "playlist_done" => "等畫面顯示",
+        "mpv_events" => "處理播放核心的事件",
+        _ if s.starts_with("bar_") => "畫控制列",
+        "idle_paint" | "idle_recent" => "待機畫面：讀設定與最近播放",
+        "idle_layout" => "待機畫面：排版",
+        "idle_canvas" => "待機畫面：背景圖（含磨砂）",
+        "idle_gdip" | "idle_fonts" => "待機畫面：繪圖元件與字型",
+        "idle_style" | "idle_cards" => "待機畫面：面板",
+        "idle_mascot" => "待機畫面：看板娘",
+        "idle_logo" => "待機畫面：標誌",
+        "idle_mpvver" => "待機畫面：向播放核心問版本",
+        "idle_title" | "idle_text" | "idle_items" | "idle_list" => "待機畫面：文字與最近播放清單",
+        "idle_done" => "畫第一個畫面",
+        _ if s.starts_with("idle_") => "待機畫面：其他",
+        _ if s.starts_with("music_") => "畫音樂頁",
+        _ => "其他",
+    }
+}
+
+/// 每一步花了多久（同一類併在一起，不到 5 毫秒的不列）。marks：每一步開始的時間；total：視窗出現的時間
+fn start_steps(total: u64, marks: &[(u64, &'static str)]) -> Vec<(&'static str, u64)> {
+    let mut out: Vec<(&'static str, u64)> = Vec::new();
+    // 程序建立到進入 main：Windows 把程式檔讀進記憶體（含防毒掃描）
+    if let Some((t, _)) = marks.first() {
+        out.push(("Windows 載入程式檔", *t));
+    }
+    for (i, (t, s)) in marks.iter().enumerate() {
+        let end = marks.get(i + 1).map_or(total, |m| m.0);
+        let (label, d) = (start_label(s), end.saturating_sub(*t));
+        // 同一類的加在一起（畫面是控制列、待機畫面交錯著畫的）
+        match out.iter_mut().find(|o| o.0 == label) {
+            Some(o) => o.1 += d,
+            None => out.push((label, d)),
+        }
+    }
+    out.retain(|(_, d)| *d >= 5);
+    out
+}
+
+fn start_line(total: u64, always: bool, marks: &[(u64, &'static str)]) -> Option<String> {
+    if !always && total < START_SLOW_MS {
+        return None;
+    }
+    let steps: Vec<String> = start_steps(total, marks).iter().map(|(w, d)| format!("{w} {d}")).collect();
+    Some(format!("啟動花了 {total} ms（各步驟花的毫秒）：{}", steps.join("、")))
+}
+
+/// 主視窗第一次出現時呼叫
+fn start_report() {
+    if START_DONE.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let t0 = START_T0.load(Ordering::Relaxed);
+    if t0 == 0 {
+        return;
+    }
+    let total = now_ms().saturating_sub(t0);
+    let marks = START_MARKS.lock().map(|mut g| std::mem::take(&mut *g)).unwrap_or_default();
+    // 查問題用：portable_config\AmberPlayer.ini 寫 start_log=yes，每次啟動都記（平常只記慢的）
+    let always = crate::appcfg::ext_on("start_log", false);
+    if let Some(line) = start_line(total, always, &marks) {
+        // 寫檔放到背景：不要為了記錄又拖慢啟動
+        let line = format!("[{}] {} {line}", crate::util::now_string(), env!("CARGO_PKG_VERSION"));
+        let _ = std::thread::Builder::new().spawn(move || {
+            use std::io::Write;
+            let path = crate::util::log_file("start.log");
+            // 只留最近的記錄：超過 64 KB 就重新開始
+            let fresh = std::fs::metadata(&path).map(|m| m.len() > 64 * 1024).unwrap_or(false);
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(!fresh).write(true).truncate(fresh).open(&path) {
+                let _ = writeln!(f, "{line}");
+            }
+        });
+    }
 }
 
 /// 命令列裡 mpv 不認得的選項（等有畫面後提示一次）
@@ -1291,7 +1588,7 @@ fn startup_check() {
             PROP.lock().map(|g| g.clone()).unwrap_or_default(),
             REPOSTS.load(Ordering::Relaxed),
         );
-        let _ = std::fs::write(exe_dir().join("diag.log"), txt);
+        let _ = std::fs::write(crate::util::log_file("diag.log"), txt);
         if cloaked != 0 {
             let off: i32 = 0;
             windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute(h, 13, &off as *const _ as *const _, 4);
@@ -1370,7 +1667,7 @@ fn start_watchdog() {
                     PROP.lock().map(|g| g.clone()).unwrap_or_default(),
                     if SYS_DIALOGS.load(Ordering::Relaxed) > 0 { "當時系統的開檔／存檔視窗開著（多半是那個視窗自己在等磁碟或預覽）\r\n" } else { "" }
                 );
-                let _ = std::fs::write(exe_dir().join("hang.log"), txt);
+                let _ = std::fs::write(crate::util::log_file("hang.log"), txt);
             }
         }
     });
@@ -1382,6 +1679,13 @@ fn on_prop(name: &str, v: Node) {
         g.push_str(name);
     }
     match name {
+        // 換了字幕軌：內封 ASS 用到的字型補一下。
+        // 開檔途中不問（播放核心這時候很忙，問它東西整個介面會跟著等）；開檔的那一次等第一個畫面出來再看
+        "sid" => {
+            if !crate::loadlog::active() {
+                crate::subfonts::embedded_check();
+            }
+        }
         "time-pos" => with_state(|s| s.time = v.as_f64().unwrap_or(0.0)),
         "duration" => {
             let d = v.as_f64().unwrap_or(0.0);
@@ -1457,6 +1761,12 @@ fn on_prop(name: &str, v: Node) {
         }
         "disc-menu-active" => crate::disc::set_menu_active(v.as_bool().unwrap_or(false)),
         "ontop" => apply_ontop(v.as_bool().unwrap_or(false)),
+        // 主控台、選擇清單開著時 mpv 會打開輸入法（要打中文），關掉時收回
+        "input-ime" => crate::input::set_ime_wanted(v.as_bool().unwrap_or(false)),
+        // 主控台、選擇清單開或關
+        "user-data/mpv/console/open" => on_console(v.as_bool().unwrap_or(false)),
+        // 輸出裝置可能換了（插拔耳機、改了輸出裝置）：「每個輸出裝置各記一套」開著時載入那個裝置的等化器
+        "audio-device" | "audio-device-list" => crate::hpeq::device_maybe_changed(),
         // 播放清單一次加入幾千項時會連續變動幾千次：合併成 80ms 後讀一次
         "playlist" => unsafe {
             SetTimer(hmain(), TIMER_PLAYLIST, 80, None);
@@ -1497,6 +1807,11 @@ fn on_prop(name: &str, v: Node) {
 }
 
 static NO_UOSC: AtomicBool = AtomicBool::new(false);
+
+/// 這次啟動沒有載入 uosc：用的是琥珀影音自己的控制列，或 scripts 資料夾裡根本沒有 uosc
+pub fn no_uosc() -> bool {
+    NO_UOSC.load(Ordering::Relaxed) || !appcfg::mpv_config_dir().join("scripts").join("uosc").exists()
+}
 static WAS_MIN: AtomicBool = AtomicBool::new(false);
 static URL_LOADING: AtomicBool = AtomicBool::new(false);
 /// 開始解析網址的時間（毫秒，給等候秒數用）
@@ -1667,6 +1982,8 @@ fn handle_mpv_events() {
                     mpv().cmd(&["show-text", &t, "8000"]);
                 }
                 crate::loadlog::finish("開始播放（第一個畫面）");
+                // 內封 ASS 字幕用到、字型包裡有的字型：字幕就緒後補上
+                crate::subfonts::embedded_check();
                 crate::aisub::on_playback_restart();
                 crate::badge::on_playback_restart();
                 crate::display::update();
@@ -1687,7 +2004,10 @@ fn on_mpv_error(prefix: &str, text: &str) {
 
 fn on_client_message(args: &[String]) {
     match args.first().map(|s| s.as_str()) {
-        Some("rs-menu") => menu::show_context(),
+        Some("rs-menu") => {
+            menu::show_context();
+            crate::input::release_mouse_keys();
+        }
         Some("rs-open") => open_dialog(),
         Some("rs-settings") => crate::prefs::open(),
         Some("rs-about") => about(),
@@ -1759,7 +2079,7 @@ fn hide_for_close() {
 }
 
 /// 關閉過程走到哪一步、距離開始關閉幾毫秒。平常不寫檔；關得慢或逾時才整理成一行寫進
-/// portable_config\close.log（diag.log 每次啟動都會重寫，留不住），才查得出是卡在哪一步
+/// portable_config\_log\close.log（diag.log 每次啟動都會重寫，留不住），才查得出是卡在哪一步
 static CLOSE_T0: AtomicU64 = AtomicU64::new(0);
 static CLOSE_MARKS: std::sync::Mutex<Vec<(u64, String)>> = std::sync::Mutex::new(Vec::new());
 static CLOSE_FORCED: AtomicBool = AtomicBool::new(false);
@@ -1797,7 +2117,7 @@ fn close_report() {
     let always = crate::appcfg::ext_on("close_log", false);
     if let Some(line) = close_line(now_ms().saturating_sub(t0), CLOSE_FORCED.load(Ordering::Relaxed), always, &marks) {
         use std::io::Write;
-        let path = crate::util::config_dir().join("close.log");
+        let path = crate::util::log_file("close.log");
         // 只留最近的記錄：超過 64 KB 就重新開始
         let fresh = std::fs::metadata(&path).map(|m| m.len() > 64 * 1024).unwrap_or(false);
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(!fresh).write(true).truncate(fresh).open(&path) {
@@ -2504,6 +2824,11 @@ pub fn load_files(files: &[String]) {
 pub fn load_files_mode(files: &[String], append: bool) {
     // 捷徑（.url 網址捷徑、.lnk 檔案捷徑）：換成它指向的網址或檔案
     let files: Vec<String> = files.iter().map(|f| crate::shortcut::resolve(f).unwrap_or_else(|| f.clone())).collect();
+    // 主題包（.ambertheme、裝著主題的 zip 或資料夾）：裝起來並套用，不當成影片開
+    let files = crate::themepack::take(&files);
+    if files.is_empty() {
+        return;
+    }
     let files = &files[..];
     // 動畫瘋播放頁：解析整季集數後播放
     let (baha, files): (Vec<&String>, Vec<&String>) = files.iter().partition(|f| crate::bahamut::sn_of(f).is_some());
@@ -2534,12 +2859,17 @@ pub fn load_files_mode(files: &[String], append: bool) {
 }
 
 pub fn file_dialog(filter: &[&str], multi: bool) -> Vec<String> {
+    file_dialog_for(hmain(), filter, multi)
+}
+
+/// 同上，指定開在哪個視窗上面（從偏好設定按出來的，要開在偏好設定上面）
+pub fn file_dialog_for(owner: HWND, filter: &[&str], multi: bool) -> Vec<String> {
     let mut buf = vec![0u16; 65536];
     let filt = w_multi(filter);
     unsafe {
         let mut ofn: OPENFILENAMEW = std::mem::zeroed();
         ofn.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
-        ofn.hwndOwner = hmain();
+        ofn.hwndOwner = if owner.is_null() { hmain() } else { crate::skin::top_owner(owner) };
         ofn.lpstrFilter = filt.as_ptr();
         ofn.lpstrFile = buf.as_mut_ptr();
         ofn.nMaxFile = buf.len() as u32;
@@ -2739,6 +3069,11 @@ unsafe extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
         return 0;
     }
     match msg {
+        // AI 操作接口：管道執行緒交過來的請求，在主執行緒執行
+        crate::aictl::WM_AI_RUN => {
+            crate::aictl::on_run(wp as u64);
+            0
+        }
         WM_NCCALCSIZE if wp != 0 && BORDERLESS.load(Ordering::Relaxed) && !FS.load(Ordering::Relaxed) => {
             // 無邊框：整個視窗都是工作區；最大化時扣掉超出螢幕的外框
             if IsZoomed(h) != 0 {
@@ -2924,6 +3259,8 @@ unsafe extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                 }
                 crate::skin::TIMER_REVEAL => {
                     crate::skin::reveal_now(h);
+                    crate::splash::done();
+                    start_report();
                     // 第一次顯示：搶到前景並把鍵盤焦點放在影片區（開啟後就能直接 Ctrl+V 貼網址、用鍵盤操作）
                     static FIRST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
                     if FIRST.swap(false, Ordering::Relaxed) {
@@ -3000,10 +3337,83 @@ pub fn idle_screen() -> bool {
     idle && unsafe { GetWindow(hvideo(), GW_CHILD).is_null() || IsWindowVisible(GetWindow(hvideo(), GW_CHILD)) == 0 }
 }
 
+/// mpv 的主控台（或選擇清單）現在開著
+static CONSOLE_OPEN: AtomicBool = AtomicBool::new(false);
+/// 為了顯示主控台而暫時打開 force-window 之前的值（None＝沒動過）
+static CONSOLE_FORCED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+/// 目前告訴腳本的下方留白（佔影片區高度的比例 × 10000）
+static CONSOLE_MARGIN: AtomicU32 = AtomicU32::new(0);
+
+pub fn console_open() -> bool {
+    CONSOLE_OPEN.load(Ordering::Relaxed)
+}
+
+/// 主控台輸入列下面被懸浮控制列佔去的比例（0～0.5）
+pub fn console_margin() -> f64 {
+    CONSOLE_MARGIN.load(Ordering::Relaxed) as f64 / 10000.0
+}
+
+/// 懸浮控制列佔影片區下方多少比例（主控台要讓開的高度）；停駐的控制列不在影片區裡，是 0
+fn console_margin_for(overlay: bool, reserve_px: i32, gap_px: i32, video_h: i32) -> u32 {
+    if !overlay || video_h <= 0 {
+        return 0;
+    }
+    (((reserve_px + gap_px) as f64 / video_h as f64).clamp(0.0, 0.5) * 10000.0).round() as u32
+}
+
+/// 主控台開著時，把懸浮控制列的高度告訴 mpv 的腳本（user-data/osc/margins，主控台會讀）：
+/// 輸入列排在控制列上面，控制列跑出來也不會蓋住正在打的字。主控台關了就還原
+fn console_margins() {
+    let Some(m) = try_mpv() else { return };
+    let want = if console_open() {
+        let d = dpi_of(hmain());
+        let mut vr: RECT = unsafe { std::mem::zeroed() };
+        unsafe { GetClientRect(hvideo(), &mut vr) };
+        // 控制列上面那排來源資訊（解析度、編碼…）也要讓開
+        let reserve = overlay_reserve().max(bar::overlay_height(d) + crate::srcinfo::rise(vr.bottom, d));
+        console_margin_for(BAR_OVERLAY.load(Ordering::Relaxed), reserve, sc(6, d), vr.bottom)
+    } else {
+        0
+    };
+    if CONSOLE_MARGIN.swap(want, Ordering::Relaxed) != want {
+        let _ = m.set_map_f64("user-data/osc/margins", &[("l", 0.0), ("r", 0.0), ("t", 0.0), ("b", want as f64 / 10000.0)]);
+    }
+    crate::input::ime_place();
+}
+
+/// 主控台（或選擇清單）開了／關了
+fn on_console(open: bool) {
+    if CONSOLE_OPEN.swap(open, Ordering::Relaxed) == open {
+        return;
+    }
+    if let Some(m) = try_mpv() {
+        let mut forced = CONSOLE_FORCED.lock().unwrap_or_else(|e| e.into_inner());
+        if open {
+            // 還沒播放、或只播音樂時 mpv 沒有畫面可以畫主控台：先讓它開一個，關掉主控台時還原
+            let no_window = m.get_str("current-vo").unwrap_or_default().is_empty();
+            // 用不等結果的方式送：mpv 開、關畫面時要跟這個執行緒（影片區的視窗）講話，
+            // 在這裡等它做完會兩邊互等，整個程式卡死
+            if no_window && forced.is_none() {
+                *forced = Some(m.get_str("force-window").unwrap_or_else(|| "no".into()));
+                m.command_async(&["set", "force-window", "yes"]);
+            }
+        } else if let Some(old) = forced.take() {
+            m.command_async(&["set", "force-window", &old]);
+        }
+    }
+    sync_child();
+    console_margins();
+    crate::input::console_changed(open);
+    unsafe {
+        InvalidateRect(hvideo(), null(), 0);
+    }
+}
+
 /// 待機時隱藏 mpv 的視窗（force-window=yes 時仍會存在），讓待機畫面顯示出來
 fn sync_mpv_child_visibility(idle: bool) {
     // 網址解析中也先藏著（不然是一片黑），解析完再顯示
-    let hide = idle || URL_LOADING.load(Ordering::Relaxed) || crate::music::active();
+    // 主控台開著時一定要看得到 mpv 的畫面（主控台是畫在它上面的），不然按了快捷鍵什麼都沒出現、按鍵卻全被主控台收走
+    let hide = (idle || URL_LOADING.load(Ordering::Relaxed) || crate::music::active()) && !console_open();
     unsafe {
         let child = GetWindow(hvideo(), GW_CHILD);
         if !child.is_null() {
@@ -3037,6 +3447,16 @@ unsafe extern "system" fn video_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             Some(r) => r,
             None => DefWindowProcW(h, msg, wp, lp),
         },
+        // 按住畫面不動一下：改成拖曳視窗
+        WM_TIMER if wp == crate::input::TIMER_HOLD => {
+            crate::input::hold_tick();
+            0
+        }
+        // 輸入法開始組字（主控台裡打中文）：先把組字框移到輸入列，再照預設處理
+        WM_IME_STARTCOMPOSITION => {
+            crate::input::ime_replace();
+            DefWindowProcW(h, msg, wp, lp)
+        }
         WM_MOUSEMOVE => {
             if idle {
                 crate::input::note_move();
@@ -3132,9 +3552,11 @@ unsafe extern "system" fn video_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             let bmp = CreateCompatibleBitmap(hdc, w, ht);
             let oldb = SelectObject(dc, bmp as _);
             if idle {
+                paint_begin();
                 crate::idle::paint(dc, &rc, dpi_of(h));
                 crate::idle::paint_error_banner(dc, &rc, dpi_of(h));
                 crate::music::paint_idle_toast(dc, &rc, dpi_of(h));
+                step("idle_blit");
             } else {
                 FillRect(dc, &rc, GetStockObject(BLACK_BRUSH) as HBRUSH);
                 if crate::music::active() && !URL_LOADING.load(Ordering::Relaxed) {
@@ -3151,6 +3573,9 @@ unsafe extern "system" fn video_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             DeleteObject(bmp as _);
             DeleteDC(dc);
             EndPaint(h, &ps);
+            if idle {
+                paint_end(w, ht);
+            }
             0
         }
         WM_ERASEBKGND => 1,
@@ -3229,6 +3654,36 @@ mod close_tests {
     }
 
     #[test]
+    fn start_steps_show_where_the_time_went() {
+        // 程序建立後 300 ms 才進 main（讀程式檔），載入核心 1200 ms，其餘很快
+        let marks: Vec<(u64, &'static str)> = vec![(300, "main"), (340, "apply_pending"), (342, "vsynth_env"), (350, "mpv_load"), (1550, "taskbar"), (1560, "placement"), (1570, "options"), (1572, "sites"), (1574, "hw"), (1700, "mpv_initialize"), (1900, "observe"), (1902, "keybinds"), (1990, "showwindow")];
+        let steps = super::start_steps(2100, &marks);
+        assert_eq!(steps[0], ("Windows 載入程式檔", 300));
+        assert!(steps.contains(&("載入播放核心（libmpv）", 1200)));
+        assert!(steps.contains(&("偵測顯示卡、螢幕與聲音裝置", 126)));
+        assert!(steps.contains(&("播放核心初始化（讀 mpv.conf、載入腳本）", 200)));
+        // 同一類的併成一項（不相鄰的也是）；不到 5 毫秒的不列
+        assert!(steps.contains(&("建立視窗", 20)));
+        let paint: Vec<(u64, &'static str)> = vec![(0, "main"), (10, "reveal_redraw"), (20, "bar_paint"), (30, "idle_paint"), (90, "idle_gdip"), (200, "reveal_gdiflush")];
+        let p = super::start_steps(260, &paint);
+        assert!(p.contains(&("畫第一個畫面", 70)) && p.contains(&("畫控制列", 10)), "{p:?}");
+        assert!(p.contains(&("待機畫面：讀設定與最近播放", 60)), "{p:?}");
+        assert!(p.contains(&("待機畫面：繪圖元件與字型", 110)), "{p:?}");
+        assert!(!steps.iter().any(|(w, _)| *w == "準備播放核心的選項"));
+        // 每一步加起來就是全部（扣掉沒列出來的零頭）
+        let sum: u64 = steps.iter().map(|(_, d)| d).sum();
+        assert!((2090..=2100).contains(&sum), "{sum}");
+    }
+
+    #[test]
+    fn start_line_only_when_slow() {
+        let marks: Vec<(u64, &'static str)> = vec![(100, "main"), (150, "mpv_load")];
+        assert_eq!(super::start_line(900, false, &marks), None);
+        assert_eq!(super::start_line(900, true, &marks).as_deref(), Some("啟動花了 900 ms（各步驟花的毫秒）：Windows 載入程式檔 100、讀設定、語言與主題 50、載入播放核心（libmpv） 750"));
+        assert!(super::start_line(3000, false, &marks).is_some());
+    }
+
+    #[test]
     fn timeout_record_says_which_wait_ran_out() {
         // 核心通知結束以後只再等 5 秒，還沒通知的照舊 15 秒
         assert_eq!(super::timeout_text(true), "逾時：播放核心通知結束後 5 秒還沒釋放完");
@@ -3251,5 +3706,45 @@ mod close_tests {
         assert_eq!(super::close_filters("@rsmemc:vapoursynth=file=y.vpy"), vec!["補幀"]);
         // 使用者自己加的一般濾鏡不算
         assert!(super::close_filters("hflip,@mine:vflip").is_empty());
+    }
+}
+
+#[cfg(test)]
+mod paint_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn slow_repaints_are_broken_down_by_step() {
+        let t0 = Instant::now();
+        let steps = [("開始", t0), ("idle_canvas", t0 + Duration::from_millis(3)), ("idle_mascot", t0 + Duration::from_millis(90)), ("idle_items", t0 + Duration::from_millis(130))];
+        let laps = paint_laps(&steps, t0 + Duration::from_millis(134));
+        assert_eq!(laps, [("開始", 3), ("idle_canvas", 87), ("idle_mascot", 40), ("idle_items", 4)]);
+        // 不到 5 毫秒的那幾段不列
+        assert_eq!(paint_text(134, 1200, 700, &laps), "待機畫面重畫了 134 ms（1200×700；各段毫秒）：idle_canvas 87、idle_mascot 40");
+        assert_eq!(paint_text(61, 800, 600, &[("a", 2), ("b", 3)]), "待機畫面重畫了 61 ms（800×600；各段毫秒）：每一段都不到 5");
+    }
+
+    #[test]
+    fn the_console_leaves_room_for_the_floating_bar() {
+        // 停駐的控制列不在影片區裡：不用讓
+        assert_eq!(console_margin_for(false, 80, 6, 720), 0);
+        // 懸浮：控制列高 80、再留 6，影片區高 720 → 約一成二
+        assert_eq!(console_margin_for(true, 80, 6, 720), 1194);
+        // 視窗很矮也最多讓一半；高度還沒出來（0）不算
+        assert_eq!(console_margin_for(true, 400, 6, 500), 5000);
+        assert_eq!(console_margin_for(true, 80, 6, 0), 0);
+    }
+
+    #[test]
+    fn the_floating_bar_goes_just_above_the_player_without_becoming_topmost() {
+        // 主視窗上面沒有別的視窗：放最前面；主視窗是最上層時要跟著最上層
+        assert_eq!(above_target(false, false, false), Some(HWND_TOP));
+        assert_eq!(above_target(false, true, false), Some(HWND_TOPMOST));
+        // 一般情況：排在主視窗正上方那個視窗後面
+        assert_eq!(above_target(true, false, false), None);
+        assert_eq!(above_target(true, true, true), None);
+        // 主視窗已經取消置頂、上面那個是最上層視窗：不能排在它後面（會跟著變成最上層）
+        assert_eq!(above_target(true, false, true), Some(HWND_TOP));
     }
 }

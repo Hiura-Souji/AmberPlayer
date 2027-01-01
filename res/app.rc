@@ -1,6 +1,7 @@
 #pragma code_page(65001)
 1 24 "app.manifest"
 1 ICON "app.ico"
+2 ICON "app_acg.ico"
 
 1 VERSIONINFO
 FILEVERSION @VER_NUM@

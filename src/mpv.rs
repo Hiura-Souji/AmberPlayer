@@ -260,6 +260,7 @@ type FnCmdRet = unsafe extern "C" fn(*mut c_void, *mut *const c_char, *mut RawNo
 type FnCmdStr = unsafe extern "C" fn(*mut c_void, *const c_char) -> c_int;
 type FnGetStr = unsafe extern "C" fn(*mut c_void, *const c_char) -> *mut c_char;
 type FnGetProp = unsafe extern "C" fn(*mut c_void, *const c_char, c_int, *mut c_void) -> c_int;
+type FnSetProp = unsafe extern "C" fn(*mut c_void, *const c_char, c_int, *mut c_void) -> c_int;
 type FnObserve = unsafe extern "C" fn(*mut c_void, u64, *const c_char, c_int) -> c_int;
 type FnWait = unsafe extern "C" fn(*mut c_void, f64) -> *mut RawEvent;
 type WakeCb = unsafe extern "C" fn(*mut c_void);
@@ -286,6 +287,7 @@ struct Api {
     set_property_string: FnSetStr,
     get_property_string: FnGetStr,
     get_property: FnGetProp,
+    set_property: FnSetProp,
     observe_property: FnObserve,
     wait_event: FnWait,
     set_wakeup_callback: FnWakeup,
@@ -426,6 +428,7 @@ impl Mpv {
                 set_property_string: sym!(lib, FnSetStr, "mpv_set_property_string"),
                 get_property_string: sym!(lib, FnGetStr, "mpv_get_property_string"),
                 get_property: sym!(lib, FnGetProp, "mpv_get_property"),
+                set_property: sym!(lib, FnSetProp, "mpv_set_property"),
                 observe_property: sym!(lib, FnObserve, "mpv_observe_property"),
                 wait_event: sym!(lib, FnWait, "mpv_wait_event"),
                 set_wakeup_callback: sym!(lib, FnWakeup, "mpv_set_wakeup_callback"),
@@ -677,6 +680,24 @@ impl Mpv {
         }
         let (n, v) = (Self::c(name)?, Self::c(val)?);
         self.check(unsafe { (self.api.set_property_string)(h, n.as_ptr(), v.as_ptr()) })
+    }
+
+    /// 把屬性設成「名稱→數字」的對照表（user-data 底下給腳本讀的資料，例如 user-data/osc/margins）。
+    /// 一次整份寫進去：一個一個寫的話，腳本會先看到缺欄位的半成品
+    pub fn set_map_f64(&self, name: &str, items: &[(&str, f64)]) -> Result<(), String> {
+        let _g = self.hn(format!("set {name}"));
+        let h = _g.p;
+        if h.is_null() {
+            return Err("mpv terminated".into());
+        }
+        let n = Self::c(name)?;
+        let keys: Vec<CString> = items.iter().map(|(k, _)| Self::c(k)).collect::<Result<_, _>>()?;
+        let mut key_ptrs: Vec<*mut c_char> = keys.iter().map(|k| k.as_ptr() as *mut c_char).collect();
+        let mut values: Vec<RawNode> = items.iter().map(|(_, v)| RawNode { u: RawNodeU { double_: *v }, format: FMT_DOUBLE }).collect();
+        let mut list = RawNodeList { num: items.len() as c_int, values: values.as_mut_ptr(), keys: key_ptrs.as_mut_ptr() };
+        let mut node = RawNode { u: RawNodeU { list: &mut list }, format: FMT_NODE_MAP };
+        // mpv 會自己複製一份，這裡的記憶體呼叫完就可以放掉
+        self.check(unsafe { (self.api.set_property)(h, n.as_ptr(), FMT_NODE, &mut node as *mut _ as *mut c_void) })
     }
 
     pub fn get_str(&self, name: &str) -> Option<String> {

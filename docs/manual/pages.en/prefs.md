@@ -15,6 +15,7 @@ Press [[F5]] to open them. Categories are on the left; click one and its setting
 | Subtitles | Subtitles, Dual subtitles, Online subs & fonts, Subtitle style | Language, encoding, secondary subtitle, subtitle search keys, auto-loading fonts, font and color |
 | AI & danmaku | AI subtitles & vocal removal, Danmaku | Spoken language, model, translated track, vocal removal model; danmaku opacity, text size, speed |
 | Appearance & window | Appearance, Window | Theme, font, interface size, festive logo and outfit, the mascot, preferences layout; border, always on top, how the control bar is shown |
+| Theme maker | Theme maker (basics), Theme maker (characters), Theme maker (colors) | Build your own theme: name, author, base theme, accent color, background and scenes, character and lines, theme icon, and the color of each part (see [Customizing the home screen and themes](custom)) |
 | Idle screen | | Logo, title, hint text and background image, with a preview at the top |
 | On-screen display | | Messages, time display, seek thumbnails, source info strip, format badges |
 | Network | | Quality, cache, proxy server, RTSP |
@@ -66,3 +67,22 @@ Go to «Preferences › Config files & folders › Config folder» and choose yo
 Bookmarks, My playlists and settings are not affected.
 
 !tip If the screenshot folder is outside `portable_config`, only images whose names match the screenshot naming pattern are cleared; other pictures are left alone.
+
+## AI control interface
+
+Lets an AI assistant operate the player directly instead of looking at the screen and clicking. It works with any client that supports MCP (Claude, Codex, Gemini and others). It is off by default.
+
+1. Turn on «Preferences › General › AI control interface».
+2. Under "AI client settings" below it, press "Copy settings" and paste the snippet into your AI client's MCP settings file (for example `claude_desktop_config.json` for Claude Desktop), then restart that client.
+
+After that you can simply tell the AI "where are we in the video", "jump to minute 12", "add this folder to the playlist" or "switch to the Japanese audio track".
+
+| What the AI can do | Description |
+|---|---|
+| Read the status | File name, position, duration, volume, speed, playlist, audio and subtitle tracks |
+| Control playback | Play, pause, seek, volume, speed |
+| Open things | A file, a folder or a URL, optionally appended to the playlist |
+| Playlist, audio, subtitles | Jump to an entry, previous and next, switch the audio track, switch or turn off subtitles |
+| Menu commands | Search and run menu commands, the same list that [[F1]] searches |
+
+!note Only connections from this computer are accepted. Everything the AI does goes through the same path as the menus and shortcuts, so the limits for Bahamut Anime (no downloads, capped speed) and for protected streams still apply, and commands that clear the history or caches are not available. If the player is not running when the AI client calls it, it is started for you.

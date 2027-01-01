@@ -11,6 +11,24 @@ Current versions find the cause themselves; just follow what the message says:
 
 Older versions (v0.1.15 and earlier) only say that libmpv failed to load. If you see that, update your graphics driver first, or use a newer version.
 
+## It takes a long time to appear after I click the icon
+
+Startup slows down when the computer is busy (just booted, the disk is tied up by another program, or memory is short). The slowest part is reading the 126 MB playback core from disk.
+
+- If nothing has appeared after about 1.5 seconds, a small "Starting…" window is shown in the middle of the screen so you can see the program is running. Click it to hide it.
+- Clicking the icon again while you wait does not open a second copy: the new one waits for the first to appear and hands it the file to play (while «Preferences › General › Single window» is on).
+- Every start that takes longer than 1.5 seconds adds one line to `portable_config\_log\start.log` listing how many milliseconds each step took. Attach it when you report a problem.
+
+## The screen stays black for a long time after opening a file
+
+- Every open that takes more than 3 seconds to show a picture adds one line to `portable_config\_log\load_slow.log`, listing the longest waits and the step each one came after.
+- On a slow hard disk, reading fonts is often the slowest part. While «Preferences › Subtitles › Online subs & fonts › Load only the fonts in use» is on (the default), only the few fonts in use are read. See [Load only the fonts in use](subtools).
+- If the player is on a hard disk, moving it to an SSD makes opening (and starting) much faster.
+
+## The right-click menu appears late
+
+When preparing the menu takes more than 0.15 seconds, or more than 0.3 seconds pass between the right-click and the menu appearing, one line is added to `portable_config\_log\menu_slow.log` showing which stage was slow. Attach this file when you report the problem.
+
 ## Playback stutters
 
 1. Choose «Right-click › Scene mode › Power saving» and see whether it gets smoother.
@@ -52,7 +70,9 @@ Report it at [GitHub Issues](https://github.com/Hiura-Souji/AmberPlayer/issues) 
 
 - The version, shown in «Right-click › Help › About Amber Player»
 - What you did when it happened
-- For a crash, the `crash.log` next to the program
+- For a crash, the `crash.log` in `portable_config\_log`
+
+!note All log files are kept in `portable_config\_log`: `crash.log` (crashes), `hang.log` (freezes), `start.log`, `load_slow.log`, `menu_slow.log`, `paint_slow.log` (slow repaints of the idle screen), `close.log` and so on. Logs that older versions left in the config folder and next to the program are moved there the first time the new version starts.
 
 ## Can a partly downloaded video with missing parts be played?
 

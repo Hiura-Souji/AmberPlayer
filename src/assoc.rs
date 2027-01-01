@@ -69,6 +69,8 @@ fn all_exts() -> Vec<(&'static str, &'static str)> {
     v.extend(AUDIO.iter().map(|e| (*e, "audio")));
     v.extend(PLAYLIST.iter().map(|e| (*e, "playlist")));
     v.extend(SUBTITLE.iter().map(|e| (*e, "subtitle")));
+    // 琥珀影音自己的主題包：點兩下就安裝主題
+    v.push((crate::themepack::EXT, "theme"));
     v.extend(PROTO_KEYS.iter().map(|e| (*e, "protocol")));
     v
 }
@@ -144,7 +146,7 @@ pub fn styles() -> Vec<(String, String)> {
         }
     }
     // 內建風格固定順序，其他依名稱排序
-    let order = ["flat", "document", "dark", "gradient"];
+    let order = ["flat", "document", "dark", "gradient", "acg", "macos"];
     v.sort_by_key(|(id, _)| (order.iter().position(|o| o == id).unwrap_or(99), id.clone()));
     v
 }
@@ -245,15 +247,19 @@ pub fn register(exts: &[String], style: &str) -> usize {
         let progid = format!("AmberPlayer.{ext}");
         let base = format!("Software\\Classes\\{progid}");
         let type_label = tr(&format!("assoc.type_{kind}"));
-        reg_set(&base, None, &trf("assoc.friendly", &[&ext.to_uppercase(), &type_label]));
+        let friendly = if *kind == "theme" { tr("tp.filter") } else { trf("assoc.friendly", &[&ext.to_uppercase(), &type_label]) };
+        reg_set(&base, None, &friendly);
         let ico = icon_path(style, ext);
         let icon = if ico.exists() { format!("\"{}\"", ico.display()) } else { format!("\"{exe}\",0") };
         reg_set(&format!("{base}\\DefaultIcon"), None, &icon);
         reg_set(&format!("{base}\\shell"), None, "open");
         reg_set(&format!("{base}\\shell\\open"), None, &tr("assoc.verb_open"));
         reg_set(&format!("{base}\\shell\\open\\command"), None, &format!("\"{exe}\" \"%1\""));
-        reg_set(&format!("{base}\\shell\\enqueue"), None, &tr("assoc.verb_enqueue"));
-        reg_set(&format!("{base}\\shell\\enqueue\\command"), None, &format!("\"{exe}\" --enqueue \"%1\""));
+        // 「加入播放清單」對主題包沒有意義
+        if *kind != "theme" {
+            reg_set(&format!("{base}\\shell\\enqueue"), None, &tr("assoc.verb_enqueue"));
+            reg_set(&format!("{base}\\shell\\enqueue\\command"), None, &format!("\"{exe}\" --enqueue \"%1\""));
+        }
         reg_set(&format!("Software\\Classes\\.{ext}\\OpenWithProgids"), Some(&progid), "");
         reg_set(&format!("{CAP_KEY}\\FileAssociations"), Some(&format!(".{ext}")), &progid);
         reg_set(&format!("{app_cls}\\SupportedTypes"), Some(&format!(".{ext}")), "");
@@ -392,8 +398,8 @@ fn reload_icons(d: &mut Dlg) {
     unsafe {
         let iml = ImageList_Create(small, small, ILC_COLOR32 | ILC_MASK, 40, 4);
         for (ext, kind) in all_exts() {
-            // 網址沒有副檔名圖示：用程式圖示（每一列都要有圖示，不然後面的圖示會錯位）
-            let ic = if kind == "protocol" {
+            // 網址和主題包沒有副檔名圖示：用程式圖示（每一列都要有圖示，不然後面的圖示會錯位）
+            let ic = if kind == "protocol" || kind == "theme" {
                 LoadImageW(GetModuleHandleW(null()), 1 as _, IMAGE_ICON, small, small, 0) as HICON
             } else {
                 load_icon(&icon_path(&style, ext), small)
@@ -547,7 +553,8 @@ pub fn open_dialog() {
             sub.iSubItem = 1;
             sub.pszText = k.as_ptr() as *mut u16;
             SendMessageW(list, LVM_SETITEMTEXTW, i, &sub as *const _ as isize);
-            let on = if registered.is_empty() { *kind == "video" } else { registered.iter().any(|r| r == ext) };
+            // 第一次開啟時預設勾選影片和主題包（主題包是自己的副檔名，不會搶到別的程式的檔案）
+            let on = if registered.is_empty() { matches!(*kind, "video" | "theme") } else { registered.iter().any(|r| r == ext) };
             set_check(list, i, on);
         }
 

@@ -15,17 +15,75 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 // ───────────── 音訊輸出裝置 ─────────────
 
 /// （裝置名稱, 顯示名稱, 是否目前使用）
-pub fn audio_devices() -> Vec<(String, String, bool)> {
-    let m = mpv();
-    let cur = m.get_str("audio-device").unwrap_or_default();
-    let list = m.get_node("audio-device-list").unwrap_or_default();
+/// 音訊裝置清單（名稱, 說明）的快取：向播放核心問這份清單有時要一兩秒（它會把每一種輸出方式都問一遍），
+/// 右鍵選單每次都問就會頓住。改成用上次問到的，並在背景更新
+static ADEVS: std::sync::Mutex<AdevCache> = std::sync::Mutex::new((None, Vec::new()));
+/// （上次問到的時間, 裝置（名稱, 說明））
+type AdevCache = (Option<std::time::Instant>, Vec<(String, String)>);
+static ADEVS_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// 快取超過這麼久就在背景重新問一次
+const ADEVS_TTL_MS: u128 = 3000;
+
+fn fetch_audio_devices() -> Vec<(String, String)> {
+    let list = mpv().get_node("audio-device-list").unwrap_or_default();
     list.as_array()
         .iter()
         .filter_map(|d| {
             let name = d.get("name")?.as_str()?.to_string();
             let desc = d.get("description").and_then(|n| n.as_str()).unwrap_or(&name).to_string();
+            Some((name, desc))
+        })
+        .collect()
+}
+
+fn refresh_audio_devices_bg() {
+    use std::sync::atomic::Ordering;
+    if ADEVS_BUSY.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let spawned = std::thread::Builder::new().name("adevs".into()).spawn(|| {
+        let t0 = std::time::Instant::now();
+        let v = fetch_audio_devices();
+        // 問一次要多久：太久的話記下來（以前右鍵選單每次都在等這個）
+        crate::menu::slow_note("向播放核心問音訊輸出裝置清單（背景）", t0.elapsed().as_millis() as u64);
+        if let Ok(mut g) = ADEVS.lock() {
+            *g = (Some(std::time::Instant::now()), v);
+        }
+        ADEVS_BUSY.store(false, Ordering::Relaxed);
+    });
+    if spawned.is_err() {
+        ADEVS_BUSY.store(false, Ordering::Relaxed);
+    }
+}
+
+/// 啟動後先在背景問一次，第一次開選單就不用等
+pub fn warm_audio_devices() {
+    refresh_audio_devices_bg();
+}
+
+/// 快取要不要更新：（還沒問過, 太舊了）
+fn adevs_state(age_ms: Option<u128>) -> (bool, bool) {
+    (age_ms.is_none(), age_ms.is_some_and(|a| a >= ADEVS_TTL_MS))
+}
+
+pub fn audio_devices() -> Vec<(String, String, bool)> {
+    let cur = mpv().get_str("audio-device").unwrap_or_default();
+    let (age, mut list) = ADEVS.lock().map(|g| (g.0.map(|t| t.elapsed().as_millis()), g.1.clone())).unwrap_or((None, Vec::new()));
+    let (never, stale) = adevs_state(age);
+    if never && !ADEVS_BUSY.load(std::sync::atomic::Ordering::Relaxed) {
+        // 還沒問過（背景那一次也還沒開始）：只好等這一次
+        list = fetch_audio_devices();
+        if let Ok(mut g) = ADEVS.lock() {
+            *g = (Some(std::time::Instant::now()), list.clone());
+        }
+    } else if stale || never {
+        refresh_audio_devices_bg();
+    }
+    list.into_iter()
+        .map(|(name, desc)| {
             let label = if name == "auto" { tr("ext.adev_auto") } else { desc };
-            Some((name.clone(), label, name == cur))
+            let on = name == cur;
+            (name, label, on)
         })
         .collect()
 }
@@ -491,4 +549,17 @@ unsafe extern "system" fn jump_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
 /// 對話框的 Enter／Esc（主訊息迴圈呼叫 IsDialogMessage 時用）
 pub fn jump_hwnd() -> HWND {
     JUMP.load(Ordering::Relaxed) as HWND
+}
+
+#[cfg(test)]
+mod adev_tests {
+    use super::*;
+
+    #[test]
+    fn audio_device_cache_refresh_rules() {
+        // 還沒問過：要問；問過不久：直接用；太舊：先用舊的、背景更新
+        assert_eq!(adevs_state(None), (true, false));
+        assert_eq!(adevs_state(Some(100)), (false, false));
+        assert_eq!(adevs_state(Some(ADEVS_TTL_MS)), (false, true));
+    }
 }

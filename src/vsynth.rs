@@ -232,7 +232,7 @@ pub fn toggle_memc() {
     m.cmd(&["show-text", &tr("vs.memc_on")]);
 }
 
-// ───────────── 補幀記錄（開啟後 30 秒內 mpv 的濾鏡訊息寫到 portable_config\\vsynth.log，方便回報問題） ─────────────
+// ───────────── 補幀記錄（開啟後 30 秒內 mpv 的濾鏡訊息寫到 portable_config\\_log\\vsynth.log，方便回報問題） ─────────────
 
 static LOG_UNTIL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
@@ -241,7 +241,7 @@ fn now_ms() -> u64 {
 }
 
 fn log_path() -> PathBuf {
-    crate::appcfg::mpv_config_dir().join("vsynth.log")
+    crate::util::log_file("vsynth.log")
 }
 
 pub(crate) fn start_log(what: &str) {

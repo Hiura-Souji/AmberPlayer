@@ -282,7 +282,9 @@ unsafe fn paint(h: HWND) {
     SetBkMode(dc, TRANSPARENT as _);
     fill(dc, &rc, th.panel_bg);
     if th.glass {
+        crate::app::step("playlist_glass");
         crate::glass::card(dc, None, h, &rc, 0);
+        crate::app::step("playlist_paint");
     }
     // 左側拖曳調整寬度的分隔線
     fill(dc, &rect(0, 0, sc(1, d).max(1), ht), th.track);
@@ -342,10 +344,12 @@ unsafe fn paint(h: HWND) {
             let mut girl = rect(0, 0, 0, 0);
             if side >= sc(72, d) && ht - hh >= side + rh * 4 {
                 let box_ = rect((w - side) / 2, hh + rh, (w + side) / 2, hh + rh + side);
-                if g.as_ref().is_some_and(|g| crate::mascot::draw(g, crate::mascot::playlist_pose(), &box_)) {
+                crate::app::step("playlist_mascot");
+                if g.as_ref().is_some_and(|g| crate::mascot::draw_playlist(g, &box_)) {
                     ty = box_.bottom - rh / 2;
                     girl = box_;
                 }
+                crate::app::step("playlist_paint");
             }
             MASCOT_BOX.with(|c| c.set(girl));
             text(dc, &tr("pl.empty"), &rect(0, ty, w, ty + rh * 3), th.panel_dim, DT_CENTER);
@@ -367,6 +371,7 @@ unsafe fn paint(h: HWND) {
     DeleteObject(bold as _);
     DeleteDC(dc);
     EndPaint(h, &ps);
+    crate::app::step("playlist_done");
 }
 
 fn scroll_to(h: HWND, top: isize) {

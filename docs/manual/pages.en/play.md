@@ -27,8 +27,9 @@
 | Drag up / down | Change the volume |
 | Double-click the left or right side | Rewind / forward 10 seconds |
 | Double-click the middle | Fullscreen |
+| Press and hold for about 0.3 seconds, then drag | Move the window (windowed mode; the pointer becomes a four-way arrow) |
 
-If you prefer not to use them, turn them off in «Preferences › Controls & keys › Mouse gestures».
+If you prefer not to use them, turn them off in «Preferences › Controls & keys › Mouse gestures». Moving the window with press-and-hold can be turned off separately in «Preferences › Controls & keys › Press and hold, then drag → move the window».
 
 ## Using the wheel to seek
 

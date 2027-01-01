@@ -46,7 +46,7 @@ pub fn value(key: &str) -> String {
         "hint_on" => yn(shown("hint")),
         "logo" | "title" | "subtitle" | "hint" => text_of(key),
         // 背景圖：琥珀娘主題有它自己的一格
-        "background_image" => text_of(idlecfg::bg_key()),
+        "background_image" => text_of(&idlecfg::bg_key()),
         "logo_scale" => c.logo_scale.to_string(),
         "title_size" => c.title_size.to_string(),
         "background_dim" => c.background_dim.to_string(),
@@ -286,7 +286,7 @@ unsafe fn activate(h: HWND, i: usize) {
     let Some(kind) = kind else { return };
     if kind == TileKind::Pick {
         let Some(p) = idlecfg::pick_image_file(GetAncestor(h, GA_ROOT), "ic.pick_bg") else { return };
-        idlecfg::set(idlecfg::bg_key(), &idlecfg::portable_path(&p));
+        idlecfg::set(&idlecfg::bg_key(), &idlecfg::portable_path(&p));
         // 多了一格「自訂」，高度可能變：請偏好設定整頁重排
         crate::prefs::idle_rebuild();
         return;

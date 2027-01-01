@@ -342,11 +342,16 @@ const IDC_B2: u32 = 2;
 const IDC_B3: u32 = 3;
 const IDC_CLOSE: u32 = 4;
 const WM_SUBS_READY: u32 = WM_APP + 93;
+/// 耳機型號清單下載好了
+const WM_HP_READY: u32 = WM_APP + 94;
+/// 清單一次最多顯示幾列（耳機型號有幾千個，全部塞進去每打一個字都要等）
+const LIST_MAX_SHOWN: usize = 400;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
     Subs,
     Bookmarks,
+    Headphones,
 }
 
 struct ListSt {
@@ -365,6 +370,9 @@ thread_local! {
 }
 static LIST_WIN: AtomicIsize = AtomicIsize::new(0);
 static SUB_RESULT: std::sync::Mutex<Option<Vec<(f64, String)>>> = std::sync::Mutex::new(None);
+/// 耳機型號清單（下載結果；清單視窗的每一列對應這裡的索引）
+static HP_ENTRIES: std::sync::Mutex<Vec<crate::hpeq::Entry>> = std::sync::Mutex::new(Vec::new());
+static HP_ERROR: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 
 pub fn list_hwnd() -> HWND {
     LIST_WIN.load(Ordering::Relaxed) as HWND
@@ -448,13 +456,16 @@ fn fill_list() {
         let mut g = c.borrow_mut();
         let Some(st) = g.as_mut() else { return };
         let q = get_text(st.find).to_lowercase();
-        st.shown = st.rows.iter().enumerate().filter(|(_, (_, t))| q.is_empty() || t.to_lowercase().contains(&q)).map(|(i, _)| i).collect();
+        // 可以打好幾個詞（「sony 1000」），每個詞都要出現
+        let words: Vec<&str> = q.split_whitespace().collect();
+        let plain = st.mode == Mode::Headphones;
+        st.shown = st.rows.iter().enumerate().filter(|(_, (_, t))| { let l = t.to_lowercase(); words.iter().all(|w| l.contains(w)) }).map(|(i, _)| i).take(if plain { LIST_MAX_SHOWN } else { usize::MAX }).collect();
         unsafe {
             SendMessageW(st.list, 0x0184, 0, 0); // LB_RESETCONTENT
             SendMessageW(st.list, WM_SETREDRAW, 0, 0);
             for i in &st.shown {
                 let (t, text) = &st.rows[*i];
-                let line = format!("{}　{}", fmt_time(*t), text.replace(['\r', '\n'], " "));
+                let line = if plain { text.clone() } else { format!("{}　{}", fmt_time(*t), text.replace(['\r', '\n'], " ")) };
                 let wl = w(&line);
                 SendMessageW(st.list, 0x0180, 0, wl.as_ptr() as isize); // LB_ADDSTRING
             }
@@ -509,11 +520,33 @@ unsafe extern "system" fn list_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             set_rows(rows);
             0
         }
+        WM_HP_READY => {
+            let n = HP_ENTRIES.lock().map(|g| g.len()).unwrap_or(0);
+            if n == 0 {
+                let err = HP_ERROR.lock().map(|g| g.clone()).unwrap_or_default();
+                SetWindowTextW(h, w(&trf("hp.dl_fail", &[&err])).as_ptr());
+            } else {
+                SetWindowTextW(h, w(&trf("hp.pick_title_n", &[&n.to_string()])).as_ptr());
+            }
+            let rows = HP_ENTRIES.lock().map(|g| g.iter().enumerate().map(|(i, e)| (i as f64, if e.source.is_empty() { e.name.clone() } else { format!("{}　—　{}", e.name, e.source) })).collect()).unwrap_or_default();
+            set_rows(rows);
+            0
+        }
         WM_COMMAND => {
             let id = loword(wp);
             let code = hiword(wp);
             match (id, code) {
                 (IDC_FIND, 0x0300) => fill_list(), // EN_CHANGE
+                (IDC_LIST, 2) | (IDC_B1, _) if list_mode() == Some(Mode::Headphones) => {
+                    // 雙擊或「套用」：下載這個型號的設定檔並啟用
+                    if let Some((i, _)) = selected() {
+                        let entry = HP_ENTRIES.lock().ok().and_then(|g| g.get(i).cloned());
+                        if let Some(e) = entry {
+                            crate::hpeq::pick(e);
+                            DestroyWindow(h);
+                        }
+                    }
+                }
                 (IDC_LIST, 2) | (IDC_B1, _) => {
                     // 雙擊或「跳至」
                     if let Some((_, t)) = selected() {
@@ -537,7 +570,7 @@ unsafe extern "system" fn list_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                             });
                         }
                     }
-                    None => {}
+                    _ => {}
                 },
                 (IDC_B3, _) if list_mode() == Some(Mode::Bookmarks) => {
                     if let Some((i, _)) = selected() {
@@ -565,6 +598,30 @@ unsafe extern "system" fn list_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
         }
         _ => DefWindowProcW(h, msg, wp, lp),
     }
+}
+
+// 耳機型號
+
+/// 「選擇耳機型號…」：清單在背景下載（有快取就直接用），可以打字搜尋
+pub fn open_headphones() {
+    unsafe {
+        open_list_win(Mode::Headphones, &tr("hp.loading"), &[&tr("hp.apply")]);
+    }
+    std::thread::spawn(|| {
+        let r = crate::hpeq::load_index();
+        if let (Ok(mut list), Ok(mut err)) = (HP_ENTRIES.lock(), HP_ERROR.lock()) {
+            match r {
+                Ok(v) => *list = v,
+                Err(e) => {
+                    list.clear();
+                    *err = e;
+                }
+            }
+        }
+        unsafe {
+            PostMessageW(list_hwnd(), WM_HP_READY, 0, 0);
+        }
+    });
 }
 
 // 書籤管理

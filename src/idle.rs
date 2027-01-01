@@ -209,6 +209,7 @@ fn layout_style(rc: &RECT, dpi: u32, recent: usize, style: u8) -> Option<Lay> {
             let full = w - m - x0;
             // 有背景圖才在右邊留位置給它；沒有的話卡片拉滿，不然右邊空一大片
             let girl_on = crate::mascot::main_wanted();
+            let scene_on = !girl_on && crate::mascot::scene_wanted();
             let cw = if full >= s(820) && (crate::glass::has_picture() || girl_on) { (full * 64 / 100).max(s(600)).min(s(980)) } else { full };
             // 標題列：圖示、名稱、版本、網址框
             let head = rect(x0, m, x0 + cw, m + s(52));
@@ -260,13 +261,22 @@ fn layout_style(rc: &RECT, dpi: u32, recent: usize, style: u8) -> Option<Lay> {
             if recent > 0 {
                 items.push((Item::ClearRecent, clear_rect(&card_title, dpi)));
             }
-            // 琥珀娘主題：她站在卡片右邊空出來的那一塊，頭上留一條給對話框；視窗太窄沒有空位就不出現
+            // 琥珀娘主題（或主題自己帶的人物）：她站在卡片右邊空出來的那一塊，頭上留一條給對話框；視窗太窄沒有空位就不出現
             let (mut girl, mut bubble) = (Z0, Z0);
             if girl_on && cw < full {
                 let (rx0, rx1) = (x0 + cw + m, w - m);
                 let say_h = s(56);
                 if let Some(r) = crate::mascot::main_box(rx0, m + say_h + s(6), rx1, h, dpi) {
                     girl = r;
+                    bubble = rect(rx0, m, rx1, m + say_h);
+                    items.push((Item::Girl, r));
+                }
+            } else if scene_on && cw < full {
+                // 人物畫在背景圖裡、有好幾個場景的主題：右邊整塊都可以點來換場景
+                let (rx0, rx1) = (x0 + cw + m, w - m);
+                let say_h = s(56);
+                let r = rect(rx0, m + say_h + s(6), rx1, h);
+                if r.right - r.left >= s(90) && r.bottom - r.top >= s(160) {
                     bubble = rect(rx0, m, rx1, m + say_h);
                     items.push((Item::Girl, r));
                 }
@@ -457,6 +467,116 @@ unsafe fn draw_background(g: Option<&G>, rc: &RECT, bg: COLORREF) {
     }
 }
 
+// ── 啟動時先把字準備好 ────────────────────────────────────────────────────────
+// 實測（使用者的電腦，ACG 磨砂版面、最近播放 20 筆）：第一次畫待機畫面，文字那一段隔幾分鐘沒開就要
+// 0.5～0.6 秒，剛開過只要 0.08 秒。差別在 Windows 手上有沒有這些字型、這些字的點陣（一段時間沒用就會丟掉）。
+// 所以程式一開始、還在載入播放核心的時候，就在背景用一樣的字型把一樣的字畫一次（畫在記憶體裡，看不到），
+// 等真的要畫待機畫面時 Windows 手上已經有了。畫錯大小（視窗大小估得不準）只是白做，不影響畫面。
+// 實測加了以後文字那一段 0.6 → 0.3 秒（Windows 的字型引擎一次只做一件事，背景先做掉多少就省多少）。
+// 試過「字還沒好就先顯示沒有字的版面」：沒有比較快，控制列、播放清單的字一樣卡在字型引擎上等，所以沒有採用。
+
+/// 一組要先準備的字：（字級, 字型名稱, 要畫的文字）
+type WarmSet = (i32, String, Vec<String>);
+
+/// 待機畫面會用到的字，依字型分組。recent：（路徑, 名稱）
+fn warm_sets(face: &str, icon_face: &str, recent: &[(String, String)], labels: &[String], title: &str, small: &[String]) -> Vec<WarmSet> {
+    let names: Vec<String> = recent.iter().map(|(_, n)| n.clone()).chain(labels.iter().cloned()).collect();
+    let paths: Vec<String> = recent.iter().map(|(p, _)| folder_of(p)).chain(small.iter().cloned()).collect();
+    // 圖示字型的字：待機畫面各種風格用到的那些
+    let icons: Vec<String> = vec!["\u{E8E5}\u{E774}\u{E968}\u{E768}\u{E8D6}\u{E8B2}\u{E700}\u{E713}\u{E7F0}\u{E8FD}\u{E8B7}\u{E80F}\u{E714}".to_string()];
+    vec![
+        (14, face.to_string(), names),
+        (12, face.to_string(), paths),
+        (20, face.to_string(), vec![title.to_string()]),
+        (28, face.to_string(), vec![title.to_string()]),
+        (16, icon_face.to_string(), icons.clone()),
+        (24, icon_face.to_string(), icons),
+    ]
+}
+
+/// 還沒有視窗時，估計待機畫面的大小和 DPI：用上次記住的視窗位置
+fn warm_guess() -> (RECT, u32) {
+    use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForSystem, MDT_EFFECTIVE_DPI};
+    let c = crate::appcfg::get();
+    let v: Vec<i32> = c.window.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+    unsafe {
+        let sys = GetDpiForSystem();
+        if v.len() < 5 || v[2] < 200 || v[3] < 150 {
+            // 第一次執行：預設大小
+            return (rect(0, 0, sc(960, sys), sc(600, sys)), sys);
+        }
+        let win = rect(v[0], v[1], v[0] + v[2], v[1] + v[3]);
+        let mon = MonitorFromRect(&win, MONITOR_DEFAULTTOPRIMARY);
+        let (mut dx, mut dy) = (0u32, 0u32);
+        let dpi = if GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy) == 0 && dx > 0 { dx } else { sys };
+        let (mut w, mut h) = (v[2], v[3]);
+        if v[4] == 1 {
+            // 最大化：整個工作區
+            let mut mi: MONITORINFO = std::mem::zeroed();
+            mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+            if GetMonitorInfoW(mon, &mut mi) != 0 {
+                (w, h) = (mi.rcWork.right - mi.rcWork.left, mi.rcWork.bottom - mi.rcWork.top);
+            }
+        }
+        // 扣掉播放清單和標題列（大概就好：只有剛好在放大級距邊緣時才會估錯）
+        if c.playlist {
+            w -= sc(c.playlist_width, dpi);
+        }
+        (rect(0, 0, w.max(1), (h - sc(40, dpi)).max(1)), dpi)
+    }
+}
+
+/// 啟動時呼叫一次（介面語言、字型、主題都設定好之後）
+pub fn prewarm() {
+    if !crate::appcfg::ext_on("prewarm_text", true) {
+        return;
+    }
+    let th = crate::idlecfg::themed();
+    let (rc, dpi) = warm_guess();
+    let dpi = page_dpi(&rc, dpi);
+    let recent = crate::recent::list();
+    let labels: Vec<String> = ["idle.open", "idle.url", "idle.dlna", "idle.dlna_short", "idle.resume_short", "idle.recent", "idle.clear_recent", "idle.folder", "idle.no_recent"].iter().map(|k| tr(k)).collect();
+    let small = vec![crate::idlecfg::hint(&tr("idle.drop_hint")), format!("v{} · mpv 0123456789.-", env!("CARGO_PKG_VERSION"))];
+    let sets = warm_sets(theme::font_face(&th), crate::bar::icon_font(), &recent, &labels, &crate::idlecfg::title(), &small);
+    // 字多的那兩組各自一條執行緒，其餘的合在一條
+    let mut groups: Vec<Vec<WarmSet>> = vec![Vec::new(), Vec::new(), Vec::new()];
+    for (i, set) in sets.into_iter().enumerate() {
+        groups[i.min(2)].push(set);
+    }
+    for g in groups {
+        let _ = std::thread::Builder::new().name("prewarm".into()).spawn(move || unsafe { warm_draw(&g, dpi) });
+    }
+}
+
+/// 把字畫在記憶體的點陣圖上（看不到）。字型用和待機畫面一樣的方式建立，Windows 才會當成同一個
+unsafe fn warm_draw(sets: &[WarmSet], dpi: u32) {
+    const W: i32 = 4096;
+    let screen = GetDC(null_mut());
+    let dc = CreateCompatibleDC(screen);
+    let bmp = CreateCompatibleBitmap(screen, W, 96);
+    ReleaseDC(null_mut(), screen);
+    if dc.is_null() || bmp.is_null() {
+        return;
+    }
+    let old_bmp = SelectObject(dc, bmp as _);
+    SetBkMode(dc, TRANSPARENT as _);
+    for (px, face, texts) in sets {
+        let f = make_font(*px, dpi, face);
+        if f.is_null() {
+            continue;
+        }
+        let old = SelectObject(dc, f as _);
+        for t in texts {
+            text(dc, t, &rect(0, 0, W, 96), 0xFFFFFF, DT_LEFT | DT_SINGLELINE);
+        }
+        SelectObject(dc, old);
+        DeleteObject(f as _);
+    }
+    SelectObject(dc, old_bmp);
+    DeleteObject(bmp as _);
+    DeleteDC(dc);
+}
+
 /// 在 dc 上畫待機畫面（dc 為影片區的記憶體 DC）
 pub unsafe fn paint(dc: HDC, rc: &RECT, dpi: u32) {
     crate::app::step("idle_paint");
@@ -465,14 +585,16 @@ pub unsafe fn paint(dc: HDC, rc: &RECT, dpi: u32) {
     let b = CreateSolidBrush(th.idle_bg);
     FillRect(dc, rc, b);
     DeleteObject(b as _);
+    crate::app::step("idle_recent");
     let recent = crate::recent::list();
     crate::app::step("idle_layout");
     let dpi = page_dpi(rc, dpi);
     let l = layout(rc, dpi, recent.len());
-    crate::app::step("idle_gdip");
+    crate::app::step("idle_canvas");
     if th.glass {
         crate::glass::backdrop(dc, hvideo(), rc);
     }
+    crate::app::step("idle_gdip");
     let g = G::new(dc);
     draw_background(g.as_ref(), rc, th.idle_bg);
     crate::app::step("idle_fonts");
@@ -910,14 +1032,15 @@ unsafe fn paint_acg(dc: HDC, dpi: u32, l: &Lay, recent: &[(String, String)], g: 
     if l.side.right > 0 {
         panel(&l.side);
     }
-    // 琥珀娘主題：看板娘站在右邊，正在說話時頭上有一塊對話框
-    if l.girl.right > l.girl.left {
-        if let Some(g) = g {
+    // 琥珀娘主題：看板娘站在右邊，正在說話時頭上有一塊對話框（換場景的主題只有對話框，人物在背景圖裡）
+    if l.girl.right > l.girl.left || l.bubble.right > l.bubble.left {
+        if let (Some(g), true) = (g, l.girl.right > l.girl.left) {
+            crate::app::step("idle_mascot");
             crate::mascot::draw_main(g, &l.girl);
+            crate::app::step("idle_items");
         }
-        if let Some(key) = crate::mascot::main_line() {
+        if let Some(line) = crate::mascot::main_text() {
             SelectObject(dc, f_text as _);
-            let line = tr(key);
             // 先量高度：比較長的句子（例如英文）就把對話框往下撐高，最多到 2.2 倍；再長就裁掉，不會畫到框外
             let mut need = rect(l.bubble.left + s(12), 0, l.bubble.right - s(12), 0);
             DrawTextW(dc, w(&line).as_ptr(), -1, &mut need, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX | DT_CALCRECT);
@@ -925,9 +1048,9 @@ unsafe fn paint_acg(dc: HDC, dpi: u32, l: &Lay, recent: &[(String, String)], g: 
             let bh = (need.bottom - need.top + s(16)).clamp(base, base * 22 / 10);
             let b = rect(l.bubble.left, l.bubble.top, l.bubble.right, l.bubble.top + bh);
             panel(&b);
-            // 朝下的小尾巴，指向她
+            // 朝下的小尾巴，指向她（換場景的主題：指向右邊那一塊的中間）
             if let Some(g) = g {
-                let cx = (l.girl.left + l.girl.right) / 2;
+                let cx = if l.girl.right > l.girl.left { (l.girl.left + l.girl.right) / 2 } else { (l.bubble.left + l.bubble.right) / 2 };
                 g.polygon(&[(cx - s(8), b.bottom - 1), (cx + s(8), b.bottom - 1), (cx, b.bottom + s(9))], argb(th.idle_card, if th.dark { 150 } else { 200 }));
             }
             let top = b.top + (bh - (need.bottom - need.top)).max(0) / 2;
@@ -937,9 +1060,11 @@ unsafe fn paint_acg(dc: HDC, dpi: u32, l: &Lay, recent: &[(String, String)], g: 
             RestoreDC(dc, saved);
         }
     }
+    crate::app::step("idle_cards");
     panel(&rect(l.card.left, l.icon.top - s(8), l.card.right, l.icon.top + s(44)));
     panel(&l.card);
     // 標題列
+    crate::app::step("idle_logo");
     if !draw_custom_logo(g, &l.icon) && !festival::logo(g, &l.icon, Style::Acg) {
         if let Some(g) = g {
             g.round_gradient(&l.icon, s(10), argb(mix(th.accent, 0xFFFFFF, 0.25), 255), argb(mix(th.accent, th.glow[2], 0.7), 255));
@@ -947,9 +1072,12 @@ unsafe fn paint_acg(dc: HDC, dpi: u32, l: &Lay, recent: &[(String, String)], g: 
         let (cx, cy) = ((l.icon.left + l.icon.right) / 2, (l.icon.top + l.icon.bottom) / 2);
         triangle(g, &rect(cx - s(5), cy - s(8), cx + s(9), cy + s(8)), 0xFFFFFF, 0.0);
     }
+    crate::app::step("idle_title");
     draw_title(dc, f_head, &l.title, th.idle_text, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
     SelectObject(dc, f_small as _);
+    crate::app::step("idle_mpvver");
     let ver = mpv_version();
+    crate::app::step("idle_text");
     text(dc, &crate::idlecfg::subtitle(&format!("v{}", env!("CARGO_PKG_VERSION")), &ver), &l.sub, th.idle_dim, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
     // 最近播放標題
     SelectObject(dc, f_text as _);
@@ -961,6 +1089,7 @@ unsafe fn paint_acg(dc: HDC, dpi: u32, l: &Lay, recent: &[(String, String)], g: 
     SelectObject(dc, f_small as _);
     text(dc, &crate::idlecfg::hint(&tr("idle.drop_hint")), &l.hint, th.idle_dim, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
 
+    crate::app::step("idle_list");
     let mut prev_bottom = 0;
     for (it, r) in &l.items {
         let on = hover == Some(*it);
@@ -1354,6 +1483,20 @@ fn join_label(label: &str, name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn warm_sets_cover_names_paths_and_icons() {
+        let recent = vec![("D:\\影片\\第 1 集.mkv".to_string(), "第 1 集.mkv".to_string()), ("https://example.com/live".to_string(), "直播".to_string())];
+        let sets = super::warm_sets("Microsoft JhengHei UI", "Segoe Fluent Icons", &recent, &["開啟檔案".to_string()], "琥珀影音", &["拖放提示".to_string()]);
+        // 名稱和按鈕用內文字級，資料夾和提示用小字
+        let names = &sets.iter().find(|s| s.0 == 14).unwrap().2;
+        assert!(names.contains(&"第 1 集.mkv".to_string()) && names.contains(&"直播".to_string()) && names.contains(&"開啟檔案".to_string()));
+        let small = &sets.iter().find(|s| s.0 == 12).unwrap().2;
+        assert!(small.contains(&"D:\\影片".to_string()) && small.contains(&"拖放提示".to_string()), "{small:?}");
+        // 圖示用圖示字型，兩種大小都要
+        assert_eq!(sets.iter().filter(|s| s.1 == "Segoe Fluent Icons").map(|s| s.0).collect::<Vec<_>>(), vec![16, 24]);
+        assert!(sets.iter().any(|s| s.0 == 20 && s.2 == vec!["琥珀影音".to_string()]));
+    }
+
     #[test]
     fn label_gets_a_space_after_ascii_colon() {
         assert_eq!(super::join_label("Resume:", "Movie"), "Resume: Movie");

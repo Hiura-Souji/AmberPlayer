@@ -59,4 +59,4 @@ The **subtitles shown** in the player are burned into the picture and sent to th
 - While a video is being transcoded, the TV remote cannot seek; use "TV: Jump to the player's current position" above.
 - Of online videos, only direct video URLs (.mp4, .m3u8) can be cast; videos from sites like YouTube cannot.
 - Protected streams (for example [Bahamut Anime](bahamut)) cannot be cast.
-- When transcoding fails, a message is shown on screen; the details are written to `cast.log` in the config folder.
+- When transcoding fails, a message is shown on screen; the details are written to `portable_config\_log\cast.log`.

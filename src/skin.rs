@@ -12,7 +12,7 @@ use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use windows_sys::Win32::UI::Controls::*;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetFocus, IsWindowEnabled, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetActiveWindow, GetFocus, IsWindowEnabled, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT};
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
@@ -32,11 +32,17 @@ pub struct Pal {
     pub dark: bool,
 }
 
+/// 深色主題的層級：視窗底色 → 卡片 → 輸入框、下拉選單 → 一般按鈕，每一階都要看得出來。
+/// 以前是 5%／8%／11%，幾乎是同一塊深灰，找不到區塊的邊界
+pub const DARK_CARD: f32 = 0.085;
+const DARK_CTL: f32 = 0.14;
+const DARK_BTN: f32 = 0.18;
+
 pub fn pal() -> Pal {
     let t = theme::cur();
     Pal {
         bg: t.panel_bg,
-        ctl: mix(t.panel_bg, t.panel_text, if t.dark { 0.08 } else { 0.03 }),
+        ctl: mix(t.panel_bg, t.panel_text, if t.dark { DARK_CTL } else { 0.03 }),
         text: t.panel_text,
         dim: t.panel_dim,
         line: mix(t.panel_bg, t.panel_text, 0.25),
@@ -257,8 +263,125 @@ pub fn center_on_main(win: HWND) {
     }
 }
 
+/// 用 show_ready 顯示過、現在還開著的對話框（決定新視窗要疊在誰上面用）
+static DIALOGS: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(Vec::new());
+
+/// 新開的對話框要疊在誰上面：從哪個視窗開的就疊在它上面（它是主視窗，或是我們自己還開著的對話框），
+/// 其餘情況疊在主視窗上。純判斷，方便測試：active＝開啟當下的作用中視窗，known＝還開著的對話框
+pub fn pick_owner(win: isize, active: isize, main: isize, known: &[isize]) -> isize {
+    if active != 0 && active != win && (active == main || known.contains(&active)) {
+        active
+    } else if main != win {
+        main
+    } else {
+        0
+    }
+}
+
+/// 訊息視窗、選檔案／資料夾／顏色／字型的系統視窗要疊在誰上面：呼叫的地方給的是主視窗（或沒給），
+/// 但現在作用中的是我們自己開著的對話框時，改疊在那個對話框上。
+/// 不然它們會和對話框平起平坐，點一下對話框就被蓋住，而它們又在等人回答，看起來像程式卡住
+pub fn top_owner(owner: HWND) -> HWND {
+    unsafe {
+        let main = crate::app::hmain();
+        if !owner.is_null() && owner != main {
+            return owner;
+        }
+        let active = GetActiveWindow();
+        if active.is_null() || active == main {
+            return owner;
+        }
+        let known = DIALOGS.lock().map(|g| g.contains(&(active as isize))).unwrap_or(false);
+        if known && IsWindowVisible(active) != 0 {
+            active
+        } else {
+            owner
+        }
+    }
+}
+
+/// 讓 win 永遠疊在「開它的那個視窗」上面：點到下面那一層時，不會被蓋掉。
+/// Windows 對有擁有者的視窗會保證這個順序；擁有者關掉時它也會跟著關
+fn adopt(win: HWND) {
+    unsafe {
+        let main = crate::app::hmain();
+        let active = GetActiveWindow();
+        let known: Vec<isize> = match DIALOGS.lock() {
+            Ok(mut g) => {
+                g.retain(|h| *h != win as isize && IsWindow(*h as HWND) != 0 && IsWindowVisible(*h as HWND) != 0);
+                g.clone()
+            }
+            Err(_) => Vec::new(),
+        };
+        let mut owner = pick_owner(win as isize, active as isize, main as isize, &known) as HWND;
+        // 不能繞成一圈：要當擁有者的視窗如果本來就疊在 win 上面，改疊在主視窗上
+        let mut up = owner;
+        for _ in 0..16 {
+            if up.is_null() {
+                break;
+            }
+            if up == win {
+                owner = if main == win { null_mut() } else { main };
+                break;
+            }
+            up = GetWindow(up, GW_OWNER);
+        }
+        if !owner.is_null() && GetWindow(win, GW_OWNER) != owner {
+            // -8＝GWLP_HWNDPARENT：對最上層視窗來說就是設定擁有者
+            SetWindowLongPtrW(win, -8, owner as isize);
+        }
+        if let Ok(mut g) = DIALOGS.lock() {
+            g.push(win as isize);
+        }
+        SetWindowSubclass(win, Some(owner_proc), OWNER_SUB_ID, 0);
+    }
+}
+
+const OWNER_SUB_ID: usize = 0x4F574E;
+
+/// 對話框要關了（或藏起來）：從它開出去的視窗改疊回主視窗上，不要跟著一起被關掉
+/// （例如從偏好設定開了「檢查更新」，關掉偏好設定後更新視窗要留著）
+unsafe fn release_owned(h: HWND) {
+    let main = crate::app::hmain();
+    let list: Vec<isize> = DIALOGS.lock().map(|g| g.clone()).unwrap_or_default();
+    for d in list {
+        let d = d as HWND;
+        if d != h && IsWindow(d) != 0 && GetWindow(d, GW_OWNER) == h {
+            SetWindowLongPtrW(d, -8, if main == h { 0 } else { main as isize });
+        }
+    }
+}
+
+unsafe extern "system" fn owner_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT {
+    match msg {
+        // 視窗被關掉時，系統會先把它藏起來，再關掉疊在它上面的視窗：趁藏起來這一步先把它們移走
+        WM_WINDOWPOSCHANGING => {
+            let p = lp as *const WINDOWPOS;
+            if !p.is_null() && (*p).flags & SWP_HIDEWINDOW != 0 {
+                release_owned(h);
+            }
+        }
+        WM_SHOWWINDOW if wp == 0 => release_owned(h),
+        WM_NCDESTROY => {
+            if let Ok(mut g) = DIALOGS.lock() {
+                g.retain(|x| *x != h as isize);
+            }
+            RemoveWindowSubclass(h, Some(owner_proc), OWNER_SUB_ID);
+        }
+        _ => {}
+    }
+    DefSubclassProc(h, msg, wp, lp)
+}
+
+/// 還開著的對話框
+pub fn open_dialogs() -> Vec<HWND> {
+    DIALOGS.lock().map(|g| g.iter().map(|h| *h as HWND).collect()).unwrap_or_default()
+}
+
 pub fn show_ready(win: HWND) {
     center_on_main(win);
+    adopt(win);
+    crate::appicon::apply_to(win);
     unsafe {
         // 有清單檢視（ListView）的視窗不開合成，捲動才不會出問題
         let mut has_list = false;
@@ -840,7 +963,7 @@ pub fn on_accent(accent: COLORREF) -> COLORREF {
 pub fn card_color() -> COLORREF {
     let p = pal();
     if p.dark {
-        mix(p.bg, p.text, 0.05)
+        mix(p.bg, p.text, DARK_CARD)
     } else {
         mix(p.bg, 0x00FF_FFFF, 0.6)
     }
@@ -916,7 +1039,7 @@ unsafe fn paint_push(h: HWND, hdc: HDC) {
     let (pressed, hot) = (state & BST_PUSHED != 0, state & BST_HOT != 0 && enabled);
     let focus = GetFocus() == h && SendMessageW(h, WM_QUERYUISTATE, 0, 0) as u32 & UISF_HIDEFOCUS == 0;
     // （底色, 框線, 文字）；None＝不畫
-    let plain = mix(p.bg, p.text, if p.dark { 0.11 } else { 0.05 });
+    let plain = mix(p.bg, p.text, if p.dark { DARK_BTN } else { 0.05 });
     let (fill, edge, text) = match kind {
         KIND_PRIMARY if enabled => {
             let a = if pressed { mix(p.accent, p.bg, 0.2) } else if hot { mix(p.accent, 0x00FF_FFFF, 0.14) } else { p.accent };
@@ -924,7 +1047,9 @@ unsafe fn paint_push(h: HWND, hdc: HDC) {
         }
         KIND_TAB_ON => (Some(p.sel), None, p.text),
         KIND_TAB | KIND_GHOST | KIND_TAB_HIT | KIND_CLOSE => {
-            let f = if pressed { Some(mix(p.bg, p.text, 0.14)) } else if hot { Some(mix(p.bg, p.text, 0.09)) } else { None };
+            // 深色主題的卡片本身已經比底色亮，滑過的底色要再亮一階才看得出來
+            let (hot_t, down_t) = if p.dark { (0.15, 0.20) } else { (0.09, 0.14) };
+            let f = if pressed { Some(mix(p.bg, p.text, down_t)) } else if hot { Some(mix(p.bg, p.text, hot_t)) } else { None };
             let t = if kind == KIND_TAB_HIT {
                 p.accent
             } else if hot || kind == KIND_GHOST {
@@ -935,8 +1060,9 @@ unsafe fn paint_push(h: HWND, hdc: HDC) {
             (f, None, t)
         }
         _ => {
-            let f = if !enabled { mix(p.bg, p.text, 0.05) } else if pressed { mix(plain, p.bg, 0.35) } else if hot { mix(plain, p.text, 0.08) } else { plain };
-            (Some(f), Some(mix(p.bg, p.text, if p.dark { 0.2 } else { 0.18 })), if enabled { p.text } else { p.dim })
+            let f = if !enabled { mix(p.bg, p.text, if p.dark { 0.105 } else { 0.05 }) } else if pressed { mix(plain, p.bg, 0.35) } else if hot { mix(plain, p.text, 0.08) } else { plain };
+            // 框線比按鈕底色再亮一點，按鈕的邊界才清楚
+            (Some(f), Some(mix(p.bg, p.text, if p.dark { 0.29 } else { 0.18 })), if enabled { p.text } else { p.dim })
         }
     };
     let radius = if matches!(kind, KIND_TAB | KIND_TAB_ON | KIND_TAB_HIT) { ht / 2 } else { sc(7, d) };
@@ -1268,5 +1394,26 @@ unsafe fn draw_trackbar(cd: &NMCUSTOMDRAW) -> LRESULT {
             }
         }
         _ => CDRF_DODEFAULT as LRESULT,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn new_dialogs_stack_on_the_window_that_opened_them() {
+        let (main, prefs, assoc, other) = (10isize, 20, 30, 99);
+        // 從主視窗開：疊在主視窗上
+        assert_eq!(pick_owner(prefs, main, main, &[]), main);
+        // 從偏好設定開子視窗：疊在偏好設定上
+        assert_eq!(pick_owner(assoc, prefs, main, &[prefs]), prefs);
+        // 作用中的是別的程式、選單、或不認識的視窗：疊在主視窗上
+        assert_eq!(pick_owner(prefs, other, main, &[]), main);
+        assert_eq!(pick_owner(prefs, 0, main, &[]), main);
+        // 自己就是作用中視窗（重複顯示）：疊在主視窗上
+        assert_eq!(pick_owner(prefs, prefs, main, &[prefs]), main);
+        // 主視窗自己不設擁有者
+        assert_eq!(pick_owner(main, main, main, &[]), 0);
     }
 }

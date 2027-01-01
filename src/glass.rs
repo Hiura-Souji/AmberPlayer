@@ -401,7 +401,22 @@ pub unsafe fn card(dc: HDC, g: Option<&G>, h: HWND, r: &RECT, radius: i32) {
     let (ox, oy) = origin(h);
     let th = theme::cur();
     with_canvas(|c| {
-        let done = radius > 0 && g.is_some_and(|g| g.round_texture(r, radius, c.frost.bits, c.frost.w, c.frost.h, ox, oy));
+        let done = radius > 0
+            && g.is_some_and(|g| {
+                // 角各留 k×k 給 GDI+ 畫（要反鋸齒），其餘三條直的直接從磨砂圖複製。
+                // 整塊都交給 GDI+ 用貼圖筆刷填的話，待機畫面那塊大面板每畫一次要 50 毫秒左右，
+                // 看板娘換圖的彈跳動畫每一格都要重畫，就會一頓一頓的
+                let k = radius + 1;
+                let inside = ox + r.left >= 0 && oy + r.top >= 0 && ox + r.right <= c.frost.w && oy + r.bottom <= c.frost.h;
+                if !inside || r.right - r.left < k * 4 || r.bottom - r.top < k * 4 {
+                    return g.round_texture(r, radius, c.frost.bits, c.frost.w, c.frost.h, ox, oy);
+                }
+                g.flush();
+                for (x0, y0, x1, y1) in crate::gfx::straight_bands(r, k) {
+                    BitBlt(dc, x0, y0, x1 - x0, y1 - y0, c.frost.dc, ox + x0, oy + y0, SRCCOPY);
+                }
+                g.round_texture_corners(r, radius, k, c.frost.bits, c.frost.w, c.frost.h, ox, oy)
+            });
         if !done {
             BitBlt(dc, r.left, r.top, r.right - r.left, r.bottom - r.top, c.frost.dc, ox + r.left, oy + r.top, SRCCOPY);
         }

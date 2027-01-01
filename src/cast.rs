@@ -482,7 +482,7 @@ static JOB: Mutex<Option<Job>> = Mutex::new(None);
 static CHILD: Mutex<Option<Child>> = Mutex::new(None);
 
 fn log_path() -> PathBuf {
-    crate::util::config_dir().join("cast.log")
+    crate::util::log_file("cast.log")
 }
 
 /// 外掛字幕先複製一份 UTF-8 的到快取（FFmpeg 只認 UTF-8）；失敗就用原檔

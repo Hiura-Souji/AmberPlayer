@@ -22,6 +22,12 @@ const IDC_VRESET: u32 = 601;
 const IDC_ERESET: u32 = 602;
 const IDC_PRESET: u32 = 603;
 const IDC_EQON: u32 = 604;
+const IDC_HPON: u32 = 605;
+const IDC_HPPICK: u32 = 606;
+const IDC_HPIMPORT: u32 = 607;
+const IDC_PERDEV: u32 = 608;
+/// 耳機校正或裝置換了：視窗上的顯示跟著更新
+const WM_HP_REFRESH: u32 = WM_APP + 41;
 const TIMER_EQ: usize = 1;
 
 /// （mpv 屬性, 語言鍵）
@@ -60,6 +66,10 @@ struct A {
     evals: Vec<HWND>,
     eqon: HWND,
     preset: HWND,
+    hpon: HWND,
+    hpname: HWND,
+    perdev: HWND,
+    devname: HWND,
 }
 
 thread_local! {
@@ -86,12 +96,17 @@ pub fn saved_eq() -> (bool, [i32; 10]) {
 fn save_eq(on: bool, g: &[i32; 10]) {
     let s = format!("{}|{}", if on { "on" } else { "off" }, g.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(","));
     appcfg::update(|c| c.eq = s);
+    // 「每個輸出裝置各記一套」開著時，記到目前這個裝置名下
+    crate::hpeq::remember();
 }
 
 /// 套用到 mpv：先移除舊的 @rseq，有開啟且不是全 0 才加回去
 pub fn apply_eq(on: bool, g: &[i32; 10]) {
     let m = mpv();
-    let _ = m.command(&["af", "remove", "@rseq"]);
+    // 有掛著才移除（沒有的話 mpv 的主控台會多一行「找不到」）
+    if crate::hpeq::has_af("@rseq") {
+        let _ = m.command(&["af", "remove", "@rseq"]);
+    }
     if !on || g.iter().all(|v| *v == 0) {
         return;
     }
@@ -169,7 +184,7 @@ pub fn open() {
         let cls = w(CLASS);
         let title = w(&tr("adj.title"));
         let style = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
-        let mut rc = RECT { left: 0, top: 0, right: s(620), bottom: s(520) };
+        let mut rc = RECT { left: 0, top: 0, right: s(620), bottom: s(626) };
         AdjustWindowRectExForDpi(&mut rc, style, 0, WS_EX_TOOLWINDOW, d);
         let win = CreateWindowExW(
             WS_EX_TOOLWINDOW,
@@ -232,10 +247,61 @@ pub fn open() {
         }
         button(win, font, &tr("adj.reset"), IDC_ERESET, BS_PUSHBUTTON as u32, s(500), s(480), s(96), s(26));
 
-        ST.with(|c| *c.borrow_mut() = Some(A { font, vbars, vvals, ebars, evals, eqon, preset }));
+        // 耳機校正
+        button(win, font, &tr("hp.title"), 0, gb, s(10), s(518), s(600), s(100));
+        let hpon = button(win, font, &tr("hp.on"), IDC_HPON, BS_AUTOCHECKBOX as u32, s(24), s(542), s(120), s(26));
+        let hpname = label(win, font, "", false, s(148), s(542), s(228), s(26));
+        button(win, font, &tr("hp.pick"), IDC_HPPICK, BS_PUSHBUTTON as u32, s(382), s(540), s(108), s(28));
+        button(win, font, &tr("hp.import.b"), IDC_HPIMPORT, BS_PUSHBUTTON as u32, s(496), s(540), s(100), s(28));
+        let perdev = button(win, font, &tr("hp.per_device"), IDC_PERDEV, BS_AUTOCHECKBOX as u32, s(24), s(580), s(250), s(26));
+        let devname = label(win, font, "", false, s(280), s(580), s(316), s(26));
+
+        ST.with(|c| *c.borrow_mut() = Some(A { font, vbars, vvals, ebars, evals, eqon, preset, hpon, hpname, perdev, devname }));
+        load_hp();
         crate::skin::apply(win);
         crate::skin::show_ready(win);
     }
+}
+
+/// 耳機校正那一區照目前的狀態顯示
+fn load_hp() {
+    let (on, name) = crate::hpeq::state();
+    let per = crate::hpeq::per_device_on();
+    let dev = crate::hpeq::current_device();
+    with(|a| unsafe {
+        SendMessageW(a.hpon, BM_SETCHECK, if on { BST_CHECKED as usize } else { 0 }, 0);
+        set_text(a.hpname, &if name.is_empty() { tr("hp.none") } else { name.clone() });
+        SendMessageW(a.perdev, BM_SETCHECK, if per { BST_CHECKED as usize } else { 0 }, 0);
+        set_text(a.devname, &if per && !dev.is_empty() { crate::lang::trf("hp.dev_now", &[&dev]) } else { String::new() });
+    });
+}
+
+/// 耳機校正、輸出裝置或等化器從別處改了：視窗開著的話更新顯示（可以從別的執行緒呼叫）
+pub fn refresh_hp() {
+    let h = hwnd();
+    if !h.is_null() {
+        unsafe {
+            PostMessageW(h, WM_HP_REFRESH, 0, 0);
+        }
+    }
+}
+
+/// 等化器的滑桿、開關照存檔的樣子顯示（換輸出裝置載入另一套時）。只改顯示，不再套用一次
+fn reload_eq_bars() {
+    let (on, g) = saved_eq();
+    with(|a| unsafe {
+        for (i, b) in a.ebars.iter().enumerate() {
+            SendMessageW(*b, TBM_SETPOS, 1, -g[i] as isize);
+            set_text(a.evals[i], &fmt_db(g[i]));
+        }
+        SendMessageW(a.eqon, BM_SETCHECK, if on { BST_CHECKED as usize } else { 0 }, 0);
+        let cur = PRESETS.iter().position(|(_, p)| *p == g).map(|i| i as isize).unwrap_or(-1);
+        SendMessageW(a.preset, CB_SETCURSEL, cur as usize, 0);
+    });
+}
+
+fn checked(h: HWND) -> bool {
+    unsafe { SendMessageW(h, BM_GETCHECK, 0, 0) == BST_CHECKED as isize }
 }
 
 fn fmt_db(v: i32) -> String {
@@ -309,6 +375,16 @@ unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             }
             0
         }
+        WM_HP_REFRESH => {
+            // 滑桿正在拖（還沒套用）時不要蓋掉使用者的動作
+            if KillTimer(h, TIMER_EQ) != 0 {
+                SetTimer(h, TIMER_EQ, 150, None);
+            } else {
+                reload_eq_bars();
+            }
+            load_hp();
+            0
+        }
         WM_TIMER if wp == TIMER_EQ => {
             KillTimer(h, TIMER_EQ);
             if let Some((on, g)) = read_eq() {
@@ -333,6 +409,26 @@ unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                     }
                 }
                 IDC_ERESET => set_eq_bars(&[0; 10], h),
+                IDC_HPON => {
+                    let want = with(|a| checked(a.hpon)).unwrap_or(false);
+                    let (_, name) = crate::hpeq::state();
+                    if name.is_empty() {
+                        // 還沒選過型號：先選
+                        with(|a| SendMessageW(a.hpon, BM_SETCHECK, 0, 0));
+                        crate::more::open_headphones();
+                    } else {
+                        crate::hpeq::set_state(want, &name);
+                    }
+                }
+                IDC_HPPICK => crate::more::open_headphones(),
+                IDC_HPIMPORT => {
+                    crate::hpeq::import_dialog(h);
+                    load_hp();
+                }
+                IDC_PERDEV => {
+                    crate::hpeq::set_per_device(with(|a| checked(a.perdev)).unwrap_or(false));
+                    load_hp();
+                }
                 IDC_EQON => eq_changed(h),
                 IDC_PRESET if code == CBN_SELCHANGE => {
                     let sel = with(|a| SendMessageW(a.preset, CB_GETCURSEL, 0, 0)).unwrap_or(-1);

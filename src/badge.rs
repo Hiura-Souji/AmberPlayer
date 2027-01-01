@@ -191,9 +191,31 @@ pub fn show() -> bool {
     }
     // 右邊界在哪要自己算
     let face = crate::util::overlay_face();
-    let data = render_with(&lines, virtual_width(m), &face, &|t, fs, bold| measure(&face, t, fs, bold));
+    let style = crate::badgestyle::resolved();
+    let (data, block) = if style == "classic" {
+        (render_with(&lines, virtual_width(m), &face, &|t, fs, bold| measure(&face, t, fs, bold)), block_width(&lines))
+    } else {
+        // 規格牌、片頭字卡的英數字用比較像器材面板的字型；沒有這個字型就用一般的
+        let latin = if crate::util::font_exists("Bahnschrift") { "Bahnschrift".to_string() } else { face.clone() };
+        let ac = crate::theme::cur().accent;
+        let accent = format!("{:02X}{:02X}{:02X}", ac & 0xff, (ac >> 8) & 0xff, (ac >> 16) & 0xff);
+        let (as_is, pass_long, decode_long) = (tr("bd.as_is"), tr("bd.pass_long"), tr("bd.decode_long"));
+        let ctx = crate::badgestyle::Ctx {
+            vw: virtual_width(m),
+            face: &face,
+            latin: &latin,
+            accent: &accent,
+            width: &|f, t, fs, bold| measure(f, t, fs, bold),
+            as_is: &as_is,
+            pass_long: &pass_long,
+            decode_long: &decode_long,
+        };
+        // fmt_badge_demo=yes（隱藏設定）：不管影片是什麼規格，都用一組範例內容來看樣式
+        let its = if appcfg::ext("fmt_badge_demo", "") == "yes" { demo_items() } else { items(&info, mode() != "special") };
+        crate::badgestyle::render(style, &its, &ctx)
+    };
     m.cmd(&["osd-overlay", OVERLAY, "ass-events", &data, "0", "720", "30", "no", "no"]);
-    BLOCK_W.store(block_width(&lines).ceil() as u32, Ordering::Release);
+    BLOCK_W.store(block.ceil() as u32, Ordering::Release);
     VISIBLE.store(true, Ordering::Release);
     let gen = HIDE_GEN.fetch_add(1, Ordering::AcqRel) + 1;
     std::thread::spawn(move || {
@@ -380,8 +402,8 @@ pub fn channels_text(layout: &str, count: i64) -> String {
     }
 }
 
-/// 聲音規格的名稱。all＝所有格式都顯示；否則只顯示杜比、DTS 和多聲道無損，一般的雙聲道 AAC／MP3 回傳 None
-pub fn audio_label(i: &Info, all: bool) -> Option<String> {
+/// 聲音規格拆開：（名稱, 聲道, 是不是值得特別提示的格式）。all 的意思同 audio_label
+pub fn audio_parts(i: &Info, all: bool) -> Option<(String, String, bool)> {
     let codec = i.acodec.to_ascii_lowercase();
     let prof = i.aprofile.to_ascii_lowercase();
     let ch = channels_text(&i.achannels, i.achannel_count);
@@ -427,7 +449,12 @@ pub fn audio_label(i: &Info, all: bool) -> Option<String> {
     if !all && !special {
         return None;
     }
-    Some(if ch.is_empty() { name.to_string() } else { format!("{name} {ch}") })
+    Some((name.to_string(), ch, special))
+}
+
+/// 聲音規格的名稱。all＝所有格式都顯示；否則只顯示杜比、DTS 和多聲道無損，一般的雙聲道 AAC／MP3 回傳 None
+pub fn audio_label(i: &Info, all: bool) -> Option<String> {
+    audio_parts(i, all).map(|(name, ch, _)| if ch.is_empty() { name } else { format!("{name} {ch}") })
 }
 
 /// 是不是原碼直通
@@ -462,6 +489,78 @@ pub fn labels(i: &Info, all: bool) -> Vec<(String, String)> {
         v.push((name, sub));
     }
     v
+}
+
+/// 規格的類別：決定各種樣式用哪個顏色
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Cat {
+    /// HDR 家族（杜比視界、HDR10+、HDR10、HLG）
+    Hdr,
+    /// 環繞或多聲道無損音訊
+    Surround,
+    /// 一般規格（SDR、雙聲道 AAC…）
+    Plain,
+}
+
+/// 一個規格角標的內容（各種樣式共用）
+#[derive(Clone, Debug, PartialEq)]
+pub struct Item {
+    /// true＝畫面、false＝聲音
+    pub video: bool,
+    /// Dolby Vision、HDR10+、Dolby Atmos · TrueHD…
+    pub name: String,
+    /// Profile 8、7.1
+    pub detail: String,
+    /// 實際輸出方式（HDR 輸出／轉成 SDR／原碼直通／電腦解碼）；空白＝沒有可說的
+    pub out: String,
+    pub cat: Cat,
+    /// 原樣輸出（綠色）；false＝有經過轉換（黃色）：HDR 轉成 SDR、環繞聲由電腦解碼
+    pub ok: bool,
+    pub passthrough: bool,
+}
+
+/// 和 labels 同樣的內容，拆成各欄位給新樣式用
+pub fn items(i: &Info, all: bool) -> Vec<Item> {
+    let mut v = Vec::new();
+    if let Some(label) = video_label(i, all) {
+        let (name, detail) = match label.split_once(" · ") {
+            Some((a, b)) => (a.to_string(), b.to_string()),
+            None => (label.clone(), String::new()),
+        };
+        let sdr = label == "SDR";
+        let hdr_out = hdr_output(&i.out_gamma);
+        let out = if sdr {
+            String::new()
+        } else {
+            match hdr_out {
+                Some(true) => tr("bd.out_hdr"),
+                Some(false) => tr("bd.out_sdr"),
+                None => String::new(),
+            }
+        };
+        v.push(Item { video: true, name, detail, out, cat: if sdr { Cat::Plain } else { Cat::Hdr }, ok: sdr || hdr_out != Some(false), passthrough: false });
+    }
+    if let Some((name, ch, special)) = audio_parts(i, all) {
+        let pass = is_passthrough(&i.aout);
+        let out = if i.aout.is_empty() {
+            String::new()
+        } else if pass {
+            tr("bd.pass")
+        } else {
+            tr("bd.decode")
+        };
+        let cat = if special { Cat::Surround } else { Cat::Plain };
+        v.push(Item { video: false, name, detail: ch, out, cat, ok: pass || cat == Cat::Plain || i.aout.is_empty(), passthrough: pass });
+    }
+    v
+}
+
+/// 看樣式用的範例內容：杜比視界＋Atmos 直通
+fn demo_items() -> Vec<Item> {
+    vec![
+        Item { video: true, name: "Dolby Vision".into(), detail: "Profile 8".into(), out: tr("bd.out_hdr"), cat: Cat::Hdr, ok: true, passthrough: false },
+        Item { video: false, name: "Dolby Atmos".into(), detail: "7.1".into(), out: tr("bd.pass"), cat: Cat::Surround, ok: true, passthrough: true },
+    ]
 }
 
 /// 估計文字寬度（720 高的座標系、指定字級）。

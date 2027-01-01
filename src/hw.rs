@@ -226,7 +226,7 @@ fn recommendations() -> Vec<(String, String, String)> {
     let hw = get();
     let mut v: Vec<(String, String, String)> = Vec::new();
     v.push(("hwdec".into(), "auto-safe".into(), tr("hw.r_hwdec")));
-    // 筆電雙顯卡：用獨立顯卡畫影片
+    // 同時有內顯和獨立顯卡（筆電，或主機板有內顯輸出的桌機）：用獨立顯卡畫影片
     if hw.hybrid {
         if let Some(g) = best_gpu() {
             // mpv 會選「名稱包含這個字串」的第一張顯示卡
@@ -389,6 +389,27 @@ pub fn show_info() {
     if !c.is_empty() {
         s.push_str(&format!("{}\n", tr("hw.fix_hint")));
     }
+    // 螢幕輸出訊號（每次開這個視窗都重新查）
+    let outs: Vec<crate::outsig::Output> = crate::outsig::outputs().into_iter().filter(|o| o.bits > 0).collect();
+    if !outs.is_empty() {
+        s.push_str(&format!("\n【{}】\n", tr("hwc.sec_out")));
+        for o in &outs {
+            if !o.name.is_empty() {
+                s.push_str(&format!("{}{}\n", if o.here && outs.len() > 1 { "★ " } else { "" }, o.name));
+            }
+            s.push_str(&format!("{}：{}\n", tr("hwc.out_now"), crate::outsig::signal_text(o)));
+            if o.max_bits > 0 {
+                s.push_str(&format!("{}：{}\n", tr("hwc.out_max"), trf("hwc.out_upto", &[&o.max_bits.to_string()])));
+            }
+            let (head, lines) = crate::outsig::advice(o);
+            if let Some((ok, t)) = head {
+                s.push_str(&format!("{} {t}\n", if ok { "✓" } else { "✗" }));
+            }
+            for l in lines {
+                s.push_str(&format!("・{l}\n"));
+            }
+        }
+    }
     let w = warnings();
     if !w.is_empty() {
         s.push_str(&format!("\n【{}】\n", tr("hw.sec_warn")));
@@ -396,9 +417,153 @@ pub fn show_info() {
             s.push_str(&format!("・{x}\n"));
         }
     }
-    crate::feats::show_text(&tr("hw.title"), &s);
+    // 畫面：最上面先講結論（等級、開得動什麼），下面一張張卡片；複製出去的仍是上面這份純文字
+    use crate::infocard::{Card, Hero, Report, Row};
+    let t = tier();
+    let level = match t {
+        Tier::Low => 0,
+        Tier::Mid => 1,
+        Tier::High => 2,
+    };
+    let levels = vec![tr("hwc.t_low"), tr("hwc.t_mid"), tr("hwc.t_high")];
+    let hero = Hero {
+        label: tr("hwc.level"),
+        value: levels[level].clone(),
+        note: tier_label(t),
+        level,
+        levels,
+        checks_title: tr("hwc.can"),
+        checks: capability(t, hw.cpu_threads, hw.hdr).into_iter().map(|(ok, k)| (ok, tr(k))).collect(),
+    };
+    let mut cards = Vec::new();
+    let mut gpu = Card { title: tr("hw.sec_gpu"), ..Default::default() };
+    for (i, g) in hw.gpus.iter().enumerate() {
+        let kind = tr(if g.discrete { "hw.discrete" } else { "hw.integrated" });
+        gpu.rows.push(Row::Line(format!("{}{}", if Some(i) == hw.best && hw.gpus.len() > 1 { "★ " } else { "" }, g.name)));
+        gpu.rows.push(Row::Pair(kind, format!("{} MB", g.vram_mb)));
+    }
+    cards.push(gpu);
+    let mut sys = Card { title: tr("hwc.sec_sys"), ..Default::default() };
+    sys.rows.push(Row::Pair(tr("hw.screen"), hw.screen_h.to_string()));
+    if hw.refresh > 1 {
+        sys.rows.push(Row::Pair(tr("hw.refresh"), format!("{} Hz", hw.refresh)));
+    }
+    sys.rows.push(Row::Pair("HDR".into(), tr(if hw.hdr { "hw.on" } else { "hw.off" })));
+    sys.rows.push(Row::Pair("CPU".into(), format!("{} {}", hw.cpu_threads, tr("hw.threads"))));
+    if hw.has_battery {
+        sys.rows.push(Row::Pair(tr("hw.power"), tr(if on_battery() { "hw.battery" } else { "hw.ac" })));
+    }
+    cards.push(sys);
+    if !outs.is_empty() {
+        let mut sig = Card { title: tr("hwc.sec_out"), wide: true, ..Default::default() };
+        for o in &outs {
+            if !o.name.is_empty() {
+                sig.rows.push(Row::Line(format!("{}{}", if o.here && outs.len() > 1 { "★ " } else { "" }, o.name)));
+            }
+            sig.rows.push(Row::Pair(tr("hwc.out_now"), crate::outsig::signal_text(o)));
+            if o.max_bits > 0 {
+                sig.rows.push(Row::Pair(tr("hwc.out_max"), trf("hwc.out_upto", &[&o.max_bits.to_string()])));
+            }
+            let (head, lines) = crate::outsig::advice(o);
+            if let Some((ok, t)) = head {
+                sig.rows.push(Row::Mark(ok, t));
+            }
+            sig.rows.extend(lines.into_iter().map(Row::Line));
+        }
+        cards.push(sig);
+    }
+    let mut snd = Card { title: tr("hw.sec_audio"), wide: true, ..Default::default() };
+    match audio() {
+        Some(a) => {
+            let mut spec = format!("{} ch・{} Hz", a.channels, a.rate);
+            if a.bluetooth {
+                spec.push_str(&format!("・{}", tr("hw.bt")));
+            }
+            if a.hdmi {
+                spec.push_str("・HDMI");
+            }
+            snd.rows.push(Row::Line(a.name.clone()));
+            snd.rows.push(Row::Line(spec));
+        }
+        None => snd.rows.push(Row::Line(tr("hw.no_audio"))),
+    }
+    cards.push(snd);
+    let mut auto = Card { title: format!("{}　{}", tr("hw.sec_auto"), tr(if auto_on() { "hw.on" } else { "hw.off" })), wide: true, ..Default::default() };
+    if applied.is_empty() {
+        auto.rows.push(Row::Line(tr("hw.none_applied")));
+    }
+    for (k, v, why) in &applied {
+        auto.rows.push(Row::Pair(format!("{k}={v}"), why.clone()));
+    }
+    cards.push(auto);
+    let mut conf = Card { title: tr("hw.sec_conflict"), wide: true, ..Default::default() };
+    if c.is_empty() {
+        conf.rows.push(Row::Mark(true, tr("hw.no_conflict")));
+    }
+    for (k, cur, rec, why) in &c {
+        conf.rows.push(Row::Pair(format!("{k}={cur} → {rec}"), why.clone()));
+    }
+    if !c.is_empty() {
+        conf.rows.push(Row::Line(tr("hw.fix_hint")));
+    }
+    cards.push(conf);
+    let warn = warnings();
+    if !warn.is_empty() {
+        cards.push(Card { title: tr("hw.sec_warn"), rows: warn.into_iter().map(Row::Line).collect(), wide: true });
+    }
+    crate::infocard::show(Report { title: tr("hw.title"), hero: Some(hero), head: None, cards, plain: s });
+}
+
+/// 依等級列出這台電腦開得動什麼（和程式自己的判斷一致：情境模式的著色器、補幀、RIFE、AnimeJaNai 各自的門檻）。
+/// 回傳（開不開得動, 語言檔的鍵）
+pub fn capability(t: Tier, cpu_threads: usize, hdr: bool) -> Vec<(bool, &'static str)> {
+    vec![
+        (true, "hwc.ck_hwdec"),
+        match t {
+            Tier::High => (true, "hwc.ck_shader_high"),
+            Tier::Mid => (true, "hwc.ck_shader_mid"),
+            Tier::Low => (false, "hwc.ck_shader_low"),
+        },
+        (t >= Tier::Mid && cpu_threads >= 8, "hwc.ck_memc"),
+        (t == Tier::High, "hwc.ck_rife"),
+        match t {
+            Tier::High => (true, "hwc.ck_janai_high"),
+            Tier::Mid => (true, "hwc.ck_janai_mid"),
+            Tier::Low => (false, "hwc.ck_janai_low"),
+        },
+        if hdr { (true, "hwc.ck_hdr") } else { (false, "hwc.ck_hdr_off") },
+    ]
 }
 
 pub fn conflict_count() -> usize {
     conflicts().len()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn capability_follows_the_tier() {
+        let ok = |t, th, hdr, key: &str| capability(t, th, hdr).into_iter().find(|(_, k)| *k == key).map(|(o, _)| o);
+        // 硬體解碼每一級都有
+        for t in [Tier::Low, Tier::Mid, Tier::High] {
+            assert_eq!(ok(t, 4, false, "hwc.ck_hwdec"), Some(true));
+            assert_eq!(capability(t, 4, false).len(), 6);
+        }
+        assert_eq!(ok(Tier::Low, 16, false, "hwc.ck_shader_low"), Some(false));
+        assert_eq!(ok(Tier::Mid, 16, false, "hwc.ck_shader_mid"), Some(true));
+        assert_eq!(ok(Tier::High, 16, false, "hwc.ck_shader_high"), Some(true));
+        // 動態補償補幀：中階以上而且 8 個執行緒以上
+        assert_eq!(ok(Tier::Mid, 8, false, "hwc.ck_memc"), Some(true));
+        assert_eq!(ok(Tier::Mid, 4, false, "hwc.ck_memc"), Some(false));
+        assert_eq!(ok(Tier::Low, 16, false, "hwc.ck_memc"), Some(false));
+        // RIFE 只有高階
+        assert_eq!(ok(Tier::Mid, 16, false, "hwc.ck_rife"), Some(false));
+        assert_eq!(ok(Tier::High, 16, false, "hwc.ck_rife"), Some(true));
+        assert_eq!(ok(Tier::Low, 16, false, "hwc.ck_janai_low"), Some(false));
+        assert_eq!(ok(Tier::Mid, 16, false, "hwc.ck_janai_mid"), Some(true));
+        assert_eq!(ok(Tier::High, 16, true, "hwc.ck_hdr"), Some(true));
+        assert_eq!(ok(Tier::High, 16, false, "hwc.ck_hdr_off"), Some(false));
+    }
 }

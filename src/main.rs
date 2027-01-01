@@ -9,15 +9,18 @@ mod rtx;
 mod live;
 mod droptarget;
 mod shortcut;
+mod leanfonts;
 mod loadlog;
 mod app;
 mod appcfg;
 mod bar;
 mod barbtns;
 mod badge;
+mod badgestyle;
 mod bgwrite;
 mod disc;
 mod display;
+mod outsig;
 mod passthru;
 mod srcinfo;
 mod cast;
@@ -27,6 +30,7 @@ mod gcast;
 mod gfx;
 mod glass;
 mod idle;
+mod infocard;
 mod input;
 mod json;
 mod keys;
@@ -82,11 +86,19 @@ mod shaders;
 mod side;
 mod sites;
 mod skin;
+mod splash;
 mod subdl;
 mod subfonts;
 mod subtime;
 mod taskbar;
 mod theme;
+mod aictl;
+mod figure;
+mod appicon;
+mod hpeq;
+mod themeedit;
+mod themelib;
+mod themepack;
 mod thumb;
 mod tracks;
 mod update;
@@ -102,7 +114,7 @@ mod listedit;
 mod repair;
 mod danmaku;
 
-/// 當機時把原因寫進 AmberPlayer.exe 旁的 crash.log 並顯示，方便回報
+/// 當機時把原因寫進 portable_config\_log\crash.log 並顯示，方便回報
 fn install_panic_hook() {
     std::panic::set_hook(Box::new(|info| {
         let bt = std::backtrace::Backtrace::force_capture();
@@ -112,7 +124,7 @@ fn install_panic_hook() {
             info,
             bt.to_string().lines().filter(|l| l.contains("src") || l.contains("amber")).take(60).collect::<Vec<_>>().join("\r\n")
         );
-        let path = util::exe_dir().join("crash.log");
+        let path = util::log_file("crash.log");
         let _ = std::fs::write(&path, &msg);
         let short: String = format!("{}\n\n{}", info, path.display());
         util::msgbox(std::ptr::null_mut(), &short, windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONERROR);
@@ -149,12 +161,20 @@ unsafe extern "system" fn seh_filter(info: *const windows_sys::Win32::System::Di
         s.push_str(&describe(*f as usize));
         s.push_str("\r\n");
     }
-    let _ = std::fs::write(util::exe_dir().join("crash.log"), s);
+    let _ = std::fs::write(util::log_file("crash.log"), s);
     0 // EXCEPTION_CONTINUE_SEARCH
 }
 
 fn main() {
+    // AI 用戶端啟動的橋接程式：只講 MCP，不開視窗
+    if std::env::args().skip(1).any(|a| a == "--mcp") {
+        aictl::mcp_main();
+        return;
+    }
+    app::start_begin();
     install_panic_hook();
+    // 舊版散在設定資料夾、程式資料夾的記錄檔搬進 portable_config\_log（背景做，不拖慢啟動）
+    std::thread::spawn(util::migrate_logs);
     unsafe {
         windows_sys::Win32::System::Diagnostics::Debug::SetUnhandledExceptionFilter(Some(seh_filter));
         // 堆疊溢位時也要有空間寫記錄

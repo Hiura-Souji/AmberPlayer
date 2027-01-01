@@ -210,6 +210,15 @@ pub fn hide() {
     }
 }
 
+/// 這一排小框的上緣比懸浮控制列的高度再高出多少像素（沒開＝0）。主控台的輸入列要讓到它上面
+pub fn rise(video_h: i32, dpi: u32) -> i32 {
+    if !enabled() {
+        return 0;
+    }
+    // 和 draw() 一樣的算法：離控制列 10（720 高的座標）、框高＝字級 13.5 的 1.55 倍
+    (10.0 * video_h.max(1) as f64 / 720.0 + 13.5 * 1.55 * dpi.max(96) as f64 / 96.0).ceil() as i32
+}
+
 /// 懸浮控制列出現／收起時呼叫；bar_px＝控制列高度（像素）
 pub fn set_visible(on: bool, bar_px: i32) {
     if !on || !enabled() {

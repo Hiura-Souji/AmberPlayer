@@ -229,10 +229,26 @@ fn sync_package(pkg: &std::path::Path) -> (usize, usize) {
 }
 
 /// 隨程式附的背景圖（檔名用英數字：Windows 內建的 tar 解壓中文檔名不可靠）
+/// 隨附的自訂主題：每款一個資料夾 portable_config\\themes\\X\\，裡面有 X.ini、X_light.ini、X_night.jpg、X_day.jpg
+pub const BUNDLED_THEMES: &[&str] = &["nekomimi", "kitsune", "usagi", "yukata"];
 pub const BUNDLED_BG: &[&str] = &["seaside-cat-night.jpg", "seaside-cat-day.jpg", "amber-girl-dusk.jpg", "amber-dusk-sky.jpg", "amber-day-sky.jpg"];
 
 /// 發行包附的檔案缺了哪些（回傳要顯示給使用者看的名稱）。
 /// 太舊的版本更新時只換 exe，或使用者自己只換 exe，就會缺圖示、操作手冊、背景圖片
+/// 隨附的自訂主題（貓耳娘、狐耳娘、兔耳娘、浴衣娘，深淺各一；一款一個資料夾）要不要補：設定檔和它的背景圖少一個就算缺。
+/// 只補一次：曾經齊全過（ini 記 bundled_themes=1）之後少了，就是使用者自己刪的，不再放回來
+/// （想拿回來可以按「檢查更新」）。使用者把檔案直接放在 themes 裡（舊的放法）也算有
+fn bundled_themes_missing() -> bool {
+    let td = crate::theme::themes_dir();
+    let has = |t: &str, x: &str| td.join(t).join(format!("{t}{x}")).is_file() || td.join(format!("{t}{x}")).is_file();
+    let complete = BUNDLED_THEMES.iter().all(|t| [".ini", "_light.ini", "_night.jpg", "_day.jpg"].iter().all(|x| has(t, x)));
+    let had = crate::appcfg::ext("bundled_themes", "") == "1";
+    if complete && !had {
+        crate::appcfg::set_ext("bundled_themes", "1");
+    }
+    !complete && !had
+}
+
 fn missing_files() -> Vec<String> {
     let mut out = Vec::new();
     if crate::help::manual_missing() {
@@ -241,13 +257,12 @@ fn missing_files() -> Vec<String> {
     if BUNDLED_BG.iter().any(|f| !crate::idlecfg::bg_dir().join(f).is_file()) {
         out.push(tr("upd.part_bg"));
     }
-    // 看板娘的圖：使用者關掉了就不用補
-    if crate::mascot::on() && !crate::mascot::installed() {
-        out.push(tr("upd.part_mascot"));
+    if bundled_themes_missing() {
+        out.push(tr("upd.part_themes"));
     }
     let root = crate::assoc::icons_root();
     let mut exts = crate::assoc::VIDEO.iter().chain(crate::assoc::AUDIO).chain(crate::assoc::PLAYLIST).chain(crate::assoc::SUBTITLE);
-    if exts.any(|e| ["flat", "document", "dark", "gradient"].iter().any(|st| !root.join(st).join(format!("{e}.ico")).exists())) {
+    if exts.any(|e| ["flat", "document", "dark", "gradient", "acg", "macos"].iter().any(|st| !root.join(st).join(format!("{e}.ico")).exists())) {
         out.push(tr("upd.part_icons"));
     }
     out
@@ -290,10 +305,13 @@ fn extract_files(data: &[u8], tmp: &std::path::Path) -> Result<(usize, usize), S
 /// 想補回來可以按「檢查更新」）
 pub fn ensure_files() {
     let ver = app_version();
-    if crate::appcfg::ext("files_checked", "") == ver || !crate::appcfg::ext_on("app_update_check", true) {
-        return;
-    }
+    let skip = crate::appcfg::ext("files_checked", "") == ver || !crate::appcfg::ext_on("app_update_check", true);
     let _ = std::thread::Builder::new().name("files-fix".into()).spawn(move || {
+        // 隨附主題「曾經齊全」要每次啟動都記（不只換版本時），使用者之後刪掉才不會在下次更新被放回來
+        let _ = bundled_themes_missing();
+        if skip {
+            return;
+        }
         let miss = missing_files();
         if miss.is_empty() {
             crate::appcfg::set_ext("files_checked", ver);

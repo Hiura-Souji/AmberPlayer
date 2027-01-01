@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
 """產生 RsPlayer 的副檔名圖示與程式圖示。
 
-用法：python make_icons.py <輸出資料夾>
+用法：python make_icons.py <輸出資料夾> [--styles=acg,macos]（只產生指定的風格）
   會產生 <輸出>/icons/<風格>/<副檔名>.ico 以及 <輸出>/res/app.ico
 需要 Pillow（pip install pillow）。字型使用 DejaVu Sans Bold，可用 --font 指定其他字型。
 
 每個尺寸各自繪製（小尺寸只畫圖形、大尺寸才加副檔名文字），再以 PNG 格式封裝成 .ico。
 """
 import io
+import math
 import os
 import struct
 import sys
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 FONT_COND = "/usr/share/fonts/truetype/dejavu/DejaVuSansCondensed-Bold.ttf"
@@ -60,6 +61,22 @@ STYLES = {
     "document": ("文件", "Document"),
     "dark": ("深色", "Dark"),
     "gradient": ("漸層", "Gradient"),
+    "acg": ("ACG 貓耳", "ACG (cat ears)"),
+    "macos": ("macOS 文件", "macOS document"),
+}
+
+# 其他語言的顯示名稱（沒列的語言用正體中文那個）
+EXTRA_NAMES = {
+    "acg": {"zh-CN": "ACG 猫耳", "ja": "ACG 猫耳"},
+    "macos": {"zh-CN": "macOS 文档", "ja": "macOS 書類"},
+}
+
+# ACG 風格的粉彩漸層（上, 下），再混一點各格式自己的顏色
+PASTEL = {
+    "video": ((255, 170, 200), (120, 190, 255)),
+    "audio": ((150, 235, 215), (165, 150, 255)),
+    "playlist": ((200, 170, 255), (255, 170, 215)),
+    "subtitle": ((255, 215, 150), (255, 160, 170)),
 }
 
 
@@ -69,6 +86,25 @@ def rgb(h):
 
 def mix(c, t, a):
     return tuple(int(c[i] + (t[i] - c[i]) * a) for i in range(3))
+
+
+def star(d, cx, cy, r, fill):
+    """四角星（ACG 風格的點綴）"""
+    pts = []
+    for i in range(8):
+        a = math.pi / 4 * i - math.pi / 2
+        rr = r if i % 2 == 0 else r * 0.32
+        pts.append((cx + rr * math.cos(a), cy + rr * math.sin(a)))
+    d.polygon(pts, fill=fill)
+
+
+def vgrad(S, top, bot):
+    """上到下的漸層"""
+    g = Image.new("RGBA", (S, S))
+    gd = ImageDraw.Draw(g)
+    for y in range(S):
+        gd.line([(0, y), (S, y)], fill=mix(top, bot, y / S) + (255,))
+    return g
 
 
 def glyph(d, kind, box, color):
@@ -188,6 +224,70 @@ def draw(style, ext, kind, hexcol, size, font_path):
         else:
             glyph(d, kind, (S * 0.24, S * 0.22, S * 0.76, S * 0.78), white)
 
+    elif style == "acg":
+        top, bot = PASTEL[kind]
+        top, bot = mix(top, c, 0.22), mix(bot, c, 0.30)
+        # 外形：圓角方塊，上面兩個貓耳
+        mask = Image.new("L", (S, S), 0)
+        md = ImageDraw.Draw(mask)
+        body_top = S * 0.16
+        md.rounded_rectangle([m, body_top, S - m, S - m], radius=S * 0.2, fill=255)
+        ears = []
+        for left in (True, False):
+            x0 = m + S * 0.05 if left else S - m - S * 0.05 - S * 0.26
+            md.polygon([(x0, body_top + S * 0.12), (x0 + (S * 0.05 if left else S * 0.21), S * 0.02), (x0 + S * 0.26, body_top + S * 0.12)], fill=255)
+            ears.append((x0, x0 + (S * 0.07 if left else S * 0.19)))
+        im.paste(vgrad(S, top, bot), (0, 0), mask)
+        # 半透明的東西畫在另一層再疊上去（直接畫會把底色挖成透明）
+        ov = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+        od = ImageDraw.Draw(ov)
+        od.ellipse([-S * 0.25, -S * 0.5, S * 1.25, S * 0.55], fill=(255, 255, 255, 50))
+        for x0, tip in ears:
+            od.polygon([(x0 + S * 0.06, body_top + S * 0.09), (tip, S * 0.085), (x0 + S * 0.2, body_top + S * 0.09)], fill=(255, 255, 255, 120))
+        deep = mix(bot, (40, 40, 80), 0.5) + (255,)
+        if show_text:
+            # 白色小面板放圖形，圖形和副檔名用深一點的同色
+            od.rounded_rectangle([S * 0.2, S * 0.25, S * 0.8, S * 0.63], radius=S * 0.11, fill=(255, 255, 255, 225))
+            glyph(od, kind, (S * 0.35, S * 0.285, S * 0.65, S * 0.595), deep)
+            od.rounded_rectangle([S * 0.16, S * 0.68, S * 0.84, S * 0.88], radius=S * 0.1, fill=(255, 255, 255, 240))
+            label(od, ext, (S * 0.21, S * 0.715, S * 0.79, S * 0.845), deep, font_path)
+            star(od, S * 0.85, S * 0.27, S * 0.075, white)
+            star(od, S * 0.15, S * 0.62, S * 0.04, (255, 255, 255, 235))
+        else:
+            glyph(od, kind, (S * 0.26, S * 0.3, S * 0.74, S * 0.8), white)
+        ov.putalpha(Image.composite(ov.getchannel("A"), Image.new("L", (S, S), 0), mask))
+        im = Image.alpha_composite(im, ov)
+
+    elif style == "macos":
+        x0, y0, x1, y1 = S * 0.17, S * 0.05, S * 0.83, S * 0.93
+        fold = S * 0.2
+        r = S * 0.05
+        # 柔和的陰影
+        sh = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+        ImageDraw.Draw(sh).rounded_rectangle([x0, y0 + S * 0.03, x1, y1 + S * 0.025], radius=r, fill=(0, 0, 0, 90))
+        im = Image.alpha_composite(im, sh.filter(ImageFilter.GaussianBlur(S * 0.022)))
+        # 紙張：圓角矩形切掉右上角（折角）
+        page = Image.new("L", (S, S), 0)
+        pd = ImageDraw.Draw(page)
+        pd.rounded_rectangle([x0, y0, x1, y1], radius=r, fill=255)
+        pd.polygon([(x1 - fold, y0 - 2), (x1 + 2, y0 - 2), (x1 + 2, y0 + fold)], fill=0)
+        im.paste(vgrad(S, (255, 255, 255), (238, 240, 244)), (0, 0), page)
+        d = ImageDraw.Draw(im)
+        d.polygon([(x1 - fold, y0), (x1 - fold, y0 + fold - r), (x1 - fold + r, y0 + fold), (x1, y0 + fold)], fill=(214, 218, 226, 255))
+        d.line([(x1 - fold, y0), (x1, y0 + fold)], fill=(196, 200, 208, 255), width=max(1, int(S * 0.006)))
+        edge = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+        ImageDraw.Draw(edge).rounded_rectangle([x0, y0, x1, y1], radius=r, outline=(0, 0, 0, 46), width=max(1, int(S * 0.008)))
+        im = Image.alpha_composite(im, Image.composite(edge, Image.new("RGBA", (S, S), (0, 0, 0, 0)), page))
+        d = ImageDraw.Draw(im)
+        if show_text:
+            # 中間一個格式顏色的圓角色塊，裡面白色圖形；下面灰色副檔名
+            bx0, by0, bx1, by1 = S * 0.33, S * 0.27, S * 0.67, S * 0.61
+            d.rounded_rectangle([bx0, by0, bx1, by1], radius=S * 0.075, fill=c + (255,))
+            glyph(d, kind, (bx0 + S * 0.07, by0 + S * 0.07, bx1 - S * 0.07, by1 - S * 0.07), white)
+            label(d, ext, (x0 + S * 0.09, S * 0.7, x1 - S * 0.09, S * 0.83), (110, 116, 128, 255), font_path)
+        else:
+            glyph(d, kind, (S * 0.32, S * 0.32, S * 0.68, S * 0.72), c + (255,))
+
     return im.resize((size, size), Image.LANCZOS)
 
 
@@ -236,19 +336,28 @@ def main():
     for a in sys.argv[1:]:
         if a.startswith("--font="):
             font = a.split("=", 1)[1]
+    only = None
+    for a in sys.argv[1:]:
+        if a.startswith("--styles="):
+            only = a.split("=", 1)[1].split(",")
     root = args[0] if args else "."
     allx = []
     for kind, lst in (("video", VIDEO), ("audio", AUDIO), ("playlist", PLAYLIST), ("subtitle", SUBTITLE)):
         allx += [(e, kind, color_of(e, kind, i)) for i, e in enumerate(lst)]
     for style, (zh, en) in STYLES.items():
+        if only and style not in only:
+            continue
         d = os.path.join(root, "icons", style)
         os.makedirs(d, exist_ok=True)
         with open(os.path.join(d, "info.ini"), "w", encoding="utf-8") as f:
             f.write(f"; 圖示風格資訊。name.<語言代碼> 為各語言的顯示名稱\nname={zh}\nname.zh-TW={zh}\nname.en={en}\n")
+            for lc, nm in EXTRA_NAMES.get(style, {}).items():
+                f.write(f"name.{lc}={nm}\n")
         for ext, kind, col in allx:
             write_ico(os.path.join(d, f"{ext}.ico"), [draw(style, ext, kind, col, s, font) for s in SIZES])
-    os.makedirs(os.path.join(root, "res"), exist_ok=True)
-    write_ico(os.path.join(root, "res", "app.ico"), [app_icon(s) for s in SIZES])
+    if not only:
+        os.makedirs(os.path.join(root, "res"), exist_ok=True)
+        write_ico(os.path.join(root, "res", "app.ico"), [app_icon(s) for s in SIZES])
     print(f"完成：{len(STYLES)} 種風格 × {len(allx)} 個副檔名")
 
 

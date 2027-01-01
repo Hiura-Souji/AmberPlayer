@@ -18,6 +18,21 @@ When the file name or another message at the top-left is long enough to reach th
 
 Bring them back at any time with «Right-click › Video › Show format badges». In «Preferences › On-screen display» you can limit them to HDR or surround sound, or turn them off.
 
+Choose how the badges look with "Format badge style" on the same page. Changing it while a video is playing shows the badges once right away:
+
+| Style | Look |
+|---|---|
+| Follow the theme (default) | ACG Frosted and Amber-chan use slanted stickers; Amber I uses the title card; Sakura pink and Midnight purple use bubble tags; IINA and Apple use spec plates; other themes use two-tone pills |
+| Two-tone pill | A coloured cap shows the category (amber for the HDR family, teal for surround or lossless audio, grey for ordinary formats); the name and the output are on the right |
+| Spec plate | Thin white frames with letter-spaced capitals in one row; the dot below is green when the signal is output as is and yellow when it is converted |
+| Slanted sticker | A slanted colour block with a white frame and a shadow; a small yellow tag shows the actual output |
+| Bubble tag | A rounded white tag with a pastel frame |
+| Source → actual output | The video's own format on the left, what this PC actually outputs to the right of the arrow |
+| Title card | No box: a bar in the theme colour with letter-spaced text |
+| Plain text | White text on a dark rounded box (the original look) |
+
+Icons and frames are drawn by Amber Player itself; no vendor logos are used.
+
 mpv does not report HDR Vivid or Audio Vivid, so those two formats get no badge.
 
 ## Source info strip

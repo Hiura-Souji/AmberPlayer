@@ -6,14 +6,34 @@
 
 use crate::app::{self, hmain, hvideo, mpv};
 use crate::util::{dpi_of, fmt_time, sc};
-use std::cell::Cell;
-use std::sync::atomic::{AtomicIsize, Ordering};
+use std::cell::{Cell, RefCell};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::System::SystemInformation::GetTickCount;
+use windows_sys::Win32::Graphics::Gdi::{MapWindowPoints, LOGFONTW};
+use windows_sys::Win32::UI::Input::Ime::{
+    ImmAssociateContextEx, ImmGetContext, ImmGetVirtualKey, ImmReleaseContext, ImmSetCandidateWindow, ImmSetCompositionFontW, ImmSetCompositionWindow, CANDIDATEFORM, CFS_EXCLUDE, CFS_POINT,
+    COMPOSITIONFORM, IACE_DEFAULT,
+};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 pub const WM_APP_DRAG: u32 = WM_APP + 30;
+/// 長按畫面再拖＝移動視窗：按下後過這麼久還沒開始手勢，就改成拖曳視窗
+pub const TIMER_HOLD: usize = 0x484C;
+const HOLD_DRAG_MS: u32 = 300;
+
+/// 開著滑鼠手勢時，長按再拖曳可以移動視窗（偏好設定可關）
+pub fn hold_drag_on() -> bool {
+    crate::appcfg::ext_on("hold_drag", true)
+}
+
+/// 右鍵是不是由琥珀影音的選單接手（啟動時照按鍵設定決定）
+static RIGHT_MENU: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_right_menu(on: bool) {
+    RIGHT_MENU.store(on, Ordering::Relaxed);
+}
 
 thread_local! {
     static LAST_POS: Cell<(i32, i32)> = const { Cell::new((i32::MIN, i32::MIN)) };
@@ -334,6 +354,382 @@ fn char_of(vk: u16, scan: u32) -> Option<char> {
     char::decode_utf16(buf[..n as usize].iter().copied()).next()?.ok().filter(|c| !c.is_control())
 }
 
+// ───────────── 輸入法 ─────────────
+
+/// mpv 的主控台、選擇清單開著（它會把 input-ime 設成 yes）：這時候要讓輸入法接手，才能在裡面打中文
+static IME_WANTED: AtomicBool = AtomicBool::new(false);
+
+thread_local! {
+    /// 已經設定過輸入法的視窗和當時的狀態（同一個狀態不重複呼叫）
+    static IME_SET: RefCell<Vec<(isize, bool)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// 設定：中文輸入法開著時，播放器視窗的快捷鍵不被輸入法攔走（預設開）
+pub fn ime_bypass_on() -> bool {
+    crate::appcfg::ext_on("ime_bypass", true)
+}
+
+/// 播放器視窗現在要不要讓輸入法接手按鍵
+fn ime_active() -> bool {
+    ime_wanted_now(IME_WANTED.load(Ordering::Relaxed), ime_bypass_on())
+}
+
+/// 平常不讓輸入法接手（和 mpv 一樣），不然中文模式下按鍵先被輸入法吃掉，` 、空白鍵這些快捷鍵都沒反應；
+/// 主控台開著，或使用者關掉這個設定時才接手
+fn ime_wanted_now(console_open: bool, bypass: bool) -> bool {
+    console_open || !bypass
+}
+
+/// 把這個視窗的輸入法開或關（只影響這一個視窗，輸入框各自的不受影響）
+fn ime_apply(h: HWND) {
+    if h.is_null() {
+        return;
+    }
+    let on = ime_active();
+    let fresh = IME_SET.with(|v| {
+        let mut v = v.borrow_mut();
+        match v.iter_mut().find(|e| e.0 == h as isize) {
+            Some(e) if e.1 == on => false,
+            Some(e) => {
+                e.1 = on;
+                true
+            }
+            None => {
+                v.push((h as isize, on));
+                true
+            }
+        }
+    });
+    if fresh {
+        unsafe {
+            ImmAssociateContextEx(h, std::ptr::null_mut(), if on { IACE_DEFAULT } else { 0 });
+        }
+    }
+}
+
+/// 播放器的幾個視窗一起照目前的狀態設定（啟動時、設定改了、主控台開關時）
+pub fn ime_sync() {
+    for h in [hmain(), hvideo(), app::hbar(), crate::side::hwnd()] {
+        ime_apply(h);
+    }
+}
+
+/// mpv 的 input-ime 變了（主控台、選擇清單開或關）
+pub fn set_ime_wanted(on: bool) {
+    IME_WANTED.store(on, Ordering::Relaxed);
+    ime_sync();
+    // 輸入法剛接上這個視窗：位置要重新告訴它一次
+    ime_replace();
+}
+
+// ───────────── 主控台裡打中文：組字框、選字框的位置 ─────────────
+//
+// 主控台是 mpv 畫在影片上的，Windows 不知道輸入列在哪裡，組字框和選字框預設會出現在視窗左上角，
+// 離正在打字的地方很遠。這裡自己算出輸入列的位置告訴輸入法。
+// mpv 沒有公開游標在第幾個字，所以照送進主控台的按鍵自己記「游標前面有多寬」；
+// 記不準的時候（叫出歷史記錄、自動完成、貼上）就放在輸入列開頭的上一行，至少不會離太遠也不會蓋住字。
+
+/// 一個字大約多寬，單位是字級的百分之一。主控台用 Consolas（等寬字）：半形字約 0.47 個字級；
+/// 中日韓文字是另外找的字型，約 0.8 個字級
+fn cell_of(c: char) -> u8 {
+    let u = c as u32;
+    let wide = (0x1100..=0x115F).contains(&u) || (0x2E80..=0xA4CF).contains(&u) || (0xAC00..=0xD7A3).contains(&u) || (0xF900..=0xFAFF).contains(&u) || (0xFE30..=0xFE6F).contains(&u)
+        || (0xFF00..=0xFF60).contains(&u)
+        || (0xFFE0..=0xFFE6).contains(&u)
+        || (0x1F300..=0x1FAFF).contains(&u)
+        || (0x20000..=0x3FFFD).contains(&u);
+    if wide {
+        80
+    } else {
+        47
+    }
+}
+
+/// 主控台輸入列：游標前、後各有哪些字（只記寬度）。None＝不確定
+#[derive(Clone, Debug, PartialEq)]
+struct ConLine {
+    pre: Option<Vec<u8>>,
+    post: Option<Vec<u8>>,
+}
+
+/// 照主控台的按鍵動作更新
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum ConKey {
+    Char(char),
+    Backspace,
+    Delete,
+    Left,
+    Right,
+    Home,
+    End,
+    /// Ctrl+U：刪到行首
+    KillToStart,
+    /// Ctrl+K：刪到行尾
+    KillToEnd,
+    /// Enter、開或關主控台：整行清空
+    Reset,
+    /// 歷史記錄（上下鍵）：整行換掉，游標在行尾
+    History,
+    /// 自動完成、貼上、一次刪一個單字…：不知道變成什麼
+    Unknown,
+}
+
+impl ConLine {
+    const fn new() -> ConLine {
+        ConLine { pre: Some(Vec::new()), post: Some(Vec::new()) }
+    }
+
+    fn apply(&mut self, k: ConKey) {
+        match k {
+            ConKey::Char(c) => {
+                if let Some(p) = self.pre.as_mut() {
+                    p.push(cell_of(c));
+                }
+            }
+            ConKey::Backspace => {
+                if let Some(p) = self.pre.as_mut() {
+                    p.pop();
+                }
+            }
+            ConKey::Delete => {
+                if let Some(p) = self.post.as_mut() {
+                    if !p.is_empty() {
+                        p.remove(0);
+                    }
+                }
+            }
+            ConKey::Left => {
+                if let Some(c) = self.pre.as_mut().and_then(|p| p.pop()) {
+                    if let Some(q) = self.post.as_mut() {
+                        q.insert(0, c);
+                    }
+                }
+            }
+            ConKey::Right => match self.post.as_mut() {
+                Some(q) if !q.is_empty() => {
+                    let c = q.remove(0);
+                    if let Some(p) = self.pre.as_mut() {
+                        p.push(c);
+                    }
+                }
+                Some(_) => {}
+                // 後面有什麼不知道：往右移了多寬也就不知道
+                None => self.pre = None,
+            },
+            ConKey::Home => {
+                self.post = match (self.pre.take(), self.post.take()) {
+                    (Some(mut p), Some(q)) => {
+                        p.extend(q);
+                        Some(p)
+                    }
+                    _ => None,
+                };
+                self.pre = Some(Vec::new());
+            }
+            ConKey::End => {
+                self.pre = match (self.pre.take(), self.post.take()) {
+                    (Some(mut p), Some(q)) => {
+                        p.extend(q);
+                        Some(p)
+                    }
+                    _ => None,
+                };
+                self.post = Some(Vec::new());
+            }
+            ConKey::KillToStart => self.pre = Some(Vec::new()),
+            ConKey::KillToEnd => self.post = Some(Vec::new()),
+            ConKey::Reset => *self = ConLine::new(),
+            ConKey::History => {
+                self.pre = None;
+                self.post = Some(Vec::new());
+            }
+            ConKey::Unknown => {
+                self.pre = None;
+                self.post = None;
+            }
+        }
+    }
+
+    /// 游標前面的寬度（字級的百分之一）；不確定時 None
+    fn before(&self) -> Option<u32> {
+        self.pre.as_ref().map(|p| p.iter().map(|&c| c as u32).sum())
+    }
+}
+
+/// 按鍵在主控台裡是什麼動作（只列會改變輸入列的；其他鍵回 None＝輸入列不變）
+fn con_key_of(vk: u16, ctrl: bool, alt: bool, shift: bool) -> Option<ConKey> {
+    if alt {
+        return Some(ConKey::Unknown);
+    }
+    if ctrl {
+        return Some(match vk {
+            0x41 => ConKey::Home,        // Ctrl+A
+            0x45 => ConKey::End,         // Ctrl+E
+            0x55 => ConKey::KillToStart, // Ctrl+U
+            0x4B => ConKey::KillToEnd,   // Ctrl+K
+            0x42 => ConKey::Left,        // Ctrl+B
+            0x46 => ConKey::Right,       // Ctrl+F
+            0x48 => ConKey::Backspace,   // Ctrl+H
+            0x44 => ConKey::Delete,      // Ctrl+D（空行時是關閉主控台，那時也會收到關閉通知）
+            0x4A | 0x4D => ConKey::Reset, // Ctrl+J、Ctrl+M＝Enter
+            0x50 | 0x4E => ConKey::History, // Ctrl+P、Ctrl+N
+            0x43 => ConKey::Reset,       // Ctrl+C：清掉這一行
+            0x4C => return None,         // Ctrl+L：清畫面，輸入列不變
+            _ => ConKey::Unknown,
+        });
+    }
+    Some(match vk {
+        VK_BACK => ConKey::Backspace,
+        VK_DELETE => ConKey::Delete,
+        VK_LEFT => ConKey::Left,
+        VK_RIGHT => ConKey::Right,
+        VK_HOME => ConKey::Home,
+        VK_END => ConKey::End,
+        VK_RETURN | VK_ESCAPE => ConKey::Reset,
+        VK_UP | VK_DOWN | VK_PRIOR | VK_NEXT => ConKey::History,
+        VK_TAB => ConKey::Unknown,
+        VK_INSERT if shift => ConKey::Unknown, // Shift+Ins 貼上
+        VK_INSERT => ConKey::Unknown,          // 切換覆寫模式
+        _ => return None,
+    })
+}
+
+/// 主控台的版面（開啟時讀一次 mpv 的設定）
+#[derive(Clone, Copy, Debug)]
+struct ConMetrics {
+    /// osd-margin-x／osd-margin-y（主控台的單位）
+    margin_x: f64,
+    margin_y: f64,
+    /// 主控台的單位是不是跟著視窗高度縮放（高度 720 為 1）；不是的話用螢幕縮放比例
+    by_window: bool,
+    hidpi: f64,
+}
+
+/// 輸入法的組字框要放哪（影片區的座標）和字要多大
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ImeSpot {
+    x: i32,
+    y: i32,
+    /// 輸入列那一行的上下緣（選字框不要蓋住它）
+    line_top: i32,
+    line_bottom: i32,
+    font_px: i32,
+}
+
+/// 主控台字級（console.lua 的預設 font_size）
+const CON_FONT: f64 = 24.0;
+/// 提示字元「> 」佔兩個半形字
+const CON_PROMPT: u32 = 2 * 47;
+
+/// 算出輸入列的位置。w、h＝影片區大小；bottom_margin＝下面被懸浮控制列佔去的比例；before＝游標前面的寬度
+fn ime_spot(w: i32, h: i32, m: &ConMetrics, bottom_margin: f64, before: Option<u32>) -> Option<ImeSpot> {
+    if w <= 0 || h <= 0 {
+        return None;
+    }
+    let scale = if m.by_window { h as f64 / 720.0 } else { m.hidpi.max(0.5) };
+    let fs = CON_FONT * scale;
+    let line_bottom = h as f64 * (1.0 - bottom_margin) - m.margin_y * scale;
+    let line_top = line_bottom - fs;
+    let x0 = m.margin_x * scale;
+    let (x, y) = match before {
+        // 知道游標在哪：組字框直接接在游標的位置
+        Some(cells) => (x0 + (CON_PROMPT + cells) as f64 / 100.0 * fs, line_top),
+        // 不知道：放在輸入列開頭的上一行
+        None => (x0, line_top - fs * 1.25),
+    };
+    // 太靠右會被切掉：至少留四個字的空間
+    let x = x.min(w as f64 - fs * 4.0).max(0.0);
+    Some(ImeSpot { x: x.round() as i32, y: y.max(0.0).round() as i32, line_top: line_top.round() as i32, line_bottom: line_bottom.round() as i32, font_px: (fs * 0.86).round().max(12.0) as i32 })
+}
+
+thread_local! {
+    static CON_LINE: RefCell<ConLine> = const { RefCell::new(ConLine::new()) };
+    static CON_METRICS: Cell<Option<ConMetrics>> = const { Cell::new(None) };
+    /// 上一次告訴輸入法的位置（一樣就不重設）
+    static IME_SPOT: Cell<Option<(isize, ImeSpot)>> = const { Cell::new(None) };
+}
+
+/// 主控台開了／關了：輸入列重新算起
+pub fn console_changed(open: bool) {
+    CON_LINE.with(|l| l.borrow_mut().apply(ConKey::Reset));
+    IME_SPOT.with(|s| s.set(None));
+    if open {
+        let m = mpv();
+        CON_METRICS.with(|c| {
+            c.set(Some(ConMetrics {
+                margin_x: m.get_f64("osd-margin-x").unwrap_or(25.0),
+                margin_y: m.get_f64("osd-margin-y").unwrap_or(22.0),
+                by_window: m.get_bool("osd-scale-by-window"),
+                hidpi: m.get_f64("display-hidpi-scale").unwrap_or(1.0),
+            }))
+        });
+        ime_place();
+    } else {
+        CON_METRICS.with(|c| c.set(None));
+    }
+}
+
+/// 把輸入法的組字框、選字框移到主控台輸入列的位置（主控台沒開就不動）
+pub fn ime_place() {
+    if !app::console_open() {
+        return;
+    }
+    let Some(m) = CON_METRICS.with(|c| c.get()) else { return };
+    let hv = hvideo();
+    if hv.is_null() {
+        return;
+    }
+    unsafe {
+        let mut rc: RECT = std::mem::zeroed();
+        GetClientRect(hv, &mut rc);
+        let before = CON_LINE.with(|l| l.borrow().before());
+        let Some(spot) = ime_spot(rc.right, rc.bottom, &m, app::console_margin(), before) else { return };
+        // 輸入法跟著有鍵盤焦點的視窗；座標要換成那個視窗的
+        let mut target = GetFocus();
+        if target.is_null() || !is_player_window(target) {
+            target = hv;
+        }
+        if IME_SPOT.with(|s| s.get()) == Some((target as isize, spot)) {
+            return;
+        }
+        let himc = ImmGetContext(target);
+        if himc.is_null() {
+            return;
+        }
+        let mut pts = [POINT { x: spot.x, y: spot.y }, POINT { x: 0, y: spot.line_top }, POINT { x: rc.right, y: spot.line_bottom }];
+        if target != hv {
+            MapWindowPoints(hv, target, pts.as_mut_ptr(), pts.len() as u32);
+        }
+        let cf = COMPOSITIONFORM { dwStyle: CFS_POINT, ptCurrentPos: pts[0], rcArea: std::mem::zeroed() };
+        ImmSetCompositionWindow(himc, &cf);
+        let mut lf: LOGFONTW = std::mem::zeroed();
+        lf.lfHeight = -spot.font_px;
+        lf.lfCharSet = 1; // DEFAULT_CHARSET
+        ImmSetCompositionFontW(himc, &lf);
+        // 選字框：貼著組字的位置，但不要蓋住輸入列那一行
+        for i in 0..4 {
+            let cand = CANDIDATEFORM { dwIndex: i, dwStyle: CFS_EXCLUDE, ptCurrentPos: POINT { x: pts[0].x, y: pts[2].y }, rcArea: RECT { left: pts[1].x, top: pts[1].y.min(pts[0].y), right: pts[2].x, bottom: pts[2].y } };
+            ImmSetCandidateWindow(himc, &cand);
+        }
+        ImmReleaseContext(target, himc);
+        IME_SPOT.with(|s| s.set(Some((target as isize, spot))));
+    }
+}
+
+/// 不管上次設過什麼，重新告訴輸入法一次（輸入法剛接上、開始組字的時候）
+pub fn ime_replace() {
+    IME_SPOT.with(|s| s.set(None));
+    ime_place();
+}
+
+/// 主控台開著時記下這個按鍵對輸入列的影響，並把輸入法的位置跟上
+fn console_track(k: Option<ConKey>) {
+    if let Some(k) = k {
+        CON_LINE.with(|l| l.borrow_mut().apply(k));
+    }
+    ime_place();
+}
+
 /// 是否是要交給 mpv 的視窗（主視窗、影片區、控制列；播放清單和對話框自己處理）
 pub fn is_player_window(h: HWND) -> bool {
     let main = hmain();
@@ -357,10 +753,27 @@ pub fn pre_translate(msg: &MSG) -> bool {
     }
     match msg.message {
         WM_KEYDOWN | WM_SYSKEYDOWN => {
-            let vk = msg.wParam as u16;
+            let mut vk = msg.wParam as u16;
             let extended = (msg.lParam >> 24) & 1 != 0;
+            // 這個視窗第一次收到按鍵：照目前的狀態把輸入法關掉（或打開）
+            if !in_list {
+                ime_apply(msg.hwnd);
+            }
+            // 輸入法已經先拿走這個鍵（視窗的輸入法剛剛才關）：問出原本按的是哪個鍵，照樣當快捷鍵處理
+            let from_ime = vk == VK_PROCESSKEY && !in_list && !ime_active();
+            if from_ime {
+                vk = unsafe { ImmGetVirtualKey(msg.hwnd) } as u16;
+                if vk == 0 || vk == VK_PROCESSKEY {
+                    return true;
+                }
+            }
             if matches!(vk, VK_SHIFT | VK_CONTROL | VK_MENU | VK_LWIN | VK_RWIN | VK_CAPITAL | VK_NUMLOCK | VK_SCROLL | VK_LSHIFT | VK_RSHIFT | VK_LCONTROL | VK_RCONTROL | VK_LMENU | VK_RMENU) {
                 return msg.message == WM_SYSKEYDOWN; // 單按 Alt 不要觸發系統選單
+            }
+            // 主控台開著：記下輸入列的變化，輸入法的組字框才跟得上游標
+            // （輸入法正在組字時收到的是 VK_PROCESSKEY，那是給輸入法的，輸入列還沒變）
+            if !in_list && app::console_open() {
+                console_track(if vk == VK_PROCESSKEY { None } else { con_key_of(vk, down(VK_CONTROL), down(VK_MENU), down(VK_SHIFT)) });
             }
             // Alt+F4 照 Windows 慣例關閉視窗
             if vk == VK_F4 && down(VK_MENU) {
@@ -385,6 +798,14 @@ pub fn pre_translate(msg: &MSG) -> bool {
                     return true;
                 }
             }
+            if from_ime {
+                // 不能交給 TranslateMessage（會變成輸入法的組字）：自己換成字元送出去
+                let scan = ((msg.lParam >> 16) & 0xff) as u32;
+                if let Some(c) = char_of(vk, scan) {
+                    send_key("keypress", &format!("{}{}", mods(false), char_name(c)));
+                }
+                return true;
+            }
             false // 一般字元：TranslateMessage 產生 WM_CHAR 再送
         }
         WM_CHAR | WM_SYSCHAR => {
@@ -400,12 +821,130 @@ pub fn pre_translate(msg: &MSG) -> bool {
                 char::from_u32(u as u32)
             };
             if let Some(c) = c.filter(|c| !c.is_control()) {
+                // Ctrl／Alt 組合鍵產生的字元不是打進輸入列的字（按鍵那邊已經記過了）
+                if app::console_open() && !down(VK_CONTROL) && !down(VK_MENU) {
+                    console_track(Some(ConKey::Char(c)));
+                }
                 send_key("keypress", &format!("{}{}", mods(false), char_name(c)));
             }
             true
         }
         WM_KEYUP | WM_SYSKEYUP => hold_key_up(msg.wParam as u16) || msg.wParam as u16 == VK_MENU || msg.wParam as u16 == VK_F10,
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod ime_tests {
+    use super::*;
+
+    const M: ConMetrics = ConMetrics { margin_x: 25.0, margin_y: 22.0, by_window: true, hidpi: 1.0 };
+
+    fn typed(keys: &[ConKey]) -> ConLine {
+        let mut l = ConLine::new();
+        for k in keys {
+            l.apply(*k);
+        }
+        l
+    }
+
+    #[test]
+    fn the_composition_box_follows_the_cursor_on_the_input_line() {
+        // 720 高的影片區：字級 24，輸入列在最下面往上 22
+        let s = ime_spot(1280, 720, &M, 0.0, Some(0)).unwrap();
+        assert_eq!((s.line_bottom, s.line_top), (698, 674));
+        assert_eq!(s.y, 674);
+        // 空行：接在「> 」後面
+        assert_eq!(s.x, (25.0 + 0.94 * 24.0_f64).round() as i32);
+        // 打了 set（三個半形字）再打中文：往右三個字寬
+        let l = typed(&[ConKey::Char('s'), ConKey::Char('e'), ConKey::Char('t')]);
+        let s2 = ime_spot(1280, 720, &M, 0.0, l.before()).unwrap();
+        assert_eq!(s2.x, (25.0 + (0.94 + 3.0 * 0.47) * 24.0_f64).round() as i32);
+        assert!(s2.x - s.x >= 33);
+        // 中文字比較寬
+        let l = typed(&[ConKey::Char('我')]);
+        assert_eq!(l.before(), Some(80));
+    }
+
+    #[test]
+    fn the_input_line_sits_above_the_floating_bar() {
+        // 懸浮控制列佔下面一成：輸入列跟著往上
+        let s = ime_spot(1280, 720, &M, 0.1, Some(0)).unwrap();
+        assert_eq!(s.line_bottom, 648 - 22);
+        // 視窗放大兩倍：位置、字級都兩倍
+        let big = ime_spot(2560, 1440, &M, 0.0, Some(0)).unwrap();
+        assert_eq!((big.line_bottom, big.line_top), (1396, 1348));
+        // 不跟著視窗縮放的設定：用螢幕縮放比例
+        let fixed = ime_spot(1280, 1440, &ConMetrics { by_window: false, hidpi: 1.5, ..M }, 0.0, Some(0)).unwrap();
+        assert_eq!(fixed.line_bottom - fixed.line_top, 36);
+        assert!(ime_spot(0, 0, &M, 0.0, Some(0)).is_none());
+    }
+
+    #[test]
+    fn an_unknown_cursor_goes_one_line_above_the_start() {
+        // 叫出歷史記錄後不知道那一行多長：放在行首的上一行，不蓋住字
+        let l = typed(&[ConKey::Char('a'), ConKey::History]);
+        assert_eq!(l.before(), None);
+        let s = ime_spot(1280, 720, &M, 0.0, l.before()).unwrap();
+        assert_eq!(s.x, 25);
+        assert_eq!(s.y, 674 - 30);
+        // 很長的一行：不超出右邊
+        let s = ime_spot(400, 720, &M, 0.0, Some(100_000)).unwrap();
+        assert_eq!(s.x, 400 - 96);
+    }
+
+    #[test]
+    fn editing_keys_move_the_tracked_cursor() {
+        let abc = [ConKey::Char('a'), ConKey::Char('b'), ConKey::Char('c')];
+        assert_eq!(typed(&abc).before(), Some(141));
+        assert_eq!(typed(&[abc[0], abc[1], abc[2], ConKey::Backspace]).before(), Some(94));
+        assert_eq!(typed(&[abc[0], abc[1], abc[2], ConKey::Left, ConKey::Left]).before(), Some(47));
+        assert_eq!(typed(&[abc[0], abc[1], abc[2], ConKey::Left, ConKey::Left, ConKey::Right]).before(), Some(94));
+        assert_eq!(typed(&[abc[0], abc[1], abc[2], ConKey::Home]).before(), Some(0));
+        assert_eq!(typed(&[abc[0], abc[1], abc[2], ConKey::Home, ConKey::End]).before(), Some(141));
+        assert_eq!(typed(&[abc[0], abc[1], abc[2], ConKey::Home, ConKey::Delete, ConKey::End]).before(), Some(94));
+        assert_eq!(typed(&[abc[0], abc[1], abc[2], ConKey::Left, ConKey::KillToEnd, ConKey::End]).before(), Some(94));
+        assert_eq!(typed(&[abc[0], abc[1], abc[2], ConKey::Reset]).before(), Some(0));
+        // 空行再按退格、往左：還是在行首
+        assert_eq!(typed(&[ConKey::Backspace, ConKey::Left]).before(), Some(0));
+    }
+
+    #[test]
+    fn the_cursor_is_known_again_once_it_is_back_at_a_known_place() {
+        // 自動完成之後不知道；按 Home 或 Ctrl+U 游標回到行首就又知道了
+        assert_eq!(typed(&[ConKey::Char('s'), ConKey::Unknown]).before(), None);
+        assert_eq!(typed(&[ConKey::Char('s'), ConKey::Unknown, ConKey::Home]).before(), Some(0));
+        assert_eq!(typed(&[ConKey::Char('s'), ConKey::Unknown, ConKey::Home, ConKey::Char('x')]).before(), Some(47));
+        assert_eq!(typed(&[ConKey::Char('s'), ConKey::Unknown, ConKey::KillToStart]).before(), Some(0));
+        // 但後面有什麼還是不知道：往右、到行尾就又不確定
+        assert_eq!(typed(&[ConKey::Char('s'), ConKey::Unknown, ConKey::Home, ConKey::Right]).before(), None);
+        assert_eq!(typed(&[ConKey::Char('s'), ConKey::Unknown, ConKey::Home, ConKey::End]).before(), None);
+        // 歷史記錄：游標在行尾，往左也不知道；送出（Enter）後重新算
+        assert_eq!(typed(&[ConKey::History, ConKey::Left]).before(), None);
+        assert_eq!(typed(&[ConKey::History, ConKey::Reset, ConKey::Char('a')]).before(), Some(47));
+    }
+
+    #[test]
+    fn console_keys_are_read_as_editing_actions() {
+        assert_eq!(con_key_of(VK_BACK, false, false, false), Some(ConKey::Backspace));
+        assert_eq!(con_key_of(VK_RETURN, false, false, false), Some(ConKey::Reset));
+        assert_eq!(con_key_of(VK_UP, false, false, false), Some(ConKey::History));
+        assert_eq!(con_key_of(VK_TAB, false, false, false), Some(ConKey::Unknown));
+        assert_eq!(con_key_of(0x55, true, false, false), Some(ConKey::KillToStart));
+        assert_eq!(con_key_of(0x56, true, false, false), Some(ConKey::Unknown)); // Ctrl+V 貼上
+        // 一般字母鍵不在這裡算（等字元訊息），F 鍵之類的不影響輸入列
+        assert_eq!(con_key_of(0x41, false, false, false), None);
+        assert_eq!(con_key_of(VK_F5, false, false, false), None);
+    }
+
+    #[test]
+    fn the_ime_only_takes_keys_while_the_console_is_open() {
+        // 平常：輸入法不接手，快捷鍵直接給播放器
+        assert!(!ime_wanted_now(false, true));
+        // 主控台開著：要能打中文
+        assert!(ime_wanted_now(true, true));
+        // 使用者關掉「不被輸入法攔走」：照 Windows 原本的行為
+        assert!(ime_wanted_now(false, false));
     }
 }
 
@@ -454,10 +993,35 @@ pub fn mouse_leave() {
 }
 
 pub fn button(name: &str, pressed: bool, x: i32, y: i32) {
+    // 右鍵是叫出選單時（設定檔沒有把右鍵指給別的功能）：不交給播放核心，放開時直接開選單。
+    // 以前按下就交給核心、核心再轉回來開選單：核心正忙時選單會晚一兩秒；選單又是在「按著」的時候打開，
+    // 「放開」被選單收走，核心以為右鍵還按著，下一次右鍵的反應就時快時慢。同時按著 Ctrl／Shift／Alt 的照舊交給核心
+    if name == "MBTN_RIGHT" && RIGHT_MENU.load(Ordering::Relaxed) && mouse_mods().is_empty() {
+        if pressed {
+            unsafe {
+                SetFocus(hvideo());
+            }
+        } else {
+            // 選單是放開時才開：從這一刻開始算「晚了多久」（按著不放的時間不算）
+            crate::menu::note_right_down();
+            crate::menu::show_context();
+        }
+        return;
+    }
     if name == "MBTN_LEFT" {
         if pressed && gesture_allowed() {
             GEST.with(|g| g.set(Gest { active: true, x0: x, y0: y, kind: 0, base: 0.0, target: 0.0, lx: x, ly: y }));
+            LAST_POS.with(|p| p.set((x, y)));
+            // 視窗模式：按住不動一下再拖，改成移動視窗（全螢幕沒有視窗可以移、360° 模式拖曳是轉視角）
+            if hold_drag_on() && !app::is_fullscreen() && !crate::feats::vr_active() {
+                unsafe {
+                    SetTimer(hvideo(), TIMER_HOLD, HOLD_DRAG_MS, None);
+                }
+            }
         } else if !pressed {
+            unsafe {
+                KillTimer(hvideo(), TIMER_HOLD);
+            }
             let g = GEST.with(|g| g.replace(Gest { active: false, x0: 0, y0: 0, kind: 0, base: 0.0, target: 0.0, lx: 0, ly: 0 }));
             if g.active && g.kind == 1 {
                 mpv().cmd(&["osd-msg-bar", "seek", &format!("{:.2}", g.target), "absolute"]);
@@ -472,8 +1036,46 @@ pub fn button(name: &str, pressed: bool, x: i32, y: i32) {
             ReleaseCapture();
         }
     }
+    if name == "MBTN_RIGHT" && pressed {
+        crate::menu::note_right_down();
+    }
     mpv().cmd(&["mouse", &x.to_string(), &y.to_string()]);
     send_key(if pressed { "keydown" } else { "keyup" }, &format!("{}{name}", mouse_mods()));
+}
+
+/// 按住畫面超過 HOLD_DRAG_MS：手勢還沒開始（滑鼠還停在按下的地方）就改成拖曳視窗
+pub fn hold_tick() {
+    unsafe {
+        KillTimer(hvideo(), TIMER_HOLD);
+    }
+    let g = GEST.with(|g| g.get());
+    let (x, y) = LAST_POS.with(|p| p.get());
+    if !g.active || !down(VK_LBUTTON) || app::is_fullscreen() || !hold_still(g.kind, (x - g.x0, y - g.y0), sc(8, dpi_of(hvideo()))) {
+        return;
+    }
+    GEST.with(|c| c.set(Gest { active: false, x0: 0, y0: 0, kind: 0, base: 0.0, target: 0.0, lx: 0, ly: 0 }));
+    unsafe {
+        // 游標換成四向箭頭：看得出現在拖的是視窗
+        SetCursor(LoadCursorW(std::ptr::null_mut(), IDC_SIZEALL));
+        ReleaseCapture();
+        // SC_MOVE | HTCAPTION：從這一刻起視窗跟著滑鼠走，放開才回來
+        SendMessageW(hmain(), WM_SYSCOMMAND, 0xF012, 0);
+    }
+    // 拖完 mpv 收不到放開，補一個
+    send_key("keyup", "MBTN_LEFT");
+}
+
+/// 長按的這段時間算不算「沒動」：手勢還沒決定（kind 0），而且離按下的地方不超過 slop（手抖幾個像素不算）
+fn hold_still(kind: u8, moved: (i32, i32), slop: i32) -> bool {
+    kind == 0 && moved.0.abs() <= slop && moved.1.abs() <= slop
+}
+
+/// 選單是經過播放核心叫出來的（使用者自己把某個滑鼠鍵指給選單）：選單開著時放開的鍵被選單收走，
+/// 核心收不到「放開」，這裡補上
+pub fn release_mouse_keys() {
+    for k in ["MBTN_RIGHT", "MBTN_MID"] {
+        send_key("keyup", k);
+    }
 }
 
 /// 滾輪：累積到 120 才送一次（高解析度滾輪）
@@ -609,5 +1211,22 @@ pub fn drag_window_now() {
     unsafe {
         ReleaseCapture();
         SendMessageW(hmain(), WM_SYSCOMMAND, 0xF012, 0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_press_only_moves_the_window_while_the_mouse_stays_put() {
+        // 還沒開始手勢、幾乎沒動：改成拖曳視窗
+        assert!(hold_still(0, (0, 0), 8));
+        assert!(hold_still(0, (-8, 5), 8));
+        // 已經動了一段，或手勢已經開始（快轉／音量）：照手勢走
+        assert!(!hold_still(0, (9, 0), 8));
+        assert!(!hold_still(0, (0, -20), 8));
+        assert!(!hold_still(1, (0, 0), 8));
+        assert!(!hold_still(2, (3, 3), 8));
     }
 }

@@ -112,12 +112,14 @@ jobs:
           cp dl/vulkan-1.dll "$PKG/runtime/"
           cp dl/VulkanRT-License.txt "$PKG/licenses/"
           zip -r -9 "$PKG.zip" "$PKG"
-          # 附屬檔案包（圖示、操作手冊、看板娘圖片、背景圖片、授權）：程式啟動時發現缺檔會自動下載這個補上
+          # 附屬檔案包（圖示、操作手冊、看板娘圖片、背景圖片、自訂主題、授權）：程式啟動時發現缺檔會自動下載這個補上
           F=AmberPlayer-$V-files
           mkdir -p "$F/portable_config"
           cp AmberPlayer*.chm LICENSE README.md THIRD_PARTY_NOTICES.md "$F/"
           cp -r icons dist/licenses dist/mascot "$F/"
           cp -r dist/portable_config/backgrounds "$F/portable_config/"
+          # 隨附的自訂主題（獸耳娘三款）：舊版更新上來時也補得到
+          cp -r dist/portable_config/themes "$F/portable_config/"
           zip -r -9 "$F.zip" "$F"
           ( cd target/$TARGET/release && zip -9 "$GITHUB_WORKSPACE/AmberPlayer-$V-debug.zip" AmberPlayer.debug )
           ls -la *.zip

@@ -29,18 +29,64 @@ pub fn input_conf_path() -> PathBuf {
     }
 }
 
-/// input.conf 已定義的按鍵（修飾鍵不分大小寫）
-pub fn bound_keys() -> Vec<String> {
-    let text = std::fs::read_to_string(input_conf_path()).unwrap_or_default();
+/// input.conf 已定義的按鍵（修飾鍵不分大小寫）。
+/// skip_uosc：沒有載入 uosc 時（用琥珀影音自己的控制列），指向 uosc 的那幾行按了不會有反應，不算已定義，
+/// 這樣琥珀影音自己的功能（例如 Ctrl+I 媒體資訊）才綁得上去
+pub fn bound_keys(skip_uosc: bool) -> Vec<String> {
+    bound_keys_in(&std::fs::read_to_string(input_conf_path()).unwrap_or_default(), skip_uosc)
+}
+
+/// 這一行的指令是不是交給 uosc 的
+pub fn is_uosc_cmd(cmd: &str) -> bool {
+    let c = cmd.trim_start();
+    c.starts_with("script-binding uosc/") || c.starts_with("script-message-to uosc ")
+}
+
+fn bound_keys_in(text: &str, skip_uosc: bool) -> Vec<String> {
     text.lines()
         .filter_map(|l| {
             let t = l.trim().trim_start_matches('\u{feff}');
             if t.is_empty() || t.starts_with('#') {
                 return None;
             }
-            t.split_whitespace().next().map(normalize_key)
+            let mut it = t.splitn(2, char::is_whitespace);
+            let key = it.next()?;
+            if skip_uosc && is_uosc_cmd(it.next().unwrap_or("")) {
+                return None;
+            }
+            Some(normalize_key(key))
         })
         .collect()
+}
+
+/// 設定檔裡這個按鍵指定的指令（同一個鍵寫了好幾次時，後面的算數）；沒指定回傳 None
+fn command_of(text: &str, key: &str) -> Option<String> {
+    let want = normalize_key(key);
+    text.lines()
+        .filter_map(|l| {
+            let t = l.trim().trim_start_matches('\u{feff}');
+            if t.is_empty() || t.starts_with('#') {
+                return None;
+            }
+            let mut it = t.splitn(2, char::is_whitespace);
+            let k = it.next()?;
+            let cmd = it.next().unwrap_or("").split(" #").next().unwrap_or("").split("\t#").next().unwrap_or("").trim();
+            (normalize_key(k) == want).then(|| cmd.to_string())
+        })
+        .next_back()
+}
+
+/// 右鍵（不加 Ctrl／Shift／Alt）是不是用來叫出琥珀影音的選單：
+/// 設定檔沒指定、指給琥珀影音的選單，或指給沒有載入的 uosc
+fn right_is_menu_in(text: &str, no_uosc: bool) -> bool {
+    match command_of(text, "MBTN_RIGHT") {
+        None => true,
+        Some(c) => c == "script-message rs-menu" || (no_uosc && is_uosc_cmd(&c)),
+    }
+}
+
+pub fn right_is_menu(no_uosc: bool) -> bool {
+    right_is_menu_in(&std::fs::read_to_string(input_conf_path()).unwrap_or_default(), no_uosc)
 }
 
 pub fn normalize_key(k: &str) -> String {
@@ -326,6 +372,34 @@ impl ConfFile {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn right_click_goes_to_our_menu_unless_the_user_bound_it_elsewhere() {
+        // 沒寫、寫給琥珀影音的選單：由介面直接開選單
+        assert!(right_is_menu_in("F5 script-message rs-settings\n", false));
+        assert!(right_is_menu_in("MBTN_RIGHT      script-message rs-menu\n", false));
+        assert!(right_is_menu_in("MBTN_RIGHT script-message rs-menu   # 選單\n", false));
+        // 寫給 uosc：uosc 沒載入時才算我們的
+        assert!(right_is_menu_in(" MBTN_RIGHT        script-binding uosc/menu\n", true));
+        assert!(!right_is_menu_in(" MBTN_RIGHT        script-binding uosc/menu\n", false));
+        // 使用者指給別的功能：照他的；加了修飾鍵的是另一個鍵，不影響
+        assert!(!right_is_menu_in("MBTN_RIGHT cycle pause\n", true));
+        assert!(right_is_menu_in("Ctrl+MBTN_RIGHT context-menu\n", false));
+        // 寫了兩次：後面的算數
+        assert!(!right_is_menu_in("MBTN_RIGHT script-message rs-menu\nMBTN_RIGHT ignore\n", false));
+    }
+
+    #[test]
+    fn uosc_bindings_count_as_unbound_when_uosc_is_off() {
+        let text = "\u{feff}# 註解\r\nCtrl+i   script-binding uosc/keybinds   #! 工具 > 按鍵綁定列表\r\nCTRL+O script-message rs-open\r\nm script-message-to uosc flash-elements volume\r\n.  frame-step\r\n";
+        // 有載入 uosc：四個都算已定義
+        assert_eq!(bound_keys_in(text, false), vec!["ctrl+i", "ctrl+O", "m", "."]);
+        // 沒載入 uosc：指向 uosc 的兩行不算
+        assert_eq!(bound_keys_in(text, true), vec!["ctrl+O", "."]);
+        assert!(is_uosc_cmd("  script-binding uosc/menu"));
+        assert!(!is_uosc_cmd("script-message rs-info"));
+        assert!(!is_uosc_cmd("script-binding stats/display-stats"));
+    }
 
     #[test]
     fn parse() {

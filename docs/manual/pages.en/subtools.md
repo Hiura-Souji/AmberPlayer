@@ -38,6 +38,22 @@ Lists the fonts a subtitle uses and marks the ones missing on your computer.
 
 If you have a font pack, point «Preferences › Subtitles › Online subs & fonts» to its folder. The fonts a video needs are loaded automatically when it opens, without installing them in Windows.
 
+An external ASS subtitle file is checked as a whole. For an ASS subtitle stored inside an MKV, the fonts named in its style table are checked.
+
+## Load only the fonts in use
+
+Fonts in `portable_config\fonts` work for subtitles and on-screen text without being installed. Every file open used to read every font in that folder (over 100 MB with the bundled ones), which adds several seconds on a slow hard disk, and more if you add fonts of your own.
+
+Now only the fonts in use are read («Preferences › Subtitles › Online subs & fonts › Load only the fonts in use», on by default):
+
+- the subtitle font, the on-screen display (OSD) font, and any other font named in the profiles of `mpv.conf` or in `script-opts`
+- the fonts a subtitle file asks for (see the previous section)
+- small font files up to 2 MB (icons and symbols)
+
+The other fonts stay in the folder and are read only when needed.
+
+!note An ASS subtitle inside an MKV that names a font only in an override tag (`\fn`), when the video does not carry that font, cannot be covered and is shown in another font. For such a video, turn this switch off to get the old behavior. Also, after you change the OSD font, restart the player to see the new one.
+
 ## Organize fonts
 
 Tidies a font folder: removes duplicates, renames, sorts into subfolders. Mistakes can be undone.

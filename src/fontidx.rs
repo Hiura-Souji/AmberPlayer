@@ -138,6 +138,17 @@ fn read_names(f: &mut File, base: u64) -> Vec<String> {
     out
 }
 
+/// 索引裡有沒有這個字型檔（有的話，它裡面的字型名稱用 lookup 就查得到，不用再開檔讀）
+pub fn knows_file(path: &Path) -> bool {
+    let want = path.to_string_lossy().to_lowercase();
+    idx().lock().unwrap_or_else(|e| e.into_inner()).iter().any(|f| f.path.to_string_lossy().to_lowercase() == want)
+}
+
+/// 這個字型檔裡所有字型的名稱（直接讀檔，不經過索引）
+pub fn names_in_file(path: &Path) -> Vec<String> {
+    scan_file(path, false).into_iter().flat_map(|f| f.names).collect()
+}
+
 fn scan_file(path: &Path, system: bool) -> Vec<Face> {
     let Ok(mut f) = File::open(path) else { return Vec::new() };
     face_offsets(&mut f)

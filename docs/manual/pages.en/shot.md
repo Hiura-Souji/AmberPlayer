@@ -25,6 +25,6 @@ The subtitles being shown can be burned into the picture. A whole video can also
 
 ## Media info
 
-[[Ctrl+I]] shows codec, resolution, HDR, audio tracks and subtitles. Pressing [[I]] during playback shows live statistics on screen, including dropped frames and the decoding method.
+[[Ctrl+I]] shows codec, resolution, HDR, audio tracks and subtitles as cards; "Copy report" copies them as text. Pressing [[I]] during playback shows live statistics on screen, including dropped frames and the decoding method; while they are shown, [[1]]–[[6]] and [[0]] switch pages, and page 6 has live graphs of A/V sync.
 
 !warn Export is not available for copy-protected streams.

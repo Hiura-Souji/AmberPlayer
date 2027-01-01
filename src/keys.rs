@@ -114,7 +114,9 @@ fn read_binds() -> Vec<(String, String)> {
 fn keys_for(cmd: &str, binds: &[(String, String)]) -> Vec<String> {
     let n = norm_cmd(cmd);
     let mut v: Vec<String> = binds.iter().filter(|(_, c)| norm_cmd(c) == n).map(|(k, _)| k.clone()).collect();
-    let bound: Vec<String> = binds.iter().map(|(k, _)| conf::normalize_key(k)).collect();
+    // 沒載入 uosc 時，指向 uosc 的按鍵等於沒定義（和實際綁定按鍵時同一個規則）
+    let dead = crate::app::no_uosc();
+    let bound: Vec<String> = binds.iter().filter(|(_, c)| !(dead && conf::is_uosc_cmd(c))).map(|(k, _)| conf::normalize_key(k)).collect();
     for (k, c) in BUILTIN {
         if norm_cmd(c) == n && !bound.contains(&conf::normalize_key(k)) && !v.iter().any(|x| conf::normalize_key(x) == conf::normalize_key(k)) {
             v.push(k.to_string());

@@ -183,6 +183,29 @@ pub const ID_IC_RESET: u32 = 8788;
 pub const ID_IC_EDIT: u32 = 8789;
 /// 直接編輯 idle.ini（偏好設定「待機畫面」頁的按鈕）
 pub const ID_IC_FILE: u32 = 8790;
+/// 自訂主題：安裝主題包、把目前的自訂主題匯出成主題包
+pub const ID_THEME_INSTALL: u32 = 8795;
+pub const ID_THEME_EXPORT: u32 = 8796;
+/// 主題製作：建立新主題、建立另一個（深／淺）版本、打開主題製作
+pub const ID_THEME_NEW: u32 = 8797;
+pub const ID_THEME_PAIR: u32 = 8798;
+pub const ID_THEME_EDIT: u32 = 8799;
+pub const ID_ICON_ADD_LNK: u32 = 8791;
+pub const ID_THEME_LIB: u32 = 8792;
+pub const ID_AI_COPY: u32 = 8793;
+// 主題製作：場景、看板人物、主題圖示
+pub const ID_FIG_ADD: u32 = 8794;
+// 8870 起這一段沒有別的清單在用。不要排進 8810～8849：那是彈幕的透明度、大小、速度、範圍四個清單（DM_*_BASE＋第幾項），
+// 排進去的話按鈕按下去會變成改彈幕設定
+pub const ID_FIG_CLEAR: u32 = 8870;
+pub const ID_FIG_LINES: u32 = 8871;
+pub const ID_FIG_LIST_A: u32 = 8872;
+pub const ID_FIG_LIST_B: u32 = 8873;
+pub const ID_FIG_LIST_CLEAR: u32 = 8874;
+pub const ID_THEME_SCENE_ADD: u32 = 8875;
+pub const ID_THEME_ICON: u32 = 8876;
+pub const ID_THEME_ICON_CLEAR: u32 = 8877;
+pub const ID_THEME_ABOUT: u32 = 8878;
 pub const ID_PALETTE: u32 = 8680;
 const SCENE_BASE: u32 = 8690;
 const ID_SCENE_AUTO: u32 = 8699;
@@ -371,6 +394,7 @@ fn tracks_menu(tracks: &Node, kind: &str, base: u32) -> (M, bool) {
 
 fn build() -> M {
     let mp = mpv();
+    lap_reset();
     let tracks = mp.get_node("track-list").unwrap_or_default();
     let speed = mp.get_f64("speed").unwrap_or(1.0);
     let loaded = !mp.get_bool("idle-active");
@@ -515,6 +539,7 @@ fn build() -> M {
         sp.item(SPEED_BASE + i as u32, &format!("{s}x"), (speed - s).abs() < 0.001, true);
     }
     play.sub(&trf("menu.speed", &[&format!("{speed:.2}")]), sp);
+    lap("音軌與字幕");
     let chapters = mp.get_node("chapter-list").unwrap_or_default();
     let chs = chapters.as_array();
     let ch = M::new();
@@ -738,7 +763,10 @@ fn build() -> M {
     let (at, _) = tracks_menu(&tracks, "audio", AID_BASE);
     aud.sub(&tr("menu.atrack"), at);
     let dev = M::new();
-    for (i, (_, label, on)) in crate::extras::audio_devices().iter().take(ADEV_MAX).enumerate() {
+    lap("章節與畫面");
+    let adevs = crate::extras::audio_devices();
+    lap("音訊裝置清單");
+    for (i, (_, label, on)) in adevs.iter().take(ADEV_MAX).enumerate() {
         dev.item(ADEV_BASE + i as u32, &label.replace('&', "&&"), *on, true);
     }
     aud.sub(&tr("ext.adev"), dev);
@@ -987,6 +1015,7 @@ fn build() -> M {
     root.sub(&tr("menu.sub"), sub);
 
     let pl = M::new();
+    lap("音訊選單");
     let list = mp.get_node("playlist").unwrap_or_default();
     let items = list.as_array();
     for (i, e) in items.iter().take(PL_MAX).enumerate() {
@@ -1055,6 +1084,7 @@ fn build() -> M {
     let fm = M::new();
     let cur_m = crate::feats::fs_monitor_index();
     fm.item(FSMON_BASE, &tr("ft.fs_auto"), cur_m == 0, true);
+    lap("播放清單與其他");
     for (i, mo) in crate::feats::monitors().iter().enumerate().take(15) {
         let r = mo.rect;
         let label = format!("{} {}  ({}×{}){}", tr("ft.fs_monitor"), i + 1, r.right - r.left, r.bottom - r.top, if mo.primary { format!("  {}", tr("ft.fs_primary")) } else { String::new() });
@@ -1074,7 +1104,9 @@ fn build() -> M {
     tm.item(ID_THEME_LIGHT, &tr("menu.mode_light"), !cur_dark, !builtin || theme::variant(&cur_fam, false).is_some());
     tm.sep();
     // 佈景主題清單收在子選單裡（標題帶著目前用的那一個），外觀這一層才不會太長
+    lap("視窗");
     let all = theme::all();
+    lap("佈景主題清單");
     let tl = M::new();
     for (n, fam) in theme::FAMILIES.iter().enumerate() {
         // 分隔：琥珀｜播放器風格｜網站風格｜配色
@@ -1113,13 +1145,22 @@ fn build() -> M {
         if t.file.is_some() {
             has_custom = true;
             cur_custom |= t.id == cur;
-            cm.item(THEME_BASE + i as u32, &t.name.replace('&', "&&"), t.id == cur, true);
+            // 有寫作者的話帶在名稱後面
+            let label = if t.author.is_empty() { t.name.clone() } else { format!("{}　— {}", t.name, t.author) };
+            cm.item(THEME_BASE + i as u32, &label.replace('&', "&&"), t.id == cur, true);
         }
     }
     if has_custom {
         cm.sep();
     }
+    cm.add(ID_THEME_EDIT, &tr("menu.theme_edit"));
+    cm.add(ID_THEME_LIB, &tr("menu.theme_lib"));
+    cm.add(ID_THEME_INSTALL, &tr("menu.theme_install"));
+    // 匯出：目前用的是自訂主題才有東西可以包
+    cm.item(ID_THEME_EXPORT, &tr("menu.theme_export"), false, cur_custom);
     cm.add(ID_THEME_DIR, &tr("menu.theme_dir"));
+    // 這個主題是誰做的
+    cm.item(ID_THEME_ABOUT, &tr("menu.theme_about"), false, cur_custom);
     let ctitle = if cur_custom { format!("{}　✓", tr("menu.tg_custom")) } else { tr("menu.tg_custom") };
     tm.sub(&ctitle, cm);
     tm.sep();
@@ -1279,6 +1320,9 @@ pub unsafe fn track(menu: HMENU, flags: u32, x: i32, y: i32, owner: windows_sys:
                 }
             }
             w = GetWindow(w, GW_HWNDNEXT);
+        }
+        if !menus.is_empty() {
+            menu_seen(below);
         }
         if !below {
             return;
@@ -1537,9 +1581,120 @@ unsafe fn walk(h: HMENU, path: &str, out: &mut Vec<Cmd>) {
     }
 }
 
+// ── 右鍵選單花了多久 ───────────────────────────────────────────────
+// 建立選單超過 MENU_SLOW_MS 就在 portable_config\_log\menu_slow.log 記一行，列出每一段花了幾毫秒
+
+const MENU_SLOW_MS: u64 = 150;
+/// 從按下右鍵到選單真的出現在畫面上，超過這麼久就記一行（把「按下 → 開始準備 → 準備好 → 顯示出來」拆開）
+const MENU_LATE_MS: u64 = 300;
+
+/// 最近一次在影片上按下右鍵的時間（GetTickCount64；0＝沒有）
+static RCLICK_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// 這次選單：開始顯示的時間、顯示之前已經花掉的毫秒（按下到開始準備, 準備）、看到選單視窗了沒
+static SHOW_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static PRE_WAIT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static PRE_BUILD: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn tick() -> u64 {
+    unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount64() }
+}
+
+/// 要叫出右鍵選單的那一刻：介面自己處理時是放開右鍵的時候，經過播放核心時是按下的時候
+pub fn note_right_down() {
+    RCLICK_AT.store(tick(), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// 各階段花的時間寫成一句（純文字，方便測試）
+fn late_text(wait: u64, build: u64, show: u64, was_below: bool) -> String {
+    let below = if was_below { "；選單一開始被主視窗蓋住" } else { "" };
+    format!("右鍵選單晚了 {} ms 才出現：按下到開始準備 {wait}、準備 {build}、顯示 {show}{below}", wait + build + show)
+}
+
+/// 選單視窗第一次出現在畫面上時呼叫（顯示選單期間的計時器）
+fn menu_seen(was_below: bool) {
+    use std::sync::atomic::Ordering::Relaxed;
+    let t0 = SHOW_AT.swap(0, Relaxed);
+    if t0 == 0 {
+        return;
+    }
+    let (wait, build, show) = (PRE_WAIT.load(Relaxed), PRE_BUILD.load(Relaxed), tick().saturating_sub(t0));
+    if wait + build + show >= MENU_LATE_MS {
+        slow_line(&late_text(wait, build, show, was_below));
+    }
+}
+
+
+/// （上一個記號的時間, 各段（名稱, 毫秒））
+type Laps = (Option<std::time::Instant>, Vec<(&'static str, u64)>);
+
+thread_local! {
+    static LAPS: std::cell::RefCell<Laps> = const { std::cell::RefCell::new((None, Vec::new())) };
+}
+
+fn lap_reset() {
+    LAPS.with(|c| *c.borrow_mut() = (Some(std::time::Instant::now()), Vec::new()));
+}
+
+/// 記下「從上一個記號到現在」花了多久，算在 name 這一段
+fn lap(name: &'static str) {
+    LAPS.with(|c| {
+        let mut g = c.borrow_mut();
+        let now = std::time::Instant::now();
+        if let Some(t) = g.0 {
+            let ms = now.duration_since(t).as_millis() as u64;
+            g.1.push((name, ms));
+        }
+        g.0 = Some(now);
+    });
+}
+
+/// 報告用的文字：只列 5 毫秒以上的段落，最後補「其餘」
+fn lap_text(total: u64, laps: &[(&'static str, u64)]) -> String {
+    let mut parts: Vec<String> = laps.iter().filter(|l| l.1 >= 5).map(|(n, ms)| format!("{n} {ms}")).collect();
+    let rest = total.saturating_sub(laps.iter().map(|l| l.1).sum());
+    if rest >= 5 {
+        parts.push(format!("其餘 {rest}"));
+    }
+    parts.join("、")
+}
+
+fn menu_report(total: u64) {
+    if total < MENU_SLOW_MS {
+        return;
+    }
+    let laps = LAPS.with(|c| c.borrow().1.clone());
+    slow_line(&format!("右鍵選單準備了 {total} ms（各段毫秒）：{}", lap_text(total, &laps)));
+}
+
+/// 和選單有關的某件事花了 ms 毫秒：超過門檻就記一行
+pub fn slow_note(what: &str, ms: u64) {
+    if ms >= MENU_SLOW_MS {
+        slow_line(&format!("{what}花了 {ms} ms"));
+    }
+}
+
+fn slow_line(text: &str) {
+    let line = format!("[{}] {} {text}\r\n", crate::util::now_string(), env!("CARGO_PKG_VERSION"));
+    let p = crate::util::log_file("menu_slow.log");
+    let fresh = std::fs::metadata(&p).map(|m| m.len() > 64 * 1024).unwrap_or(true);
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(!fresh).write(true).truncate(fresh).open(&p) {
+        use std::io::Write;
+        let _ = f.write_all(if fresh { format!("\u{feff}{line}") } else { line }.as_bytes());
+    }
+}
+
 pub fn show_context() {
     crate::skin::set_app_mode();
+    // 按下右鍵到現在過了多久（經過播放核心轉一手才到這裡；太久以前的不算這一次）
+    let clicked = RCLICK_AT.swap(0, std::sync::atomic::Ordering::Relaxed);
+    let wait = if clicked == 0 { 0 } else { tick().saturating_sub(clicked) };
+    let t0 = std::time::Instant::now();
     let m = build();
+    let build_ms = t0.elapsed().as_millis() as u64;
+    menu_report(build_ms);
+    PRE_WAIT.store(if wait < 10_000 { wait } else { 0 }, std::sync::atomic::Ordering::Relaxed);
+    PRE_BUILD.store(build_ms, std::sync::atomic::Ordering::Relaxed);
+    SHOW_AT.store(tick(), std::sync::atomic::Ordering::Relaxed);
     let cmd = unsafe {
         let mut pt: POINT = std::mem::zeroed();
         GetCursorPos(&mut pt);
@@ -1924,6 +2079,27 @@ pub fn run(cmd: u32) {
         ID_EXIT => app::request_close(),
         ID_PLAYLIST => playlist::toggle(),
         ID_THEME_DIR => shell_open(&theme::themes_dir().to_string_lossy(), None),
+        ID_THEME_INSTALL => crate::themepack::install_dialog(),
+        ID_THEME_EDIT => crate::prefs::open_theme_editor(),
+        ID_THEME_LIB => crate::themelib::open(),
+        ID_AI_COPY => {
+            set_clipboard_text(crate::prefs::hwnd(), &crate::aictl::client_config());
+            crate::util::msgbox(crate::prefs::hwnd(), &tr("ai.copied"), windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONINFORMATION);
+        }
+        ID_ICON_ADD_LNK => crate::appicon::add_shortcut_dialog(crate::prefs::hwnd()),
+        ID_THEME_NEW => crate::themeedit::create_dialog(),
+        ID_THEME_SCENE_ADD => crate::themeedit::add_scenes_dialog(),
+        ID_FIG_ADD => crate::themeedit::add_figures_dialog(),
+        ID_FIG_CLEAR => crate::themeedit::clear_figures(),
+        ID_FIG_LINES => crate::themeedit::edit_lines(),
+        ID_FIG_LIST_A => crate::themeedit::list_figure_dialog(0),
+        ID_FIG_LIST_B => crate::themeedit::list_figure_dialog(1),
+        ID_FIG_LIST_CLEAR => crate::themeedit::clear_list_figures(),
+        ID_THEME_ICON => crate::themeedit::icon_dialog(),
+        ID_THEME_ICON_CLEAR => crate::themeedit::clear_icon(),
+        ID_THEME_ABOUT => crate::themeedit::about_dialog(hmain()),
+        ID_THEME_PAIR => crate::themeedit::create_pair(),
+        ID_THEME_EXPORT => crate::themepack::export_dialog(),
         ID_LANG_DIR => {
             let d = exe_dir().join("lang");
             let _ = std::fs::create_dir_all(&d);
@@ -1983,5 +2159,70 @@ mod tests {
         assert_eq!(super::plain_label("&Open file"), "Open file");
         assert_eq!(super::plain_label("截圖與匯出"), "截圖與匯出");
         assert_eq!(super::plain_label("A &&& B"), "A & B");
+    }
+
+    #[test]
+    fn theme_maker_commands_do_not_fall_inside_an_option_list() {
+        use super::*;
+        // 選單裡「清單型」的項目是 基底＋第幾項。單獨的指令編號落在某個清單的範圍裡，
+        // 按下去就會變成選那個清單的某一項（主題製作的按鈕曾經因此變成改彈幕透明度）
+        let lists: [(u32, usize); 7] = [
+            (DM_OPA_BASE, crate::danmaku::OPACITIES.len()),
+            (DM_SIZE_BASE, crate::danmaku::SIZES.len()),
+            (DM_SPEED_BASE, crate::danmaku::SPEEDS.len()),
+            (DM_AREA_BASE, crate::danmaku::AREAS.len()),
+            (ACCENT_BASE, crate::theme::ACCENTS.len()),
+            (BG_BASE, 50),
+            (MORE_BASE, 50),
+        ];
+        let ids = [
+            ID_ICON_ADD_LNK,
+            ID_THEME_LIB,
+            ID_AI_COPY,
+            ID_FIG_ADD,
+            ID_THEME_INSTALL,
+            ID_THEME_EXPORT,
+            ID_THEME_NEW,
+            ID_THEME_PAIR,
+            ID_THEME_EDIT,
+            ID_FIG_CLEAR,
+            ID_FIG_LINES,
+            ID_FIG_LIST_A,
+            ID_FIG_LIST_B,
+            ID_FIG_LIST_CLEAR,
+            ID_THEME_SCENE_ADD,
+            ID_THEME_ICON,
+            ID_THEME_ICON_CLEAR,
+            ID_THEME_ABOUT,
+        ];
+        for id in ids {
+            for (base, n) in lists {
+                assert!(!(base..base + n as u32).contains(&id), "{id} 落在 {base} 起的清單裡");
+            }
+        }
+        // 彼此也不能重複
+        let mut sorted = ids.to_vec();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(sorted.len(), ids.len());
+    }
+}
+
+#[cfg(test)]
+mod lap_tests {
+    use super::*;
+
+    #[test]
+    fn late_text_splits_the_wait_into_stages() {
+        assert_eq!(late_text(900, 40, 60, false), "右鍵選單晚了 1000 ms 才出現：按下到開始準備 900、準備 40、顯示 60");
+        assert!(late_text(0, 10, 400, true).ends_with("顯示 400；選單一開始被主視窗蓋住"));
+    }
+
+    #[test]
+    fn lap_text_lists_the_slow_parts_and_the_rest() {
+        let laps = [("音軌與字幕", 3u64), ("音訊裝置清單", 1200), ("佈景主題清單", 40)];
+        assert_eq!(lap_text(1300, &laps), "音訊裝置清單 1200、佈景主題清單 40、其餘 57");
+        assert_eq!(lap_text(1243, &laps), "音訊裝置清單 1200、佈景主題清單 40");
+        assert_eq!(lap_text(0, &[]), "");
     }
 }

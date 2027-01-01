@@ -25,7 +25,7 @@ If shader files are missing, download them from «Right-click › Video › Vide
 
 ## AI upscaling (AnimeJaNai)
 
-!note Experimental. So far it has only been tested on a GTX 1650: it works, but that card manages real time at 480×270 only, and about 5 frames per second at 1280×720. RTX-class cards have not been tested yet.
+!note Experimental. The only card tested here is a GTX 1650: it works, but that card manages real time at 480×270 only, and about 5 frames per second at 1280×720. A user reports that an RTX 4080 SUPER upscales 1080p to 4K in real time (23.976 fps, no dropped frames); there is no data yet for cards in between.
 
 Uses the AnimeJaNai models to double the resolution of anime, for example 1080p to 4K. Lines come out cleaner than with shader upscaling, but it needs a very strong GPU.
 
@@ -46,7 +46,7 @@ Tick "Use the sharp model" for sharper lines.
 - Mid-range GPUs always use the Performance model and are not offered videos at 720p and above. It is not offered on integrated graphics or while a laptop runs on battery.
 - Videos above 1080p and HDR videos are left alone.
 - It cannot be on at the same time as frame interpolation or RTX Video Super Resolution.
-- It needs a DirectX 12 graphics card. If the card or its driver does not support it, a message says it could not start and it turns itself off; the reason is written to `portable_config\vsynth.log`.
+- It needs a DirectX 12 graphics card. If the card or its driver does not support it, a message says it could not start and it turns itself off; the reason is written to `portable_config\_log\vsynth.log`.
 
 !note The models are made by the-database and licensed CC BY-NC-SA 4.0, for non-commercial use only. They are not part of the release package; the installer downloads them straight from the author's GitHub.
 

@@ -195,7 +195,7 @@ pub fn ensure_native(h: HWND) {
             app::is_fullscreen(),
             app::is_mini()
         );
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(crate::util::exe_dir().join("diag.log")) {
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(crate::util::log_file("diag.log")) {
             use std::io::Write;
             let _ = f.write_all(note.as_bytes());
         }

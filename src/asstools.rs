@@ -31,6 +31,11 @@ fn mb_to_wide(cp: u32, data: &[u8], strict: bool) -> Option<String> {
     }
 }
 
+/// 照系統的文字編碼（ANSI 字碼頁）解碼；有解不出來的位元組就回傳 None
+pub fn decode_ansi(data: &[u8]) -> Option<String> {
+    mb_to_wide(0, data, true)
+}
+
 fn wide_to_mb(cp: u32, s: &str) -> Vec<u8> {
     use windows_sys::Win32::Globalization::WideCharToMultiByte;
     let w: Vec<u16> = s.encode_utf16().collect();

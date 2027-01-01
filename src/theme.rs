@@ -96,8 +96,16 @@ pub struct Theme {
     pub name: String,
     pub c: Colors,
     pub file: Option<PathBuf>,
-    /// 主題自帶的背景圖（空白＝沒有）
+    /// 主題自帶的背景圖（空白＝沒有）。寫了好幾張（場景）時這裡是第一張
     pub bg: String,
+    /// 主題自帶的所有背景圖（場景）：bg_image=一.jpg|二.jpg，待機畫面點一下換下一張
+    pub bgs: Vec<String>,
+    /// 製作者和他的網址（主題檔的 author=、link=；沒寫就是空的）
+    pub author: String,
+    pub link: String,
+    /// 主題自帶的看板人物：待機畫面上輪流出現的圖、空播放清單上的圖（檔名用 | 隔開，檔案放在主題資料夾裡；空白＝沒有）
+    pub fig: String,
+    pub fig_list: String,
 }
 
 pub fn hex(s: &str) -> Option<COLORREF> {
@@ -118,6 +126,11 @@ const KEYS: &[&str] = &[
     "bar_bg", "bar_text", "bar_icon", "accent", "track", "hover", "press", "panel_bg", "panel_text", "panel_dim",
     "panel_sel", "panel_hover", "idle_text", "idle_bg", "idle_card", "idle_dim", "outer",
 ];
+
+/// 主題設定檔才會有的項目（用來認出「這份 .ini 是主題」；名稱、字型這類別的設定檔也常見的不算）
+pub fn is_theme_key(k: &str) -> bool {
+    KEYS.contains(&k) || matches!(k, "base" | "glass" | "glass_alpha" | "bg_image" | "glow1" | "glow2" | "glow3" | "track_h" | "knob")
+}
 
 pub const FONTS: &[&str] = &["Microsoft JhengHei UI", "Segoe UI", "Microsoft YaHei UI"];
 const FONT_KEYS: &[&str] = &["jhenghei", "segoe", "yahei"];
@@ -203,7 +216,7 @@ fn make(v: [&str; 17], dark: bool, l: Look) -> Colors {
 }
 
 fn builtins() -> Vec<Theme> {
-    let t = |id: &str, v: [&str; 17], dark: bool, l: Look| Theme { id: id.into(), name: tr(&format!("theme.{id}")), c: make(v, dark, l), file: None, bg: String::new() };
+    let t = |id: &str, v: [&str; 17], dark: bool, l: Look| Theme { id: id.into(), name: tr(&format!("theme.{id}")), c: make(v, dark, l), file: None, bg: String::new(), bgs: Vec::new(), author: String::new(), link: String::new(), fig: String::new(), fig_list: String::new() };
     //  順序：bar_bg bar_text bar_icon accent track hover press panel_bg panel_text panel_dim panel_sel panel_hover
     //        idle_text idle_bg idle_card idle_dim outer
     const IINA: Look = Look { compact: false, float: true, radius: 10, track_h: 3, knob: 1, font: 1, idle: IDLE_IINA, bar: BAR_IINA };
@@ -239,9 +252,9 @@ fn builtins() -> Vec<Theme> {
     };
     vec![
         // 預設：強調色配合程式圖示的琥珀色
-        t("amber", ["26262A", "CDCDD2", "E4E4E8", "F5A623", "48484E", "34343A", "46464E", "202024", "D8D8DC", "8A8A92", "4A3920", "2A2A30", "E4E4E8", "141416", "202024", "8A8A92", "141416"], true, AMBER),
+        t("amber", ["181C25", "E4E8F0", "F5F7FA", "F5A623", "323B4B", "252C3A", "30394A", "141820", "EEF1F6", "A3ADBD", "243042", "232936", "EEF1F6", "0F1218", "1C212C", "A3ADBD", "0F1218"], true, AMBER),
         t("amber_light", ["F3F3F3", "303030", "202020", "D97A0B", "C8C8C8", "E0E0E0", "D0D0D0", "FAFAFA", "202020", "707070", "FBE6C6", "EBEBEB", "202020", "FFFFFF", "F3F3F3", "707070", "E2E2E5"], false, AMBER),
-        t("dark", ["1C1C1F", "CDCDD2", "E4E4E8", "F5A623", "48484E", "34343A", "46464E", "202024", "D8D8DC", "8A8A92", "4A3920", "2A2A30", "E4E4E8", "141416", "202024", "8A8A92", "1C1C1F"], true, DEF),
+        t("dark", ["12161D", "E4E8F0", "F5F7FA", "F5A623", "323B4B", "252C3A", "30394A", "141820", "EEF1F6", "A3ADBD", "243042", "232936", "EEF1F6", "0F1218", "1C212C", "A3ADBD", "12161D"], true, DEF),
         t("light", ["F3F3F3", "303030", "202020", "D97A0B", "C8C8C8", "E0E0E0", "D0D0D0", "FAFAFA", "202020", "707070", "FBE6C6", "EBEBEB", "202020", "FFFFFF", "F3F3F3", "707070", "F3F3F3"], false, Look { radius: 4, ..DEF }),
         t("pot", ["202129", "EAEAEA", "EDEFF4", "FAE100", "131318", "2A2B33", "2E2F37", "191A20", "EAEAEA", "8B8B8C", "3A3818", "25262F", "3C3D47", "1A1A20", "202129", "4D5060", "202129"], true, POT),
         t("pot_light", ["EDEEF2", "26272E", "26272E", "E0A800", "C9CBD3", "DCDDE3", "CFD1D8", "F7F7F9", "202129", "717481", "FBF0C2", "E9EAEE", "C4C6CE", "F4F5F7", "FFFFFF", "8B8B8C", "EDEEF2"], false, POT),
@@ -271,13 +284,34 @@ fn builtins() -> Vec<Theme> {
         frost(t("acg_light", ["FFFFFF", "4A4463", "4A4463", "EE5F95", "D6D0E4", "F1EAF6", "E6DCF0", "FCF9FE", "3B3553", "857E9E", "FBDDE9", "F3EDF8", "3B3553", "EDF4FF", "FFFFFF", "716A8C", "EDF4FF"], false, ACG), 62, ["9AD4FF", "FFB3D3", "CDBBFF"]),
         // 琥珀娘：以 ACG 磨砂為底，黃昏的深紫藍配琥珀色；淺色是清晨的奶油色。
         // 淺色的強調色要夠亮（idle::is_dark 判成「不暗」），按鈕上才會配深色字；配白字對比只有 2.75:1
-        girl(frost(t("kohaku", ["211B2E", "EADFD2", "FBF1E4", "FFB347", "4E4258", "382E45", "483B58", "1D1828", "F3E9DC", "A99B93", "5A3E22", "2E2538", "FBF1E4", "17121F", "211B2E", "B5A69C", "17121F"], true, ACG), 58, ["5A3A8C", "C96A2B", "2B5C8C"]), "amber-dusk-sky.jpg"),
+        girl(frost(t("kohaku", ["1E1B2C", "ECE5DE", "FAF5F0", "FFB347", "46405C", "302B45", "3C3656", "181624", "F5F0EB", "B8B0C2", "3D2E28", "2C2840", "F5F0EB", "12101B", "221F32", "B8B0C2", "12101B"], true, ACG), 58, ["5A3A8C", "C96A2B", "2B5C8C"]), "amber-dusk-sky.jpg"),
         girl(frost(t("kohaku_light", ["FFFFFF", "5A4636", "5A4636", "F08C14", "E6D8C6", "F7ECDD", "EFDFCB", "FFFBF5", "46362A", "7E6C5A", "FCE3C0", "F8EEDF", "46362A", "FFF6E9", "FFFFFF", "7A6853", "FFF6E9"], false, ACG), 62, ["F7BE55", "F4A084", "93C7F0"]), "amber-day-sky.jpg"),
     ]
 }
 
+/// 自訂主題成對的另一個檔名：X ↔ X_light（X.ini 是深色、X_light.ini 是淺色）
+pub fn pair_stem(stem: &str) -> String {
+    match stem.strip_suffix("_light") {
+        Some(b) => b.to_string(),
+        None => format!("{stem}_light"),
+    }
+}
+
+/// 目前的主題是自己帶背景圖的自訂主題時，回傳它的檔名（不含副檔名）。
+/// 這種主題的背景圖另外記一格，才不會被使用者在別的主題選的背景圖蓋掉
+pub fn own_bg_stem() -> Option<String> {
+    let id = cur_id();
+    let stem = id.strip_prefix("file:")?;
+    (!bg_image().is_empty()).then(|| stem.to_string())
+}
+
 /// 同系列的亮／暗版本（沒有則回傳 None）
 pub fn sibling(id: &str) -> Option<String> {
+    // 自訂主題：同一個資料夾裡檔名成對的那一個
+    if let Some(stem) = id.strip_prefix("file:") {
+        let other = format!("file:{}", pair_stem(stem));
+        return all().iter().any(|t| t.id == other).then_some(other);
+    }
     let other = match id.strip_suffix("_light") {
         Some(b) => b.to_string(),
         None => match id {
@@ -291,12 +325,59 @@ pub fn sibling(id: &str) -> Option<String> {
     builtins().iter().any(|t| t.id == other).then_some(other)
 }
 
-fn parse_file(p: &PathBuf) -> Option<Theme> {
+/// 自訂主題的設定檔：（檔案, 代號）。themes 資料夾裡直接放的 X.ini，代號是「X」；
+/// 放在子資料夾裡的（一個主題一個資料夾，背景圖跟著放在裡面，不會全部散在一起），代號是「資料夾/檔名」。只看一層
+pub fn theme_files(dir: &std::path::Path) -> Vec<(PathBuf, String)> {
+    let is_ini = |p: &PathBuf| p.is_file() && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("ini"));
+    let list = |d: &std::path::Path| {
+        let mut v: Vec<PathBuf> = std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()).collect();
+        v.sort();
+        v
+    };
+    let stem = |p: &PathBuf| p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let top = list(dir);
+    let mut out: Vec<(PathBuf, String)> = top.iter().filter(|p| is_ini(p)).map(|p| (p.clone(), stem(p))).collect();
+    for d in top.iter().filter(|p| p.is_dir()) {
+        let sub = d.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        out.extend(list(d).iter().filter(|p| is_ini(p)).map(|p| (p.clone(), format!("{sub}/{}", stem(p)))));
+    }
+    out
+}
+
+/// 以前主題檔直接放在 themes 裡（代號「X」），後來整理成一個主題一個資料夾（代號「資料夾/X」）：
+/// 舊代號 old 找不到時，candidate 是不是搬進資料夾後的同一個檔（檔名相同）
+pub fn moved_to(old: &str, candidate: &str) -> bool {
+    match (old.strip_prefix("file:"), candidate.strip_prefix("file:")) {
+        (Some(o), Some(c)) => !o.contains('/') && c.rsplit_once('/').is_some_and(|(_, f)| f == o),
+        _ => false,
+    }
+}
+
+/// 主題檔裡的網址只收 http／https 開頭的（主題是別人做的，不能讓它叫程式去開別的東西），太長的也不收
+pub fn safe_link(v: &str) -> String {
+    let v = v.trim().trim_matches('"');
+    let ok = (v.starts_with("https://") || v.starts_with("http://")) && v.len() <= 200 && !v.chars().any(|c| c.is_control() || c.is_whitespace() || c == '"');
+    if ok {
+        v.to_string()
+    } else {
+        String::new()
+    }
+}
+
+/// bg_image= 右邊寫的背景圖清單（用 | 隔開；只寫一張就是一般的背景圖）。最多收 12 張
+pub fn scene_names(v: &str) -> Vec<String> {
+    v.split('|').map(|s| s.trim().trim_matches('"').trim().to_string()).filter(|s| !s.is_empty()).take(12).collect()
+}
+
+/// built＝內建主題（呼叫端準備一次傳進來；每個檔都重新產生一遍的話，主題檔一多，開選單就變慢）
+fn parse_file(p: &PathBuf, key: &str, built: &[Theme]) -> Option<Theme> {
     let text = std::fs::read_to_string(p).ok()?;
-    let mut c = builtins()[0].c;
-    let stem = p.file_stem()?.to_string_lossy().into_owned();
-    let mut name = stem.clone();
-    let mut bg = String::new();
+    let mut c = built[0].c;
+    let stem = key.to_string();
+    let mut name = p.file_stem()?.to_string_lossy().into_owned();
+    let mut bgs: Vec<String> = Vec::new();
+    let (mut fig, mut fig_list) = (String::new(), String::new());
+    let (mut author, mut link) = (String::new(), String::new());
     for line in text.lines() {
         let t = line.trim().trim_start_matches('\u{feff}');
         if t.starts_with(';') || t.starts_with('#') {
@@ -325,20 +406,29 @@ fn parse_file(p: &PathBuf) -> Option<Theme> {
             "glass" => c.glass = v == "yes",
             "glass_alpha" => c.glass_a = v.parse().unwrap_or(c.glass_a).clamp(0, 100),
             "mascot" => c.mascot = v == "yes",
+            "作者" | "author" => author = v.chars().filter(|c| !c.is_control()).take(60).collect(),
+            "網址" | "link" => link = safe_link(v),
+            "figure" => fig = v.to_string(),
+            "figure_list" => fig_list = v.to_string(),
             "glow1" | "glow2" | "glow3" => {
                 if let Some(x) = hex(v) {
                     c.glow[(k.as_bytes()[4] - b'1') as usize] = x;
                 }
             }
             "bg_image" => {
-                // 相對路徑先找主題檔旁邊，再找 portable_config
-                let v = v.trim_matches('"');
-                let near = p.parent().map(|d| d.join(v)).filter(|x| !v.is_empty() && x.is_file());
-                bg = near.map(|x| x.to_string_lossy().into_owned()).unwrap_or_else(|| crate::idlecfg::resolve(v));
+                // 可以寫好幾張（用 | 隔開）當成場景。相對路徑先找主題檔旁邊，再找 portable_config
+                bgs = scene_names(v)
+                    .iter()
+                    .map(|v| {
+                        let near = p.parent().map(|d| d.join(v)).filter(|x| x.is_file());
+                        near.map(|x| x.to_string_lossy().into_owned()).unwrap_or_else(|| crate::idlecfg::resolve(v))
+                    })
+                    .filter(|x| !x.is_empty())
+                    .collect();
             }
             "base" => {
                 // 以某個內建主題為底，再覆蓋顏色
-                if let Some(b) = builtins().into_iter().find(|t| t.id == v) {
+                if let Some(b) = built.iter().find(|t| t.id == v) {
                     c = b.c;
                 }
             }
@@ -349,7 +439,8 @@ fn parse_file(p: &PathBuf) -> Option<Theme> {
             }
         }
     }
-    Some(Theme { id: format!("file:{stem}"), name, c, file: Some(p.clone()), bg })
+    let bg = bgs.first().cloned().unwrap_or_default();
+    Some(Theme { id: format!("file:{stem}"), name, c, file: Some(p.clone()), bg, bgs, author, link, fig, fig_list })
 }
 
 pub fn themes_dir() -> PathBuf {
@@ -374,7 +465,11 @@ pub fn ensure_sample() {
          ; font＝jhenghei／segoe／yahei　idle＝待機畫面風格：logo／iina／pot／wmp／kmp／gom／youtube／bilibili／modernx／acg\r\n\
          ; glass=yes＝磨砂玻璃（可搭配 base=acg 或 acg_light）　glass_alpha＝磨砂底色濃度 0～100　glow1～glow3＝沒有背景圖時的光暈顏色\r\n\
          ; mascot=yes＝待機畫面右邊顯示看板娘「琥珀娘」（要搭配 idle=acg；base=kohaku 或 kohaku_light 就是內建的琥珀娘主題）\r\n\
-         ; bg_image＝背景圖，可寫檔名（放在這個檔案旁邊）；使用者在「待機畫面」選的背景圖優先\r\n; bar＝播放中控制列：classic／wmp／youtube／gom／bilibili／modern／potplayer／iina／amber／acg（compact=yes 時為單列）\r\n名稱=範例主題\r\nbase=dark\r\ndark=yes\r\n",
+         ; author=製作者的名字　link=製作者的網址（https:// 開頭）：會顯示在「自訂主題」選單和「關於這個主題」裡，可以不寫\r\n\
+         ; bg_image=背景.jpg＝主題自帶的背景圖；寫好幾張（場景1.jpg|場景2.jpg）就變成可以換的場景，在待機畫面右邊點一下換下一張\r\n\
+         ; figure=圖1.png|圖2.png＝主題自己的看板人物（放在主題資料夾裡，點一下換下一張；要搭配 idle=acg）；台詞寫在主題資料夾的 figure.txt，一行一句\r\n\
+         ; figure_list=睡著.png|醒來.png＝播放清單是空的時候站在上面的小人物（第二張是被點到時的樣子，可以不寫）\r\n\
+         ; bg_image＝背景圖，可寫檔名（放在這個檔案旁邊）；在這個主題下另外選的背景圖優先\r\n; 深色和淺色成對：檔名加 _light 的是淺色版（例如 my.ini 和 my_light.ini），«外觀» 的深色／淺色會在兩個之間切換\r\n; 檔案多的話，可以一個主題放一個子資料夾（例如 themes\\我的主題\\my.ini、my_light.ini 和背景圖都放裡面），一樣會出現在選單\r\n; bar＝播放中控制列：classic／wmp／youtube／gom／bilibili／modern／potplayer／iina／amber／acg（compact=yes 時為單列）\r\n名稱=範例主題\r\nbase=dark\r\ndark=yes\r\n",
     );
     let mut cc = c;
     for (i, k) in KEYS.iter().enumerate() {
@@ -396,23 +491,83 @@ pub fn ensure_sample() {
 
 pub fn all() -> Vec<Theme> {
     let mut v = builtins();
-    if let Ok(rd) = std::fs::read_dir(themes_dir()) {
-        let mut files: Vec<PathBuf> = rd
-            .filter_map(|e| e.ok().map(|e| e.path()))
-            .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("ini")))
-            .collect();
-        files.sort();
-        v.extend(files.iter().filter_map(parse_file));
-    }
+    let custom: Vec<Theme> = theme_files(&themes_dir()).iter().filter_map(|(p, key)| parse_file(p, key, &v)).collect();
+    v.extend(custom);
     v
 }
 
 static CUR: RwLock<Option<(String, Colors)>> = RwLock::new(None);
 static CUR_BG: RwLock<String> = RwLock::new(String::new());
+/// 目前主題的看板人物設定：（主題資料夾, figure=, figure_list=）
+static CUR_FIG: RwLock<(String, String, String)> = RwLock::new((String::new(), String::new(), String::new()));
 
-/// 目前主題自帶的背景圖（空白＝沒有）
+/// 目前主題自帶的看板人物：（主題資料夾, 待機畫面的圖, 空播放清單的圖）。後兩個是用 | 隔開的檔名，空白＝沒有
+pub fn figure_raw() -> (String, String, String) {
+    CUR_FIG.read().map(|g| g.clone()).unwrap_or_default()
+}
+
+/// 目前主題自帶的背景圖（空白＝沒有）；主題有好幾個場景時是現在這一個
 pub fn bg_image() -> String {
     CUR_BG.read().map(|g| g.clone()).unwrap_or_default()
+}
+
+/// 目前主題的所有場景（背景圖）
+static CUR_BGS: RwLock<Vec<String>> = RwLock::new(Vec::new());
+
+pub fn scenes() -> Vec<String> {
+    CUR_BGS.read().map(|g| g.clone()).unwrap_or_default()
+}
+
+/// 現在是第幾個場景（會記住，下次開程式還是這一個；換主題時回到第一個）
+fn scene_step() -> usize {
+    crate::appcfg::ext("scene_step", "0").parse().unwrap_or(0)
+}
+
+/// 第 n 個場景（超過就從頭輪）；沒有場景回傳空字串
+fn scene_at(list: &[String], n: usize) -> String {
+    if list.is_empty() {
+        String::new()
+    } else {
+        list[n % list.len()].clone()
+    }
+}
+
+/// 再換會是哪一張（先讀進記憶體用）；只有一個場景＝None
+pub fn scene_peek() -> Option<String> {
+    let list = scenes();
+    (list.len() > 1).then(|| scene_at(&list, scene_step() + 1))
+}
+
+/// 換下一個場景。只有一個場景（或沒有背景圖）時不動，回傳 false
+pub fn scene_next() -> bool {
+    let list = scenes();
+    if list.len() < 2 {
+        return false;
+    }
+    let n = (scene_step() + 1) % list.len();
+    crate::appcfg::set_ext("scene_step", &n.to_string());
+    if let Ok(mut g) = CUR_BG.write() {
+        *g = scene_at(&list, n);
+    }
+    true
+}
+
+/// 換了主題：場景回到第一個（只改記憶體，見 mascot::theme_changed 的說明）
+pub fn scene_reset() {
+    if crate::appcfg::ext("scene_step", "0") != "0" {
+        crate::appcfg::set_ext_mem("scene_step", "0");
+    }
+    // 只有一張背景圖（或內建主題自己配的那張）不是「場景」，不要動它
+    if let Some(first) = first_scene(&scenes()) {
+        if let Ok(mut g) = CUR_BG.write() {
+            *g = first;
+        }
+    }
+}
+
+/// 有好幾個場景時的第一個；只有一張或沒有＝None
+fn first_scene(list: &[String]) -> Option<String> {
+    (list.len() > 1).then(|| scene_at(list, 0))
 }
 
 pub fn cur() -> Colors {
@@ -423,19 +578,82 @@ pub fn cur_id() -> String {
     CUR.read().ok().and_then(|g| g.as_ref().map(|(n, _)| n.clone())).unwrap_or_else(|| DEFAULT_ID.into())
 }
 
+/// 相對亮度（WCAG）
+fn luminance(c: COLORREF) -> f64 {
+    let f = |v: u32| {
+        let x = v as f64 / 255.0;
+        if x <= 0.03928 {
+            x / 12.92
+        } else {
+            ((x + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * f(c & 0xff) + 0.7152 * f((c >> 8) & 0xff) + 0.0722 * f((c >> 16) & 0xff)
+}
+
+/// 兩個顏色的對比（1～21）
+pub fn contrast(a: COLORREF, b: COLORREF) -> f64 {
+    let (x, y) = (luminance(a), luminance(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+}
+
+/// 把 fg 一點一點往 toward 靠，直到和 bg 的對比到 min 為止（本來就夠就原樣回傳）
+pub fn lift(fg: COLORREF, bg: COLORREF, toward: COLORREF, min: f64) -> COLORREF {
+    for i in 0..=20 {
+        let c = blend(toward, fg, i as f32 * 0.05);
+        if contrast(c, bg) >= min {
+            return c;
+        }
+    }
+    // 連 toward 都不夠：取比較清楚的那一個，至少不會越改越暗
+    if contrast(toward, bg) > contrast(fg, bg) {
+        toward
+    } else {
+        fg
+    }
+}
+
+/// 深色主題的次要文字（說明、路徑、時間）至少要有的對比。
+/// 深底配灰字在 12～13 px 的字上筆畫會顯得很細，4:1 左右讀起來吃力
+pub const DIM_MIN: f64 = 6.0;
+
+/// 深色主題：次要文字太暗就提亮到 DIM_MIN（含自訂主題）。readable_dim=no 可以關掉
+fn readable(c: &mut Colors) {
+    if !c.dark || !crate::appcfg::ext_on("readable_dim", true) {
+        return;
+    }
+    // 偏好設定的卡片比面板底色亮一階，用它來算才不會在卡片上不夠清楚
+    let card = blend(c.panel_text, c.panel_bg, crate::skin::DARK_CARD);
+    c.panel_dim = lift(c.panel_dim, card, c.panel_text, DIM_MIN);
+    // 待機畫面：有些主題（仿 PotPlayer、ModernX）故意把待機文字做得很淡，那種不動；
+    // 主文字本來就清楚的主題，才把次要文字跟著提亮
+    if contrast(c.idle_text, c.idle_card) >= DIM_MIN + 1.0 {
+        c.idle_dim = lift(c.idle_dim, c.idle_card, c.idle_text, DIM_MIN);
+    }
+}
+
 /// 依代號套用，找不到時使用預設主題；有自訂主題色就換掉強調色
 pub fn set(id: &str) {
     let list = all();
-    let t = list.iter().find(|t| t.id == id).unwrap_or(&list[0]);
+    let t = list.iter().find(|t| t.id == id).or_else(|| list.iter().find(|t| moved_to(id, &t.id))).unwrap_or(&list[0]);
     let mut c = t.c;
+    readable(&mut c);
     if let Some(a) = accent_override() {
         c.accent = a;
         // 清單的選取底色跟著主題色（和底色混合）
         c.panel_sel = blend(a, c.panel_bg, if c.dark { 0.30 } else { 0.22 });
     }
-    if let Ok(mut g) = CUR_BG.write() {
-        *g = t.bg.clone();
+    if let Ok(mut g) = CUR_BGS.write() {
+        *g = t.bgs.clone();
     }
+    if let Ok(mut g) = CUR_BG.write() {
+        *g = if t.bgs.len() > 1 { scene_at(&t.bgs, scene_step()) } else { t.bg.clone() };
+    }
+    if let Ok(mut g) = CUR_FIG.write() {
+        let dir = t.file.as_ref().and_then(|f| f.parent()).map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
+        *g = (dir, t.fig.clone(), t.fig_list.clone());
+    }
+    crate::figure::reload();
     // 換了主題（不是啟動時第一次套用、也不是同一個主題重套）：主畫面的琥珀娘換回這個主題配的穿搭。
     // 比較和寫入在同一次上鎖裡做完，通知等放開鎖之後再發（theme_changed 會去讀設定）
     let switched = match CUR.write() {
@@ -448,6 +666,8 @@ pub fn set(id: &str) {
     };
     if switched {
         crate::mascot::theme_changed();
+        crate::figure::theme_changed();
+        scene_reset();
     }
 }
 
@@ -489,6 +709,78 @@ mod tests {
     use super::*;
 
     #[test]
+    fn custom_themes_can_live_in_their_own_folder() {
+        let base = std::env::temp_dir().join(format!("amber_themes_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("neko")).unwrap();
+        std::fs::create_dir_all(base.join("empty")).unwrap();
+        for f in ["flat.ini", "flat_light.ini", "note.txt", "neko/neko.ini", "neko/neko_light.ini", "neko/neko_night.jpg"] {
+            std::fs::write(base.join(f), "name=x\r\n").unwrap();
+        }
+        let keys: Vec<String> = theme_files(&base).into_iter().map(|f| f.1).collect();
+        assert_eq!(keys, vec!["flat", "flat_light", "neko/neko", "neko/neko_light"]);
+        // 成對的另一個：同一個資料夾裡檔名加／去 _light
+        assert_eq!(pair_stem("neko/neko"), "neko/neko_light");
+        assert_eq!(pair_stem("neko/neko_light"), "neko/neko");
+        // 以前直接放在 themes 裡時存下來的代號，搬進資料夾後還找得到
+        assert!(moved_to("file:nekomimi", "file:nekomimi/nekomimi"));
+        assert!(moved_to("file:nekomimi_light", "file:nekomimi/nekomimi_light"));
+        assert!(!moved_to("file:nekomimi", "file:nekomimi/nekomimi_light"));
+        assert!(!moved_to("file:neko/neko", "file:other/neko"));
+        assert!(!moved_to("acg", "file:acg/acg"));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn contrast_matches_wcag() {
+        let (black, white) = (0x0000_0000, 0x00FF_FFFF);
+        assert!((contrast(black, white) - 21.0).abs() < 0.01);
+        assert!((contrast(white, white) - 1.0).abs() < 0.001);
+        // #767676 在白底上剛好是 4.54:1（常見的對照值）
+        assert!((contrast(0x0076_7676, white) - 4.54).abs() < 0.02);
+    }
+
+    #[test]
+    fn lift_only_brightens_as_much_as_needed() {
+        let (bg, text) = (hex("292A2D").unwrap(), hex("D8D8DC").unwrap());
+        let dim = hex("8A8A92").unwrap();
+        assert!(contrast(dim, bg) < DIM_MIN);
+        let up = lift(dim, bg, text, DIM_MIN);
+        assert!(contrast(up, bg) >= DIM_MIN);
+        // 沒有一口氣拉到和主文字一樣亮
+        assert!(contrast(up, bg) < DIM_MIN + 1.2);
+        // 本來就夠的不動
+        assert_eq!(lift(text, bg, text, DIM_MIN), text);
+    }
+
+    /// 內建的深色主題：次要文字在偏好設定的卡片上、在待機畫面的卡片上都至少 DIM_MIN
+    #[test]
+    fn dark_themes_have_readable_secondary_text() {
+        for t in builtins().into_iter().filter(|t| t.c.dark) {
+            let before = t.c;
+            let mut c = t.c;
+            // 不經過設定檔，直接算提亮後的結果
+            let card = blend(c.panel_text, c.panel_bg, crate::skin::DARK_CARD);
+            c.panel_dim = lift(c.panel_dim, card, c.panel_text, DIM_MIN);
+            assert!(contrast(c.panel_dim, card) >= DIM_MIN, "{}", t.id);
+            if contrast(c.idle_text, c.idle_card) >= DIM_MIN + 1.0 {
+                c.idle_dim = lift(c.idle_dim, c.idle_card, c.idle_text, DIM_MIN);
+                assert!(contrast(c.idle_dim, c.idle_card) >= DIM_MIN, "{}", t.id);
+            }
+            // 只會變清楚，不會變暗
+            assert!(contrast(c.panel_dim, card) >= contrast(before.panel_dim, card), "{}", t.id);
+            assert!(contrast(c.idle_dim, c.idle_card) >= contrast(before.idle_dim, c.idle_card), "{}", t.id);
+        }
+        // 連目標色都不夠清楚時（仿 PotPlayer 的待機文字故意很淡），不會越改越暗
+        let pot = builtins().into_iter().find(|t| t.id == "pot").unwrap().c;
+        let same = lift(pot.idle_dim, pot.idle_card, pot.idle_text, DIM_MIN);
+        assert!(contrast(same, pot.idle_card) >= contrast(pot.idle_dim, pot.idle_card));
+        // 預設主題本身就要夠，不靠自動提亮
+        let amber = builtins().into_iter().find(|t| t.id == "amber").unwrap().c;
+        assert!(contrast(amber.panel_dim, blend(amber.panel_text, amber.panel_bg, crate::skin::DARK_CARD)) >= DIM_MIN);
+    }
+
+    #[test]
     fn kohaku_is_a_frosted_mascot_theme_with_its_own_backdrop() {
         for (id, dark) in [("kohaku", true), ("kohaku_light", false)] {
             let t = builtins().into_iter().find(|t| t.id == id).unwrap();
@@ -504,6 +796,10 @@ mod tests {
         assert_eq!(family_of("kohaku_light"), "kohaku");
         assert_eq!(sibling("kohaku").as_deref(), Some("kohaku_light"));
         assert_eq!(sibling("kohaku_light").as_deref(), Some("kohaku"));
+        // 自訂主題用檔名配對
+        assert_eq!(pair_stem("nekomimi"), "nekomimi_light");
+        assert_eq!(pair_stem("nekomimi_light"), "nekomimi");
+        assert_eq!(pair_stem("貓耳娘"), "貓耳娘_light");
         // 只有這兩個內建主題有看板娘站在主畫面上
         assert_eq!(builtins().iter().filter(|t| t.c.mascot).count(), 2);
     }
@@ -519,5 +815,42 @@ mod tests {
         for t in builtins() {
             assert!(FAMILIES.contains(&family_of(&t.id).as_str()), "{}", t.id);
         }
+    }
+}
+
+#[cfg(test)]
+mod link_tests {
+    #[test]
+    fn a_single_background_is_not_a_scene_list() {
+        // 換主題時場景回到第一個；只有一張背景圖（或內建主題沒寫在清單裡的那張）不能被清掉
+        assert_eq!(super::first_scene(&[]), None);
+        assert_eq!(super::first_scene(&["a.jpg".to_string()]), None);
+        assert_eq!(super::first_scene(&["a.jpg".to_string(), "b.jpg".to_string()]), Some("a.jpg".to_string()));
+        assert_eq!(super::scene_at(&["a.jpg".to_string(), "b.jpg".to_string()], 3), "b.jpg");
+    }
+
+    use super::*;
+
+    #[test]
+    fn only_web_links_are_kept() {
+        assert_eq!(safe_link(" https://example.com/me "), "https://example.com/me");
+        assert_eq!(safe_link("\"http://example.com\""), "http://example.com");
+        // 不是網頁的（檔案、指令、其他通訊協定）、有空白的、太長的都不收
+        for bad in ["file:///C:/x.exe", "C:\\x.exe", "javascript:alert(1)", "ms-settings:", "https://a b", "ftp://x", ""] {
+            assert_eq!(safe_link(bad), "", "{bad}");
+        }
+        assert_eq!(safe_link(&format!("https://{}", "a".repeat(300))), "");
+    }
+
+    #[test]
+    fn a_background_list_becomes_scenes() {
+        assert_eq!(scene_names("a.jpg"), ["a.jpg"]);
+        assert_eq!(scene_names(" a.jpg | \"b c.png\" || d.jpg "), ["a.jpg", "b c.png", "d.jpg"]);
+        assert!(scene_names("").is_empty());
+        assert_eq!(scene_names(&vec!["x.jpg"; 30].join("|")).len(), 12);
+        let list: Vec<String> = ["a", "b", "c"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(scene_at(&list, 0), "a");
+        assert_eq!(scene_at(&list, 4), "b");
+        assert_eq!(scene_at(&[], 3), "");
     }
 }

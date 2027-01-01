@@ -1054,7 +1054,26 @@ pub fn show_media_info() {
     if mpv().get_bool("idle-active") {
         return;
     }
-    show_text(&tr("mi.title_win"), &media_info_text());
+    let text = media_info_text();
+    let m = mpv();
+    // 標題列：片名＋幾個最常看的小標籤（容器、長度、大小、位元率）
+    let title = m.get_str("media-title").filter(|t| !t.is_empty()).unwrap_or_else(|| tr("mi.title_win"));
+    let mut chips = Vec::new();
+    let fmt = m.get_str("file-format").unwrap_or_default();
+    if !fmt.is_empty() {
+        chips.push(fmt.split(',').next().unwrap_or("").to_uppercase());
+    }
+    let (size, dur) = (m.get_f64("file-size").unwrap_or(0.0), m.get_f64("duration").unwrap_or(0.0));
+    if dur > 0.0 {
+        chips.push(fmt_time(dur));
+    }
+    if size > 0.0 {
+        chips.push(fmt_size(size));
+        if dur > 0.0 {
+            chips.push(fmt_rate(size * 8.0 / dur));
+        }
+    }
+    crate::infocard::show(crate::infocard::Report { title: tr("mi.title_win"), hero: None, head: Some((title, chips)), cards: crate::infocard::from_text(&text), plain: text });
 }
 
 // ───────────── 取代常用 mpv 腳本的內建功能 ─────────────
@@ -1463,7 +1482,7 @@ pub fn pick_ui_font() {
         lf.lfHeight = -16;
         let mut cf: CHOOSEFONTW = std::mem::zeroed();
         cf.lStructSize = std::mem::size_of::<CHOOSEFONTW>() as u32;
-        cf.hwndOwner = hmain();
+        cf.hwndOwner = crate::skin::top_owner(hmain());
         cf.lpLogFont = &mut lf;
         cf.Flags = CF_SCREENFONTS | CF_INITTOLOGFONTSTRUCT | CF_NOSIZESEL | CF_NOSTYLESEL | CF_NOVERTFONTS;
         if ChooseFontW(&mut cf) == 0 {

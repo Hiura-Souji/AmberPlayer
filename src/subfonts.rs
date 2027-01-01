@@ -12,7 +12,6 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicIsize, AtomicU64, Ordering};
-use std::sync::OnceLock;
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -22,14 +21,33 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 // ───────────── 自動載入 ─────────────
 
 /// 啟動時 mpv 的 sub-fonts-dir（換回來用）
-static ORIG_DIR: OnceLock<String> = OnceLock::new();
+/// 字幕字型的基礎資料夾（mpv 的 sub-fonts-dir 平常的值）：啟動時讀一次；「只載入用得到的字型」會換成它整理好的資料夾
+static ORIG_DIR: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+fn orig_str() -> String {
+    let mut g = ORIG_DIR.lock().unwrap_or_else(|e| e.into_inner());
+    g.get_or_insert_with(|| mpv().get_str("options/sub-fonts-dir").unwrap_or_default()).clone()
+}
 
 fn orig_dir() -> PathBuf {
-    let s = ORIG_DIR.get_or_init(|| mpv().get_str("options/sub-fonts-dir").unwrap_or_default());
+    let s = orig_str();
     if s.is_empty() {
         crate::appcfg::mpv_config_dir().join("fonts")
     } else {
-        crate::conf::expand_path(s)
+        crate::conf::expand_path(&s)
+    }
+}
+
+/// 換基礎資料夾（空字串＝mpv 預設的 fonts 資料夾）。現在這部片如果正用著暫存字型資料夾，照新的基礎重新準備一次
+pub fn set_base_dir(dir: &str) {
+    let m = mpv();
+    let sd = session_dir();
+    let in_session = m.get_str("options/sub-fonts-dir").is_some_and(|d| Path::new(&d) == sd);
+    *ORIG_DIR.lock().unwrap_or_else(|e| e.into_inner()) = Some(dir.to_string());
+    if in_session {
+        prepare(&[]);
+    } else {
+        let _ = m.set_prop("options/sub-fonts-dir", dir);
     }
 }
 
@@ -90,7 +108,7 @@ pub fn prepare(extra: &[PathBuf]) {
     if need.is_empty() && local.is_none() {
         // 不需要額外字型：換回原本的資料夾
         if m.get_str("options/sub-fonts-dir").is_some_and(|d| Path::new(&d) == sd) {
-            let _ = m.set_prop("options/sub-fonts-dir", ORIG_DIR.get().map(|s| s.as_str()).unwrap_or(""));
+            let _ = m.set_prop("options/sub-fonts-dir", &orig_str());
         }
         return;
     }
@@ -128,6 +146,85 @@ pub fn prepare(extra: &[PathBuf]) {
     if !need.is_empty() {
         m.cmd(&["show-text", &trf("sf.loaded", &[&need.len().to_string()]), "2000"]);
     }
+}
+
+/// ASS 標頭（樣式）用到、字型包裡有、系統沒裝、而且 dir 裡還沒有的字型檔
+fn missing_for_header(head: &str, dir: &Path) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = Vec::new();
+    for name in asstools::fonts_used(head).fonts.keys() {
+        let faces = fontidx::lookup(name);
+        if faces.is_empty() || faces.iter().any(|x| x.system) {
+            continue;
+        }
+        for x in faces {
+            let there = x.path.file_name().is_some_and(|n| dir.join(n).is_file());
+            if !there && !out.contains(&x.path) {
+                out.push(x.path);
+            }
+        }
+    }
+    out
+}
+
+/// 內封的 ASS 字幕（包在 MKV 裡的那種）：開檔前看不到它的內容，所以等字幕軌就緒再看它的樣式，
+/// 用到的字型如果在字型包裡、系統沒裝、libass 手上也沒有，就補進暫存字型資料夾，再讓字幕重新載入字型。
+/// 換字幕軌、開檔完成時呼叫；沒有要補的就什麼都不做
+pub fn embedded_check() {
+    if !crate::appcfg::get().font_autoload {
+        return;
+    }
+    let m = mpv();
+    let Some(head) = m.get_str("sub-ass-extradata").filter(|h| !h.trim().is_empty()) else { return };
+    let cur = m.get_str("options/sub-fonts-dir").filter(|d| !d.is_empty()).map(|d| crate::conf::expand_path(&d)).unwrap_or_else(orig_dir);
+    // 同一份樣式、同一個資料夾看過了就不用再看（每次跳轉都會來問一次）
+    static SEEN: AtomicU64 = AtomicU64::new(0);
+    let key = {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (head.as_str(), &cur).hash(&mut h);
+        h.finish() | 1
+    };
+    if SEEN.swap(key, Ordering::Relaxed) == key {
+        return;
+    }
+    let add = missing_for_header(&head, &cur);
+    if add.is_empty() {
+        return;
+    }
+    let sd = session_dir();
+    if cur != sd {
+        let _ = std::fs::remove_dir_all(&sd);
+        let _ = std::fs::create_dir_all(&sd);
+        for e in std::fs::read_dir(&cur).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_file() {
+                link_or_copy(&p, &sd.join(e.file_name()));
+            }
+        }
+    }
+    let mut n = 0;
+    for f in &add {
+        if let Some(name) = f.file_name() {
+            let dst = sd.join(name);
+            if !dst.exists() {
+                link_or_copy(f, &dst);
+            }
+            n += dst.is_file() as usize;
+        }
+    }
+    if n == 0 {
+        return;
+    }
+    // 先把字幕軌關掉再換資料夾、再開回來：不管播放核心換資料夾時會不會自己重新載入，字型都只讀一次
+    let sid = m.get_i64("sid");
+    if sid.is_some() {
+        let _ = m.set_prop("sid", "no");
+    }
+    let _ = m.set_prop("options/sub-fonts-dir", &sd.to_string_lossy());
+    if let Some(id) = sid {
+        let _ = m.set_prop("sid", &id.to_string());
+    }
+    m.cmd(&["show-text", &trf("sf.loaded", &[&n.to_string()]), "2000"]);
 }
 
 /// 程式結束：刪除暫存字型資料夾

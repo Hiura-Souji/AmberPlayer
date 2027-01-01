@@ -18,6 +18,8 @@
 | Windows Media Player, KMPlayer, GOM, YouTube, Bilibili | Their classic layouts |
 | Midnight purple, Sakura pink, Forest green | Color schemes |
 
+The dark variants of Amber I and Amber II use a slate blue palette with an amber accent.
+
 ![PotPlayer theme](theme_potplayer)
 
 ![Modern X theme](theme_modernx)

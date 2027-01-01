@@ -612,9 +612,9 @@ pub fn is_stream_url(u: &str) -> bool {
     host.starts_with("bahamut.") && (host.ends_with(".akamaized.net") || host.ends_with(".gamer.com.tw"))
 }
 
-/// 除錯記錄：portable_config\bahamut.log（只留最後 200 行）
+/// 除錯記錄：portable_config\_log\bahamut.log（只留最後 200 行）
 pub fn trace(msg: &str) {
-    let p = crate::util::config_dir().join("bahamut.log");
+    let p = crate::util::log_file("bahamut.log");
     let mut lines: Vec<String> = std::fs::read_to_string(&p).unwrap_or_default().lines().map(|l| l.to_string()).collect();
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     lines.push(format!("[{now}] {msg}"));

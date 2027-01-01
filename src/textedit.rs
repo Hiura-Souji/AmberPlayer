@@ -38,6 +38,8 @@ pub enum Kind {
     Input,
     Idle,
     FontRules,
+    /// 自訂主題看板人物的台詞（figure.txt）
+    Lines,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -189,6 +191,7 @@ pub fn open(path: &Path, kind: Kind) {
             Kind::Input => "te.hint_input",
             Kind::Idle => "te.hint_idle",
             Kind::FontRules => "te.hint_fontrules",
+            Kind::Lines => "te.hint_lines",
         };
         let hint = create_ctrl(win, "STATIC", &tr(hint_key).replace("\\n", "\n"), 0x80, 0, 0, small);
         let (text, enc, lf_only) = load(path);
@@ -317,6 +320,12 @@ fn save() -> bool {
             tr("te.saved_applied")
         }
         Kind::FontRules => tr("te.saved"),
+        // 台詞：重新讀一次，下次點人物就說新的
+        Kind::Lines => {
+            crate::figure::reload();
+            crate::idlecfg::redraw();
+            tr("te.saved_applied")
+        }
     };
     note(&msg);
     true

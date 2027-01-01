@@ -18,6 +18,8 @@
 | Windows 媒体播放器、KMPlayer、GOM、YouTube、B 站 | 各自的经典布局 |
 | 午夜紫、樱花粉、森林绿 | 配色主题 |
 
+「琥珀 I」「琥珀 II」的深色是带一点蓝的石板蓝，强调色是琥珀橘。
+
 ![PotPlayer 主题](theme_potplayer)
 
 ![Modern X 主题](theme_modernx)
