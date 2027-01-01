@@ -230,12 +230,12 @@ fn sync_package(pkg: &std::path::Path) -> (usize, usize) {
 
 /// 隨程式附的背景圖（檔名用英數字：Windows 內建的 tar 解壓中文檔名不可靠）
 /// 隨附的自訂主題：每款一個資料夾 portable_config\\themes\\X\\，裡面有 X.ini、X_light.ini、X_night.jpg、X_day.jpg
-pub const BUNDLED_THEMES: &[&str] = &["nekomimi", "kitsune", "usagi", "yukata"];
+pub const BUNDLED_THEMES: &[&str] = &["nekomimi", "kitsune", "usagi", "seasons"];
 pub const BUNDLED_BG: &[&str] = &["seaside-cat-night.jpg", "seaside-cat-day.jpg", "amber-girl-dusk.jpg", "amber-dusk-sky.jpg", "amber-day-sky.jpg"];
 
 /// 發行包附的檔案缺了哪些（回傳要顯示給使用者看的名稱）。
 /// 太舊的版本更新時只換 exe，或使用者自己只換 exe，就會缺圖示、操作手冊、背景圖片
-/// 隨附的自訂主題（貓耳娘、狐耳娘、兔耳娘、浴衣娘，深淺各一；一款一個資料夾）要不要補：設定檔和它的背景圖少一個就算缺。
+/// 隨附的自訂主題（貓耳娘、狐耳娘、兔耳娘、季節風物詩，深淺各一；一款一個資料夾）要不要補：設定檔和它的背景圖少一個就算缺。
 /// 只補一次：曾經齊全過（ini 記 bundled_themes=1）之後少了，就是使用者自己刪的，不再放回來
 /// （想拿回來可以按「檢查更新」）。使用者把檔案直接放在 themes 裡（舊的放法）也算有
 fn bundled_themes_missing() -> bool {

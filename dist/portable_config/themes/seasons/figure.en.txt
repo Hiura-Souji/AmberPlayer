@@ -1,0 +1,9 @@
+﻿; Lines for the Seasons theme: one per line, said in turn when you click the right side of the idle screen (which also changes the scene). Lines starting with a semicolon are notes.
+Welcome back! What shall we watch today?
+Let's go somewhere else. Click me again.
+The breeze feels so nice.
+Drop a video here and it will play.
+Isn't the view lovely here?
+Give your eyes a rest now and then.
+Let's come here again next time!
+Press F1 to search every command.

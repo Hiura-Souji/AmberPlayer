@@ -146,7 +146,7 @@ glass_alpha=60
 
 **One folder per theme**: when a theme has several files, make a subfolder in `portable_config\themes` and put its `.ini` files (dark and light) and its background images there, for example `themes\MyTheme\my.ini`, `my_light.ini` and `wall.jpg`, so they are not all scattered on one level. Files placed directly in `themes` still work.
 
-The four bundled themes (cat ears, fox ears, rabbit ears and the yukata girl, each in dark and light) are made this way. They are in `themes\nekomimi`, `kitsune`, `usagi` and `yukata`, and you can use them as examples; the yukata theme has three scenes and lines in four languages, so it is the one to look at for scenes. If you do not want them, delete the folders; later updates will not put them back.
+The four bundled themes (cat ears, fox ears, rabbit ears and Seasons, each in dark and light) are made this way. They are in `themes\nekomimi`, `kitsune`, `usagi` and `seasons`, and you can use them as examples; Seasons has seven scenes (cherry blossoms, the veranda, the festival, the riverside, the beach, a shrine in autumn leaves and a snowy day) and lines in four languages, so it is the one to look at for scenes. If you do not want them, delete the folders; later updates will not put them back.
 
 When a theme has its own background image (`bg_image`), its background is remembered separately: a picture you chose under another theme does not replace it, and a picture you pick with «Appearance › Background image» while this theme is active applies to this theme only.
 

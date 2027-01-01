@@ -1,9 +1,0 @@
-﻿; Lines for the yukata girl: one per line, said in turn when you click the right side of the idle screen (which also changes the scene). Lines starting with a semicolon are notes.
-Welcome back! What shall we watch today?
-Summer means yukata. Does it suit me?
-Let's go somewhere else. Click me again.
-Want some watermelon? It's best while watching.
-There are fireworks tonight. Shall we watch together?
-Drop a video here and it will play.
-Ramune has to be ice cold!
-Give your eyes a rest now and then.
