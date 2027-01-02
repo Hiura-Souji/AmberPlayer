@@ -174,7 +174,7 @@ The theme is applied right away (the light variant if you are using a light them
 
 ## Getting more themes
 
-«Right-click › Appearance › Custom themes › Get more themes…» opens the theme library: the list of themes is on the left, and the preview image, author and description are on the right. Pick one and press "Install and apply"; themes you already have are marked with a check. When there are many themes, type in the search box above the list to filter it (by name, author, tag or description; separate several words with spaces). The Up and Down keys in the search box move the selection.
+«Right-click › Appearance › Custom themes › Get more themes…» opens the theme library: the list of themes is on the left, and the preview image, author and description are on the right. Pick one and press "Install and apply"; themes you already have are marked with a check. When there are many themes, type in the search box above the list to filter it (by name, author, tag or description; separate several words with spaces). The Up and Down keys in the search box move the selection. A name too long for the list shows in full when you rest the pointer on its row; on the right, the name, author, tags and description take as many lines as they need, and you can scroll with the wheel when they are long.
 
 ![Get more themes: search at the top, the list on the left, preview and description on the right](themelib)
 

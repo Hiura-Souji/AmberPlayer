@@ -99,6 +99,11 @@
 </table>
 
 <p align="center">
+  <img src="docs/manual/img/themelib.png" width="90%" alt="Get more themes: search and list on the left, preview and description on the right"><br>
+  Get more themes: browse the theme library inside the player, type to search, install with one click
+</p>
+
+<p align="center">
   <img src="docs/manual/img/festival.png" width="90%" alt="Festive logos"><br>
   During holidays, the logo on the idle screen changes to a festive version
 </p>
@@ -133,7 +138,7 @@ Amber Player aims for the best of both:
 | 🔴 **Danmaku** | Bullet comments from Bahamut Anime, Bilibili, niconico and YouTube chat replay; local danmaku files load automatically |
 | 🎨 **Many looks** | Amber-chan, ACG Frosted, PotPlayer, Modern X, IINA, Windows Media Player, YouTube, Bilibili, Apple and more; the control bar layout changes with the theme |
 | 🧡 **Amber-chan, the mascot** | She stands on the main screen of her own theme: click her and she changes outfit and says a line, and on holidays she dresses for the occasion. She also appears in About and the welcome setup, and can be turned off |
-| 🖌️ **Theme maker and theme library** | Build your own theme in Preferences: colors, background, frosted glass, a character, several scenes and lines, then export it as a theme pack; or install themes that others share from the [theme library on GitHub](https://github.com/Hiura-Souji/AmberPlayer-Themes) with one click. Cat ears, fox ears, rabbit ears and Seasons are bundled |
+| 🖌️ **Theme maker and theme library** | Build your own theme in Preferences: colors, background, frosted glass, a character, several scenes and lines, then export it as a theme pack; or browse the [theme library on GitHub](https://github.com/Hiura-Souji/AmberPlayer-Themes) inside the player, search it, look at the previews and install a theme with one click. Cat ears, fox ears, rabbit ears and Seasons are bundled |
 | 🤖 **AI control interface (MCP)** | Off by default. When on, an AI assistant that supports MCP (Claude, Codex, Gemini and others) can operate the player directly: playback, seeking, opening files, playlist, tracks. Local connections only |
 | 🎵 **Music page** | Large cover art and synced lyrics (`.lrc` or embedded, bilingual supported); click a line to jump to it; lyrics with word timing fill in word by word, karaoke style |
 | ⬇️ **Download online video/audio** | Paste a URL to save video or music: queued parallel downloads, quality and format choice, MP3 conversion, subtitles, playlists (yt-dlp) |
