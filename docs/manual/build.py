@@ -112,12 +112,13 @@ def build(code):
 
     used, missing = {}, []
     def img(m):
-        f = HERE / "img" / f"{m.group(2)}.png"
-        if not f.exists():
+        # 先找 PNG，沒有再找 JPG（背景是插圖的截圖存 JPG 比較小）
+        f = next((c for c in (HERE / "img" / f"{m.group(2)}{ext}" for ext in (".png", ".jpg")) if c.exists()), None)
+        if f is None:
             missing.append(f"{m.group(2)}.png")
             return ""
         name = used.setdefault(f, f.name)
-        if L["jpeg"] and name == f.name:
+        if L["jpeg"] and name == f.name and f.suffix == ".png":
             name = used[f] = picture(f, WORK / "img")
         return f'<div class="fig"><img src="img/{name}" alt="{m.group(1)}"><div>{m.group(1)}</div></div>'
 

@@ -83,6 +83,8 @@ In «Preferences › Appearance & window › Festive logo and outfit» you can c
 
 «Preferences › Theme maker» (or «Right-click › Appearance › Custom themes › Make a theme…») lets you build a theme without writing a settings file. Every change shows at once and is saved at the same time.
 
+![The Theme maker page in Preferences](prefs_thememaker)
+
 - The "Theme maker (basics)" page: theme name, which theme it is based on, accent color, background image, frosted glass and its tint strength, control bar style, idle screen style, floating control bar, and corner radius.
 - The "Theme maker (characters)" page: scenes, the character and her lines, the small character on an empty playlist, and the theme icon (see "Characters, scenes and lines" below).
 - The "Theme maker (colors)" page: the colors of each part of the control bar, the panels and the idle screen, 16 items in all. An item that shows "Theme default" is not set and follows the base theme; press "Default" to clear a color you set.
@@ -102,6 +104,8 @@ The result is `portable_config\themes\<theme name>\theme.ini` (`theme_light.ini`
 ## Characters, scenes and lines
 
 A custom theme can have its own character that changes picture and talks, like the built-in Amber-chan. Everything is set with buttons on the "Theme maker (characters)" page, and the pictures you choose are copied into the theme folder:
+
+![The Seasons theme: one theme with seven scenes; a click switches to the next one and shows a line](theme_seasons_light)
 
 | Item | Description |
 |---|---|
@@ -170,7 +174,9 @@ The theme is applied right away (the light variant if you are using a light them
 
 ## Getting more themes
 
-«Right-click › Appearance › Custom themes › Get more themes…» opens the theme library: the list of themes is on the left, and the preview image, author and description are on the right. Pick one and press "Install and apply"; themes you already have are marked with a check.
+«Right-click › Appearance › Custom themes › Get more themes…» opens the theme library: the list of themes is on the left, and the preview image, author and description are on the right. Pick one and press "Install and apply"; themes you already have are marked with a check. When there are many themes, type in the search box above the list to filter it (by name, author, tag or description; separate several words with spaces). The Up and Down keys in the search box move the selection.
+
+![Get more themes: search at the top, the list on the left, preview and description on the right](themelib)
 
 The library lives on GitHub ([AmberPlayer-Themes](https://github.com/Hiura-Souji/AmberPlayer-Themes)), so you can browse it in a web browser too. The list and the preview images are downloaded first; a theme pack is downloaded only when you install it, and it goes through the same checks as a pack dragged onto the window.
 
