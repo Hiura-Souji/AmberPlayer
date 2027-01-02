@@ -533,7 +533,142 @@ fn own_list_as(h: HWND, mark: isize) {
         }
         let row = (text_h + sc(6, d)).max(sc(18, d));
         SendMessageW(h, LB_SETITEMHEIGHT, 0, row as isize);
+        // 一列放不下的字：滑鼠移上去用提示顯示完整的
+        SetWindowSubclass(h, Some(list_tip_proc), LIST_TIP_SUBCLASS, 0);
     }
+}
+
+// ───────────── 清單：一列放不下的字，滑鼠移上去用提示顯示完整的 ─────────────
+
+/// 清單每一列的字左右各留多少（96 DPI 的像素）；畫的時候和判斷「放不下」都用這兩個數字
+const LIST_PAD_L: i32 = 9;
+const LIST_PAD_R: i32 = 4;
+const LIST_TIP_SUBCLASS: usize = 0x4C54;
+
+thread_local! {
+    /// 清單 → （提示視窗, 現在處理到第幾列；-1＝不在任何一列上）
+    static LIST_TIPS: std::cell::RefCell<std::collections::HashMap<isize, (isize, i32)>> = std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// 寬 row_w 的一列，字有多少空間可以畫
+fn list_text_room(row_w: i32, dpi: u32) -> i32 {
+    row_w - sc(LIST_PAD_L, dpi) - sc(LIST_PAD_R, dpi)
+}
+
+/// 這一列的字是不是被切掉了（畫的時候結尾變成「…」）：是的話回傳完整的字和這一列的位置
+unsafe fn list_row_cut(h: HWND, row: usize) -> Option<(String, RECT)> {
+    let cap = SendMessageW(h, LB_GETTEXTLEN, row, 0);
+    if cap <= 0 {
+        return None;
+    }
+    let mut buf = vec![0u16; cap as usize + 1];
+    let n = SendMessageW(h, LB_GETTEXT, row, buf.as_mut_ptr() as isize).min(cap);
+    let mut r: RECT = std::mem::zeroed();
+    if n <= 0 || SendMessageW(h, LB_GETITEMRECT, row, &mut r as *mut _ as isize) == LB_ERR as isize {
+        return None;
+    }
+    let dc = GetDC(h);
+    if dc.is_null() {
+        return None;
+    }
+    let font = SendMessageW(h, WM_GETFONT, 0, 0) as HFONT;
+    let old = if font.is_null() { null_mut() } else { SelectObject(dc, font as _) };
+    let mut m = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+    DrawTextW(dc, buf.as_ptr(), n as i32, &mut m, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX | DT_CALCRECT);
+    if !old.is_null() {
+        SelectObject(dc, old);
+    }
+    ReleaseDC(h, dc);
+    (m.right - m.left > list_text_room(r.right - r.left, dpi_of(h))).then(|| (String::from_utf16_lossy(&buf[..n as usize]), r))
+}
+
+/// 顯示（或收起）清單的提示，放在那一列的正下方、對齊文字。回傳提示視窗（第一次用到才建立）
+unsafe fn list_tip_track(mut tw: HWND, h: HWND, show: Option<(String, RECT)>) -> HWND {
+    if tw.is_null() {
+        if show.is_none() {
+            return tw;
+        }
+        tw = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, null(), WS_POPUP | TTS_NOPREFIX | TTS_ALWAYSTIP, 0, 0, 0, 0, h, null_mut(), null_mut(), null());
+        let mut ti: TTTOOLINFOW = std::mem::zeroed();
+        ti.cbSize = std::mem::size_of::<TTTOOLINFOW>() as u32;
+        // TTF_TRANSPARENT：提示蓋到下面幾列時，滑鼠訊息照樣交給清單，不會被提示擋住
+        ti.uFlags = TTF_TRACK | TTF_ABSOLUTE | TTF_TRANSPARENT;
+        ti.hwnd = h;
+        ti.uId = 1;
+        let empty = w(" ");
+        ti.lpszText = empty.as_ptr() as *mut u16;
+        SendMessageW(tw, TTM_ADDTOOLW, 0, &ti as *const _ as isize);
+        // 非常長的字：超過這個寬度就換行，不會一行拉到螢幕外面
+        SendMessageW(tw, TTM_SETMAXTIPWIDTH, 0, sc(460, dpi_of(h)) as isize);
+        skin_control(tw);
+        // 深色主題時提示也用深色（不指定的話是系統預設的淺色底）
+        SetWindowTheme(tw, w(if pal().dark { "DarkMode_Explorer" } else { "Explorer" }).as_ptr(), null());
+        // 用清單自己的字型：字的樣子和清單一致，清單顯示得出來的字提示也一定顯示得出來
+        let font = SendMessageW(h, WM_GETFONT, 0, 0);
+        if font != 0 {
+            SendMessageW(tw, WM_SETFONT, font as usize, 1);
+        }
+    }
+    let mut ti: TTTOOLINFOW = std::mem::zeroed();
+    ti.cbSize = std::mem::size_of::<TTTOOLINFOW>() as u32;
+    ti.hwnd = h;
+    ti.uId = 1;
+    let Some((label, r)) = show else {
+        SendMessageW(tw, TTM_TRACKACTIVATE, 0, &ti as *const _ as isize);
+        return tw;
+    };
+    let text = w(&label);
+    ti.lpszText = text.as_ptr() as *mut u16;
+    SendMessageW(tw, TTM_UPDATETIPTEXTW, 0, &ti as *const _ as isize);
+    let d = dpi_of(h);
+    let mut pt = POINT { x: r.left + sc(LIST_PAD_L - 3, d), y: r.bottom + sc(2, d) };
+    ClientToScreen(h, &mut pt);
+    SendMessageW(tw, TTM_TRACKPOSITION, 0, ((pt.y as u16 as isize) << 16) | (pt.x as u16 as isize));
+    SendMessageW(tw, TTM_TRACKACTIVATE, 1, &ti as *const _ as isize);
+    tw
+}
+
+/// 滑鼠現在在第 row 列（-1＝不在任何一列上）：換了一列才重新判斷要不要顯示提示
+unsafe fn list_tip_at(h: HWND, row: i32) {
+    let (tip, last) = LIST_TIPS.with(|m| m.borrow().get(&(h as isize)).copied()).unwrap_or((0, -2));
+    if row == last {
+        return;
+    }
+    let show = if row >= 0 { list_row_cut(h, row as usize) } else { None };
+    let tip = list_tip_track(tip as HWND, h, show);
+    LIST_TIPS.with(|m| m.borrow_mut().insert(h as isize, (tip as isize, row)));
+}
+
+/// 先收起來（點了、捲了、按了鍵）：滑鼠還在同一列的話不再跳出來，換一列才會
+unsafe fn list_tip_hide(h: HWND) {
+    if let Some((tip, row)) = LIST_TIPS.with(|m| m.borrow().get(&(h as isize)).copied()) {
+        let tip = list_tip_track(tip as HWND, h, None);
+        LIST_TIPS.with(|m| m.borrow_mut().insert(h as isize, (tip as isize, row)));
+    }
+}
+
+unsafe extern "system" fn list_tip_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT {
+    match msg {
+        WM_MOUSEMOVE => {
+            // 高位字不是 0＝游標不在任何一列上（清單下面的空白）
+            let hit = SendMessageW(h, LB_ITEMFROMPOINT, 0, lp) as u32;
+            list_tip_at(h, if hit >> 16 == 0 { (hit & 0xffff) as i32 } else { -1 });
+            let mut tme = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
+            TrackMouseEvent(&mut tme);
+        }
+        WM_MOUSELEAVE => list_tip_at(h, -1),
+        WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MOUSEWHEEL | WM_VSCROLL | WM_KEYDOWN => list_tip_hide(h),
+        WM_NCDESTROY => {
+            if let Some((tip, _)) = LIST_TIPS.with(|m| m.borrow_mut().remove(&(h as isize))) {
+                if tip != 0 {
+                    DestroyWindow(tip as HWND);
+                }
+            }
+            RemoveWindowSubclass(h, Some(list_tip_proc), LIST_TIP_SUBCLASS);
+        }
+        _ => {}
+    }
+    DefSubclassProc(h, msg, wp, lp)
 }
 
 /// 自己畫清單方塊的一列：選取列用主題的選取底色（圓角）加左側強調色細條。
@@ -585,7 +720,7 @@ unsafe fn draw_list_item(di: &DRAWITEMSTRUCT, paths: bool) {
     if n <= 0 {
         return;
     }
-    let mut tr_ = RECT { left: r.left + sc(9, d), top: r.top, right: r.right - sc(4, d), bottom: r.bottom };
+    let mut tr_ = RECT { left: r.left + sc(LIST_PAD_L, d), top: r.top, right: r.right - sc(LIST_PAD_R, d), bottom: r.bottom };
     SetBkMode(dc, TRANSPARENT as _);
     SetTextColor(dc, if di.itemState & ODS_DISABLED != 0 { p.dim } else { p.text });
     // 路徑清單：放不下時省略中間的資料夾、保留檔名；其他清單省略結尾
@@ -1400,6 +1535,16 @@ unsafe fn draw_trackbar(cd: &NMCUSTOMDRAW) -> LRESULT {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn list_rows_leave_the_same_margins_when_drawn_and_when_measured() {
+        // 250 寬的一列（96 DPI）：左邊 9、右邊 4，字有 237 可以用；剛好 237 不算被切掉，多 1 就算
+        assert_eq!(list_text_room(250, 96), 237);
+        // 放大到 200%：留白跟著放大
+        assert_eq!(list_text_room(500, 192), 500 - 18 - 8);
+        // 很窄的清單不會算出比列寬還大的空間
+        assert!(list_text_room(10, 96) < 10);
+    }
 
     #[test]
     fn new_dialogs_stack_on_the_window_that_opened_them() {
