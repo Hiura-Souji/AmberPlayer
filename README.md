@@ -78,6 +78,22 @@
     <td align="center">琥珀娘主題：看板娘站在主畫面上，點她會換穿搭</td>
     <td align="center">偏好設定：左邊分類、上面搜尋，也能換回傳統版面</td>
   </tr>
+  <tr>
+    <td width="50%"><img src="docs/manual/img/theme_seasons_dark.jpg" alt="季節風物詩主題：深色版的櫻花步道"></td>
+    <td width="50%"><img src="docs/manual/img/theme_seasons_light.jpg" alt="季節風物詩主題：淺色版的楓紅神社，人物說了一句話"></td>
+  </tr>
+  <tr>
+    <td align="center">「季節風物詩」主題：一個主題七個場景，深色版是夜晚</td>
+    <td align="center">在待機畫面點一下就換下一個場景、說一句話（淺色版是白天）</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/manual/img/theme_kitsune.jpg" alt="狐耳娘主題"></td>
+    <td width="50%"><img src="docs/manual/img/prefs_thememaker.png" alt="偏好設定的主題製作頁"></td>
+  </tr>
+  <tr>
+    <td align="center">隨附貓耳娘、狐耳娘、兔耳娘主題，更多主題可以從主題庫安裝</td>
+    <td align="center">主題製作：在偏好設定裡直接做自己的主題，匯出主題包分享</td>
+  </tr>
 </table>
 
 <p align="center">
@@ -115,6 +131,8 @@ mpv 的畫質和格式支援是頂級的，但它幾乎沒有介面，所有設�
 | 🔴 **彈幕** | 動畫瘋、B 站、niconico、YouTube 聊天室重播，本機彈幕檔自動載入 |
 | 🎨 **多種外觀** | 琥珀娘、ACG 磨砂、PotPlayer、Modern X、IINA、Windows 媒體播放器、YouTube、B 站、Apple 等，控制列版型跟著變 |
 | 🧡 **看板娘「琥珀娘」** | 專屬主題的主畫面上站著琥珀娘，點她會換穿搭、說一句話，節日還會換上節慶服裝；「關於」和歡迎設定也看得到她，不喜歡可以關掉 |
+| 🖌️ **主題製作與主題庫** | 在偏好設定裡直接做自己的主題：顏色、背景、磨砂、看板人物、好幾個場景和台詞，做好可以匯出成主題包；也能從 [GitHub 主題庫](https://github.com/Hiura-Souji/AmberPlayer-Themes)按一下安裝別人分享的主題。隨附貓耳娘、狐耳娘、兔耳娘、季節風物詩 |
+| 🤖 **AI 操作接口（MCP）** | 預設關。打開後，支援 MCP 的 AI 助理（Claude、Codex、Gemini 等）可以直接操作播放器：播放、跳轉、開啟檔案、播放清單、音軌字幕；只限本機連線 |
 | 🎵 **音樂播放頁** | 大封面、同步歌詞（`.lrc` 或內嵌歌詞，支援雙語），點歌詞就跳到那一句；有逐字時間的歌詞會像卡拉 OK 一樣逐字跑色 |
 | ⬇️ **下載網路影音** | 貼上網址就能把影片或音樂存到電腦：排隊同時下載、選畫質與格式、轉 MP3、字幕、播放清單（yt-dlp） |
 | 🗂️ **媒體櫃** | 把影片資料夾整理成電影、影集的牆面，自動併集數，記得看到哪裡，一鍵接著看下一集 |

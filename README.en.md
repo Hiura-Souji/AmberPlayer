@@ -80,6 +80,22 @@
     <td align="center">The Amber-chan theme: the mascot stands on the main screen and changes outfit when clicked</td>
     <td align="center">Preferences: categories on the left, search at the top; the classic layout is still available</td>
   </tr>
+  <tr>
+    <td width="50%"><img src="docs/manual/img/theme_seasons_dark.jpg" alt="The Seasons theme: the cherry-blossom path in the dark version"></td>
+    <td width="50%"><img src="docs/manual/img/theme_seasons_light.jpg" alt="The Seasons theme: the maple shrine in the light version, with the character saying a line"></td>
+  </tr>
+  <tr>
+    <td align="center">The Seasons theme: one theme with seven scenes; the dark version is night</td>
+    <td align="center">Click the idle screen to switch to the next scene and hear a line (the light version is daytime)</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/manual/img/theme_kitsune.jpg" alt="The fox-ear theme"></td>
+    <td width="50%"><img src="docs/manual/img/prefs_thememaker.png" alt="The Theme maker page in Preferences"></td>
+  </tr>
+  <tr>
+    <td align="center">Cat-ear, fox-ear and rabbit-ear themes are bundled; more can be installed from the theme library</td>
+    <td align="center">Theme maker: build your own theme in Preferences and export it as a theme pack to share</td>
+  </tr>
 </table>
 
 <p align="center">
@@ -117,6 +133,8 @@ Amber Player aims for the best of both:
 | 🔴 **Danmaku** | Bullet comments from Bahamut Anime, Bilibili, niconico and YouTube chat replay; local danmaku files load automatically |
 | 🎨 **Many looks** | Amber-chan, ACG Frosted, PotPlayer, Modern X, IINA, Windows Media Player, YouTube, Bilibili, Apple and more; the control bar layout changes with the theme |
 | 🧡 **Amber-chan, the mascot** | She stands on the main screen of her own theme: click her and she changes outfit and says a line, and on holidays she dresses for the occasion. She also appears in About and the welcome setup, and can be turned off |
+| 🖌️ **Theme maker and theme library** | Build your own theme in Preferences: colors, background, frosted glass, a character, several scenes and lines, then export it as a theme pack; or install themes that others share from the [theme library on GitHub](https://github.com/Hiura-Souji/AmberPlayer-Themes) with one click. Cat ears, fox ears, rabbit ears and Seasons are bundled |
+| 🤖 **AI control interface (MCP)** | Off by default. When on, an AI assistant that supports MCP (Claude, Codex, Gemini and others) can operate the player directly: playback, seeking, opening files, playlist, tracks. Local connections only |
 | 🎵 **Music page** | Large cover art and synced lyrics (`.lrc` or embedded, bilingual supported); click a line to jump to it; lyrics with word timing fill in word by word, karaoke style |
 | ⬇️ **Download online video/audio** | Paste a URL to save video or music: queued parallel downloads, quality and format choice, MP3 conversion, subtitles, playlists (yt-dlp) |
 | 🗂️ **Media library** | Turns your video folders into a wall of movies and series, groups episodes, remembers where you stopped, and continues with the next episode in one click |
