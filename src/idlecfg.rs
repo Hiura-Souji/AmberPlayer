@@ -26,6 +26,8 @@ pub struct IdleCfg {
     /// 自己帶背景圖的自訂主題各有一格（主題檔名, 圖片路徑）；idle.ini 裡寫成 background_image@檔名=
     pub theme_backgrounds: Vec<(String, String)>,
     pub background_dim: i32,
+    /// 待機畫面要不要列出最近播放（idle.ini 寫 recent=none 就不列；紀錄本身還在）
+    pub recent: bool,
 }
 
 pub fn path() -> PathBuf {
@@ -118,7 +120,10 @@ background_image=\r\n\
 ; 琥珀娘主題用的背景圖片（這個主題有自己配的背景，所以另外記；留空＝用主題配的那一張，主題沒配就是光暈）\r\n\
 mascot_background_image=\r\n\
 ; 背景圖片變暗（0～90 %），讓文字比較清楚\r\n\
-background_dim=30\r\n";
+background_dim=30\r\n\
+\r\n\
+; 最近播放清單；none＝待機畫面不列出來（紀錄還在，右鍵選單的「最近播放」看得到）\r\n\
+recent=\r\n";
 
 /// 圖片路徑：絕對路徑照用；相對路徑以 idle.ini 所在的 portable_config 為準（找不到再試程式資料夾）；
 /// 也可以用 mpv 的寫法 ~~/（＝portable_config）
@@ -159,7 +164,7 @@ fn portable(p: &str) -> String {
 }
 
 fn parse(text: &str) -> IdleCfg {
-    let mut c = IdleCfg { logo_scale: 100, title_size: 100, background_dim: 30, ..Default::default() };
+    let mut c = IdleCfg { logo_scale: 100, title_size: 100, background_dim: 30, recent: true, ..Default::default() };
     let opt = |v: &str| -> Option<String> {
         let v = v.trim().trim_matches('"');
         if v.is_empty() {
@@ -190,6 +195,7 @@ fn parse(text: &str) -> IdleCfg {
             "background_image" => c.background_image = opt(v).filter(|s| !s.is_empty()).map(|p| resolve(&p)),
             "mascot_background_image" => c.mascot_background_image = opt(v).filter(|s| !s.is_empty()).map(|p| resolve(&p)),
             "background_dim" => c.background_dim = v.parse().unwrap_or(30).clamp(0, 90),
+            "recent" => c.recent = !v.trim_matches('"').eq_ignore_ascii_case("none"),
             _ if k.starts_with(THEME_BG) => {
                 if let Some(p) = opt(v).filter(|s| !s.is_empty()) {
                     c.theme_backgrounds.push((k[THEME_BG.len()..].to_string(), resolve(&p)));
@@ -522,6 +528,20 @@ pub fn edit_file() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_recent_list_is_shown_unless_idle_ini_turns_it_off() {
+        // 沒寫、留空、恢復預設後的範本：都照常顯示
+        assert!(parse("").recent);
+        assert!(parse("recent=\r\n").recent);
+        assert!(parse(TEMPLATE).recent);
+        // 寫 none（大小寫、引號都可以）才不顯示
+        assert!(!parse("recent=none").recent);
+        assert!(!parse("title=abc\r\nrecent = \"None\"\r\n").recent);
+        // 設定畫面關掉再打開：寫回空白，又顯示了
+        assert!(parse(&set_in(&set_in(TEMPLATE, "recent", "none"), "recent", "")).recent);
+        assert!(!parse(&set_in(TEMPLATE, "recent", "none")).recent);
+    }
 
     #[test]
     fn mascot_theme_has_its_own_background_slot() {

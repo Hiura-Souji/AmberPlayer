@@ -37,6 +37,23 @@ If you prefer not to use them, turn them off in «Preferences › Controls & key
 
 ![Mouse wheel setting](prefs_wheel)
 
+## Choosing what the mouse buttons do
+
+«Preferences › Controls & keys» lets you pick an action for four mouse buttons:
+
+| Button | Default |
+|---|---|
+| Left click | Follow key settings; the bundled settings bind nothing, so nothing happens |
+| Middle button (wheel click) | Follow key settings, which is mute |
+| Side button (back), Side button (forward) | Follow key settings, which is previous and next |
+
+Actions you can pick: Play / pause, Toggle fullscreen, Mute, Previous, Next, Rewind 5 s, Forward 5 s, Previous chapter, Next chapter, Screenshot, Playlist, Always on top.
+
+- Once **Left click** has an action, the player waits about 0.3 seconds after the click to make sure it is not a double click, so double-click fullscreen keeps working; drags and gestures do not count as a click. If input.conf binds the left button to something, the action picked here replaces it.
+- With "Follow key settings (input.conf)" the middle and side buttons do what input.conf says; once you pick an action, this setting wins. While [[Ctrl]], [[Shift]] or [[Alt]] is held, input.conf still decides.
+
+![Mouse button settings](prefs_mouse)
+
 ## Window
 
 - **Mini mode** [[Ctrl+M]]: shrinks the player into a screen corner and keeps it on top, handy for watching while working.

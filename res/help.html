@@ -202,6 +202,7 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <li><strong>懸浮控制列</strong>：全螢幕或懸浮模式時，滑鼠移到畫面底部才出現，不會擋住畫面；進度條縮圖顯示在控制列上方。</li>
 <li><strong>跳過片頭片尾</strong>：章節名稱是 OP／ED／片頭／片尾時自動跳過；沒有章節時可「略過 85 秒」。</li>
 <li><strong>滑鼠手勢</strong>：左右拖曳快轉倒轉、上下拖曳調音量；雙擊畫面左右兩側 ±10 秒，雙擊中間全螢幕。</li>
+<li><strong>滑鼠按鍵</strong>（«偏好設定 › 操作與快捷鍵»）：左鍵點一下、中鍵、兩個側鍵可以各指定一個動作（播放／暫停、全螢幕、靜音、上一個、下一個、截圖…）。預設照按鍵設定（input.conf；隨附的設定沒有給左鍵指定動作）。左鍵點一下選了動作以後會等約 0.3 秒、確定不是雙擊才執行，雙擊全螢幕不受影響。</li>
 <li><strong>迷你模式</strong>（Ctrl+M）：縮成螢幕角落的小視窗、置頂、隱藏控制列。</li>
 <li><strong>單一執行個體</strong>：雙擊檔案時交給已開啟的播放器；檔案總管右鍵「加入播放清單」加到清單尾端。</li>
 <li><strong>工作列整合</strong>：工作列按鈕顯示播放進度，縮圖預覽有上一個、倒轉、停止、播放、快轉、下一個、全螢幕按鈕。</li>
@@ -445,7 +446,7 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <li>字幕、檔名規則、SponsorBlock、限速、清單範圍、額外參數等在 «偏好設定 › 下載»。</li>
 <li>需要合併或轉檔時使用 FFmpeg，沒有的話第一次會詢問並自動下載（約 120 MB）。</li>
 <li>巴哈姆特動畫瘋不提供下載。</li>
-<li><strong>無痕播放</strong>（«最近播放 › 無痕播放»）：不記錄最近播放、開過的網址、續播位置，也不使用已儲存的登入資料（Cookie）和動畫瘋帳號；無痕中另外登入的只用到關閉無痕為止，不會保存。標題列會顯示「無痕」。</li>
+<li><strong>無痕播放</strong>（«最近播放 › 無痕播放»）：不記錄最近播放、開過的網址、續播位置，也不使用已儲存的登入資料（Cookie）和動畫瘋帳號；無痕中另外登入的只用到關閉無痕為止，不會保存。標題列會顯示「無痕」。只是不想在待機畫面列出看過的影片，可以關掉 «偏好設定 › 待機畫面 › 顯示最近播放»（紀錄還在，右鍵選單看得到）。</li>
 <li><strong>DLNA</strong>：瀏覽區網媒體伺服器（NAS、Plex、Jellyfin…）。</li>
 <li><strong>投放到電視</strong>：把正在看的本機影片丟到 DLNA 電視或 Chromecast（含 Google TV、內建 Chromecast 的電視）。電視播不了的格式會自動轉檔，能不重新編碼就不重新編碼；顯示中的字幕會燒進畫面。轉檔用 FFmpeg，沒有時會自動下載。</li>
 <li><strong>網路攝影機／監視器</strong>：直接開 <code>rtsp://帳號:密碼@IP:554/路徑</code>（也支援 rtsps、rtmp、srt、udp）。預設低延遲、斷線自動重連（最多 5 次），密碼不會出現在標題和清單；連不上會說明原因（帳密錯、路徑錯、傳輸方式）。RTSP 傳輸方式（TCP／UDP）在偏好設定 › 網路串流。網址捷徑（.url）、檔案捷徑（.lnk）拖進來也能播；「檔案關聯」可以把 rtsp://、rtmp:// 等網址交給琥珀影音開啟。</li>
@@ -633,7 +634,7 @@ mark { background:var(--mark); color:inherit; border-radius:3px; }
 <p><strong>想用原本 mpv 的設定？</strong>
 直接把 <code>mpv.conf</code>、<code>input.conf</code>、<code>scripts\</code> 放進 <code>portable_config\</code>，或在「設定檔」選單指定外部資料夾。</p>
 <p><strong>不喜歡預設的字幕樣式？</strong>
-按 F5「偏好設定」調整，或編輯 <code>portable_config\mpv.conf</code> 裡 <code>sub-font</code>、<code>sub-color</code> 等設定；刪掉 <code>mpv.conf</code> 會恢復成預設值。</p>
+按 F5「偏好設定」調整（字幕大小可以在 «字幕 › 字幕樣式» 或右鍵 «字幕 › 字幕調整 › 字幕大小» 直接選），或編輯 <code>portable_config\mpv.conf</code> 裡 <code>sub-font</code>、<code>sub-color</code> 等設定；刪掉 <code>mpv.conf</code> 會恢復成預設值。</p>
 <hr />
 <h2 id="_20">致謝</h2>
 <p>琥珀影音建立在許多優秀的開源專案上，各元件依其原本的授權條款使用：</p>

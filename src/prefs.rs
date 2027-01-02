@@ -77,6 +77,24 @@ const fn it(key: &'static str, id: &'static str, kind: Kind) -> Item {
     Item { key, id, kind }
 }
 
+/// 滑鼠按鍵的動作（值要和 input::MOUSE_ACTIONS 一致，測試會檢查）。四顆鍵都一樣：預設照按鍵設定檔
+const MOUSE_ACTS: &[(&str, &str)] = &[
+    ("conf", "mo.mb_conf"),
+    ("none", "mo.mb_none"),
+    ("pause", "key.pause"),
+    ("fullscreen", "key.fullscreen"),
+    ("mute", "key.mute"),
+    ("prev", "key.prev"),
+    ("next", "key.next"),
+    ("seek_b5", "key.seek_b5"),
+    ("seek_f5", "key.seek_f5"),
+    ("chap_prev", "key.chap_prev"),
+    ("chap_next", "key.chap_next"),
+    ("shot", "key.shot"),
+    ("playlist", "key.playlist"),
+    ("ontop", "key.ontop"),
+];
+
 const AUTOLOAD: &[(&str, &str)] = &[("no", "pf.al.no"), ("exact", "pf.al.exact"), ("fuzzy", "pf.al.fuzzy"), ("all", "pf.al.all")];
 
 /// 一頁最多放幾項（測試會檢查）：再多就該拆成兩頁。超過視窗高度時分頁會出現垂直捲軸（滾輪也能捲）
@@ -303,6 +321,8 @@ const PAGES: &[(&str, &[Item])] = &[
         "pf.page.substyle",
         &[
             it("sub-font", "sub_font", Kind::Font),
+            // 和下面的滑桿是同一個選項（一個直接選、一個微調）；每一項的 key 不能重複，所以這裡寫成「選項|選項」
+            it("sub-font-size|sub-font-size", "sub_size_pick", Kind::Dynamic(sub_size_choices)),
             it("sub-font-size", "sub_size", Kind::Slider(20, 100, 1, "")),
             it("sub-color", "sub_color", Kind::Color),
             it("sub-outline-color|sub-border-color", "sub_border_color", Kind::Color),
@@ -475,6 +495,7 @@ const PAGES: &[(&str, &[Item])] = &[
             it("idle:hint_on", "ic_hint_on", Kind::Check("yes", "no")),
             it("idle:hint", "ic_hint", Kind::Text),
             it("idle:text_color", "ic_text_color", Kind::ColorOpt),
+            it("idle:recent", "ic_recent", Kind::Check("yes", "no")),
             it("idle:background_image", "ic_bg", Kind::Tiles),
             it("idle:background", "ic_bg_color", Kind::ColorOpt),
             it("idle:background_dim", "ic_bg_dim", Kind::Slider(0, 90, 1, "%")),
@@ -514,6 +535,10 @@ const PAGES: &[(&str, &[Item])] = &[
             it("app:wheel_mode", "wheel", Kind::Choice(&[("volume", "mo.wheel_volume"), ("seek", "mo.wheel_seek"), ("none", "mo.wheel_none")])),
             it("app:gestures", "gestures", Kind::Check("yes", "no")),
             it("app:hold_drag", "hold_drag", Kind::Check("yes", "no")),
+            it("app:mouse_left", "mouse_left", Kind::Choice(MOUSE_ACTS)),
+            it("app:mouse_mid", "mouse_mid", Kind::Choice(MOUSE_ACTS)),
+            it("app:mouse_back", "mouse_back", Kind::Choice(MOUSE_ACTS)),
+            it("app:mouse_fwd", "mouse_fwd", Kind::Choice(MOUSE_ACTS)),
             it("app:ime_bypass", "ime_bypass", Kind::Check("yes", "no")),
             it("app:hold_speed", "hold_speed", Kind::Check("yes", "no")),
             it("act:keys", "keys", Kind::Action(crate::menu::ID_KEYS)),
@@ -623,14 +648,14 @@ fn breaks(page_key: &str) -> &'static [usize] {
         "pf.page.audio" => &[3, 6],
         "pf.page.sub" => &[4],
         "pf.page.subfont" => &[3],
-        "pf.page.substyle" => &[2, 6],
+        "pf.page.substyle" => &[3, 7],
         "pf.page.ai" => &[6],
         "pf.page.dm" => &[5, 7],
         "pf.page.window" => &[5, 6],
         "pf.page.ui" => &[5, 8],
-        "pf.page.idle" => &[3, 7, 12, 15],
+        "pf.page.idle" => &[3, 7, 12, 13, 16],
         "pf.page.osd" => &[4, 6],
-        "pf.page.control" => &[3],
+        "pf.page.control" => &[3, 7],
         "pf.page.net" => &[1, 4],
         "pf.page.dl" => &[2],
         "pf.page.dl2" => &[3, 5],
@@ -1482,6 +1507,7 @@ fn app_value(key: &str) -> String {
         "wheel_mode" => crate::more::wheel_mode(),
         "gestures" => yn(crate::input::gestures_on()),
         "hold_drag" => yn(crate::input::hold_drag_on()),
+        "mouse_left" | "mouse_mid" | "mouse_back" | "mouse_fwd" => crate::input::mouse_action(&key["mouse_".len()..]).to_string(),
         "ime_bypass" => yn(crate::input::ime_bypass_on()),
         "hold_speed" => yn(crate::input::hold_on()),
         "pause_min" => yn(crate::feats::pause_minimize_on()),
@@ -2220,6 +2246,8 @@ fn idle_apply(row: usize) {
     let Some((key, kind, value)) = with(|p| p.rows.get(row).map(|r| (r.item.key, r.item.kind, row_value(r)))).flatten() else { return };
     let Some(k) = key.strip_prefix("idle:") else { return };
     match kind {
+        // 最近播放只有開關，沒有搭配的文字：關掉寫 none，開著留空
+        Kind::Check(..) if k == "recent" => crate::idlecfg::set("recent", if value == "yes" { "" } else { "none" }),
         // 「顯示」開關和它的文字（或圖片路徑）是一組：關掉寫 none，開著寫輸入框的內容（空白＝預設）
         Kind::Check(..) | Kind::Text | Kind::Image => idle_sync(k.strip_suffix("_on").unwrap_or(k)),
         Kind::Tiles => {
@@ -2383,6 +2411,12 @@ fn apply_page() {
                 "wheel_mode" => appcfg::set_ext("wheel_mode", v),
                 "gestures" => appcfg::set_ext("gestures", v),
                 "hold_drag" => appcfg::set_ext("hold_drag", v),
+                "mouse_left" | "mouse_mid" | "mouse_back" | "mouse_fwd" => {
+                    appcfg::set_ext(k, v);
+                    if k == "mouse_left" {
+                        crate::input::apply_left_binding(true);
+                    }
+                }
                 "ime_bypass" => {
                     appcfg::set_ext("ime_bypass", v);
                     crate::input::ime_sync();
@@ -2662,13 +2696,18 @@ unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                     let v = SendMessageW(ctl, TBM_GETPOS, 0, 0);
                     set_text(r.value_label, &format!("{v}{unit}"));
                 }
-                (r.item.key.starts_with("idle:") || r.item.key.starts_with("thm:")).then_some(i)
+                Some((i, r.item.key.starts_with("idle:") || r.item.key.starts_with("thm:")))
             })
             .flatten();
-            // 待機畫面、主題製作的滑桿：拉的時候就看得到效果
-            if let Some(i) = row {
-                idle_apply(i);
-                theme_apply(i);
+            match row {
+                // 待機畫面、主題製作的滑桿：拉的時候就看得到效果
+                Some((i, true)) => {
+                    idle_apply(i);
+                    theme_apply(i);
+                }
+                // 同一項另外有「直接選」的下拉：跟著顯示同一個值
+                Some((i, false)) => sync_twins(i),
+                None => {}
             }
             0
         }
@@ -2845,6 +2884,63 @@ unsafe fn draw_nav_item(di: &DRAWITEMSTRUCT) {
     DrawTextW(dc, buf.as_ptr(), len as i32, &mut tr_, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 }
 
+/// 字幕大小直接選的清單（右鍵選單也是這幾個）
+fn sub_size_choices() -> Vec<(String, String)> {
+    crate::feats::SUB_SIZES.iter().map(|v| (v.to_string(), crate::feats::sub_size_label(*v))).collect()
+}
+
+/// 下拉選單裡要選第幾項：值在清單裡就選它（數字 44 和 44.0 算同一個），不在就回傳 None（要用「自訂」那一項）
+fn pick_index(values: &[String], value: &str) -> Option<usize> {
+    values.iter().position(|v| same(v, value))
+}
+
+/// 同一個設定在這一頁有兩個控制項（下拉直接選＋滑桿微調）：其中一個改了，另一個跟著顯示同一個值
+fn sync_twins(row: usize) {
+    with(|p| {
+        let Some((name, value)) = p.rows.get(row).filter(|r| !r.item.key.contains(':')).map(|r| (r.name.clone(), row_value(r))) else { return };
+        for (i, r) in p.rows.iter_mut().enumerate() {
+            if i == row || r.name != name || r.item.key.contains(':') {
+                continue;
+            }
+            unsafe {
+                match r.item.kind {
+                    Kind::Slider(min, max, div, unit) => {
+                        let v = ((value.parse::<f64>().unwrap_or(min as f64 / div as f64) * div as f64).round() as i32).clamp(min, max);
+                        SendMessageW(r.ctrl, TBM_SETPOS, 1, v as isize);
+                        // 整條重畫：只畫圓鈕的話，連續換好幾次會在舊的位置留下殘影
+                        InvalidateRect(r.ctrl, null(), 1);
+                        set_text(r.value_label, &format!("{v}{unit}"));
+                    }
+                    Kind::Choice(_) | Kind::Dynamic(_) => {
+                        let listed = match r.item.kind {
+                            Kind::Choice(l) => l.len(),
+                            Kind::Dynamic(f) => f().len(),
+                            _ => 0,
+                        }
+                        .min(r.values.len());
+                        let sel = match pick_index(&r.values[..listed], &value) {
+                            Some(j) => j,
+                            None => {
+                                // 不在清單裡的值：放在最後的「自訂」那一項（已經有就換掉）
+                                if r.values.len() > listed {
+                                    SendMessageW(r.ctrl, CB_DELETESTRING, listed, 0);
+                                    r.values.truncate(listed);
+                                }
+                                let t = w(&format!("{}：{}", tr("pf.custom"), value));
+                                SendMessageW(r.ctrl, CB_ADDSTRING, 0, t.as_ptr() as isize);
+                                r.values.push(value.clone());
+                                listed
+                            }
+                        };
+                        SendMessageW(r.ctrl, CB_SETCURSEL, sel, 0);
+                    }
+                    _ => {}
+                }
+            }
+        }
+    });
+}
+
 fn on_row_command(h: HWND, row: usize, sub: u32, code: u32) {
     let Some((item, ctrl, color)) = with(|p| p.rows.get(row).map(|r| (r.item, r.ctrl, r.color))).flatten() else { return };
     let idle = item.key.starts_with("idle:");
@@ -2921,6 +3017,7 @@ fn on_row_command(h: HWND, row: usize, sub: u32, code: u32) {
         (Kind::Text | Kind::Image, 0) if thm && code == EN_KILLFOCUS => theme_apply(row),
         (Kind::Check(..), 0) if thm && code == BN_CLICKED => theme_apply(row),
         (Kind::Dynamic(_) | Kind::Choice(_), 0) if thm && code == CBN_SELCHANGE => theme_apply(row),
+        (Kind::Dynamic(_) | Kind::Choice(_), 0) if !idle && code == CBN_SELCHANGE => sync_twins(row),
         (Kind::Image, 1) => {
             if let Some(p) = crate::idlecfg::pick_image_file(h, "ic.pick_logo") {
                 set_text(ctrl, &crate::idlecfg::portable_path(&p));
@@ -2939,6 +3036,25 @@ fn on_row_command(h: HWND, row: usize, sub: u32, code: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mouse_button_choices_match_the_actions_the_player_knows() {
+        // 最前面兩項是「照按鍵設定」「不動作」，後面的每個動作播放器都認得，播放器認得的也都列在下拉裡
+        assert_eq!(MOUSE_ACTS[0].0, "conf");
+        assert_eq!(MOUSE_ACTS[1].0, "none");
+        let acts: Vec<&str> = MOUSE_ACTS[2..].iter().map(|(v, _)| *v).collect();
+        assert_eq!(acts, crate::input::MOUSE_ACTIONS);
+    }
+
+    #[test]
+    fn a_value_typed_with_decimals_still_finds_its_preset() {
+        let values: Vec<String> = ["28", "36", "44", "52"].iter().map(|v| v.to_string()).collect();
+        assert_eq!(pick_index(&values, "44"), Some(2));
+        assert_eq!(pick_index(&values, "44.000000"), Some(2));
+        // 不在清單裡的大小：沒有對應的項目（畫面上會放進「自訂」）
+        assert_eq!(pick_index(&values, "45"), None);
+        assert_eq!(pick_index(&values, ""), None);
+    }
 
     #[test]
     fn pages_fit_window() {

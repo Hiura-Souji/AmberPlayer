@@ -9,14 +9,14 @@ Press [[F5]] to open them. Categories are on the left; click one and its setting
 |---|---|---|
 | General | | Language, file associations, updates |
 | Playback & screenshots | | Remembering positions, when playback ends, looping, disc menus, screenshot format and folder |
-| Controls & keys | | Wheel, gestures, hold to speed up, shortcuts |
+| Controls & keys | | Wheel, gestures, mouse button actions, hold to speed up, shortcuts |
 | Video | Video, Filters, Decoders & passthrough, HDR & Dolby Vision | Upscaling, debanding, permanent filters, hardware decoding, audio passthrough, HDR output mode and brightness |
 | Audio | | Volume, channels, preferred languages, exclusive mode |
 | Subtitles | Subtitles, Dual subtitles, Online subs & fonts, Subtitle style | Language, encoding, secondary subtitle, subtitle search keys, auto-loading fonts, font and color |
 | AI & danmaku | AI subtitles & vocal removal, Danmaku | Spoken language, model, translated track, vocal removal model; danmaku opacity, text size, speed |
 | Appearance & window | Appearance, Window | Theme, font, interface size, festive logo and outfit, the mascot, preferences layout; border, always on top, how the control bar is shown |
 | Theme maker | Theme maker (basics), Theme maker (characters), Theme maker (colors) | Build your own theme: name, author, base theme, accent color, background and scenes, character and lines, theme icon, and the color of each part (see [Customizing the home screen and themes](custom)) |
-| Idle screen | | Logo, title, hint text and background image, with a preview at the top |
+| Idle screen | | Logo, title, hint text, whether to list recent files, and background image, with a preview at the top |
 | On-screen display | | Messages, time display, seek thumbnails, source info strip, format badges |
 | Network | | Quality, cache, proxy server, RTSP |
 | Downloads | Downloads (general), Downloads (more) | Simultaneous downloads, file names, subtitles, SponsorBlock, speed limit |

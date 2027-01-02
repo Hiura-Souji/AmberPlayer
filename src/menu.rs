@@ -298,6 +298,8 @@ pub const ID_CLEAN_CONF: u32 = 8634;
 const SHEET_BASE: u32 = 6870;
 const VIZ_BASE: u32 = 6800;
 const MARGIN_BASE: u32 = 6820;
+/// 字幕大小直接選（feats::SUB_SIZES）
+const SUBSIZE_BASE: u32 = 7770;
 const VR_BASE: u32 = 6830;
 const FSMON_BASE: u32 = 6840;
 const TRL_BASE: u32 = 6860;
@@ -983,6 +985,7 @@ fn build() -> M {
     sadj.add(ID_SDELAY_DN, &tr("menu.sdelay_dn"));
     sadj.add(ID_SDELAY_RST, &tr("menu.sdelay_rst"));
     sadj.sep();
+    sadj.sub(&tr("ss.menu"), sub_of(SUBSIZE_BASE, crate::feats::SUB_SIZES, crate::feats::sub_size(), &crate::feats::sub_size_label));
     sadj.add(ID_SSCALE_UP, &tr("menu.sscale_up"));
     sadj.add(ID_SSCALE_DN, &tr("menu.sscale_dn"));
     sadj.sep();
@@ -1916,6 +1919,7 @@ pub fn run(cmd: u32) {
         ID_MEDIAINFO => crate::feats::show_media_info(),
         ID_VR_OFF => crate::feats::set_vr(None),
         c if (VIZ_BASE..VIZ_BASE + crate::feats::VIZ.len() as u32).contains(&c) => crate::feats::choose_viz(crate::feats::VIZ[(c - VIZ_BASE) as usize].0),
+        c if (SUBSIZE_BASE..SUBSIZE_BASE + crate::feats::SUB_SIZES.len() as u32).contains(&c) => crate::feats::set_sub_size(crate::feats::SUB_SIZES[(c - SUBSIZE_BASE) as usize]),
         c if (MARGIN_BASE..MARGIN_BASE + crate::feats::MARGIN_MODES.len() as u32).contains(&c) => crate::feats::set_margin(crate::feats::MARGIN_MODES[(c - MARGIN_BASE) as usize]),
         c if (VR_BASE..VR_BASE + crate::feats::VR_MODES.len() as u32).contains(&c) => crate::feats::set_vr(Some((c - VR_BASE) as usize)),
         c if (FSMON_BASE..FSMON_BASE + 16).contains(&c) => crate::feats::set_fs_monitor((c - FSMON_BASE) as usize),

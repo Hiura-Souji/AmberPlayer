@@ -28,6 +28,215 @@ pub fn hold_drag_on() -> bool {
     crate::appcfg::ext_on("hold_drag", true)
 }
 
+/// 左鍵點一下的動作：放開後等到確定不是雙擊才執行
+pub const TIMER_CLICK: usize = 0x434C;
+/// 雙擊的判定時間之外再多等一點，免得和播放核心的判定只差一兩毫秒
+const CLICK_MARGIN_MS: u32 = 20;
+/// 動作剛執行完、系統才說這是雙擊（點得比較慢的雙擊）：在這段時間內把暫停還原
+const CLICK_UNDO_MS: u32 = 700;
+
+/// 滑鼠按鍵可以指定的動作（名稱和快捷鍵設定那張表相同）
+pub const MOUSE_ACTIONS: &[&str] = &["pause", "fullscreen", "mute", "prev", "next", "seek_b5", "seek_f5", "chap_prev", "chap_next", "shot", "playlist", "ontop"];
+
+/// 設定值整理成認得的那幾個；認不得的當成預設（照按鍵設定檔）
+fn normalize_mouse_action(v: &str) -> &'static str {
+    match v {
+        "none" => "none",
+        _ => MOUSE_ACTIONS.iter().find(|a| **a == v).copied().unwrap_or("conf"),
+    }
+}
+
+/// 偏好設定裡這顆滑鼠鍵的動作；button＝left（點一下）、mid、back、fwd。
+/// conf＝照按鍵設定檔（預設）、none＝不動作，其他是 MOUSE_ACTIONS 裡的動作
+pub fn mouse_action(button: &str) -> &'static str {
+    normalize_mouse_action(&crate::appcfg::ext(&format!("mouse_{button}"), "conf"))
+}
+
+/// 左鍵要不要改綁：回傳要綁給 MBTN_LEFT 的指令，None＝不用動。
+/// 偏好設定選了動作（或不動作）時，按鍵設定檔裡寫給左鍵的指令要讓開，不然點一下會做兩件事
+/// （設定檔寫 MBTN_LEFT cycle pause、這裡又選「播放／暫停」，就會暫停又馬上繼續）；
+/// 改回「照按鍵設定」時（changed）把設定檔寫的綁回去
+fn left_binding(act: &str, conf_cmd: Option<&str>, changed: bool) -> Option<String> {
+    if act != "conf" {
+        Some("ignore".into())
+    } else if changed {
+        Some(conf_cmd.filter(|c| !c.trim().is_empty()).unwrap_or("ignore").to_string())
+    } else {
+        None
+    }
+}
+
+/// 啟動時（changed＝false）和偏好設定改了左鍵的動作之後（changed＝true）呼叫
+pub fn apply_left_binding(changed: bool) {
+    let conf_cmd = if changed { crate::conf::bound_command("MBTN_LEFT") } else { None };
+    if let Some(cmd) = left_binding(mouse_action("left"), conf_cmd.as_deref(), changed) {
+        let _ = mpv().command(&["keybind", "MBTN_LEFT", &cmd]);
+    }
+}
+
+/// 這個設定值是不是一個要由這裡執行的動作（不是「照按鍵設定」也不是「不動作」）
+fn is_action(act: &str) -> bool {
+    !matches!(act, "conf" | "none")
+}
+
+fn run_mouse_action(act: &str) {
+    match act {
+        "none" | "conf" => {}
+        // 和空白鍵、播放鈕同一個動作；直接做，不繞播放核心（核心正忙時才不會慢半拍）
+        "pause" => crate::menu::play_pause(),
+        _ => {
+            if let Some(cmd) = crate::keys::action_command(act) {
+                mpv().cmd_str(cmd);
+            }
+        }
+    }
+}
+
+/// 放開後還要等多久：從按下算起滿一個雙擊時間（播放核心的雙擊也是從按下開始算）
+fn click_wait(dbl_ms: u32, held_ms: u32) -> u32 {
+    dbl_ms.saturating_sub(held_ms) + CLICK_MARGIN_MS
+}
+
+/// 播放核心判定雙擊的時間（input-doubleclick-time，預設 300 毫秒）。
+/// 只問核心一次就記下來：每點一下都問的話，核心正忙時整個介面會跟著等
+fn dbl_time() -> u32 {
+    static DBL_MS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    match DBL_MS.load(Ordering::Relaxed) {
+        0 => {
+            let v = mpv().get_f64("input-doubleclick-time").map(|v| v as u32).unwrap_or(300).clamp(100, 900);
+            DBL_MS.store(v, Ordering::Relaxed);
+            v
+        }
+        v => v,
+    }
+}
+
+/// 左鍵「點一下」的進度
+#[derive(Clone, Copy)]
+struct Click {
+    /// 這一次按下有機會算成點一下
+    armed: bool,
+    /// 已經放開，正在等是不是雙擊
+    pending: bool,
+    t0: u32,
+    x0: i32,
+    y0: i32,
+    /// 上一次執行「播放／暫停」的時間（0＝沒有）；慢的雙擊用它還原
+    fired: u32,
+}
+
+thread_local! {
+    static CLICK: Cell<Click> = const { Cell::new(Click { armed: false, pending: false, t0: 0, x0: 0, y0: 0, fired: 0 }) };
+    /// 中鍵、側鍵按下時由這裡處理了（bit 0＝中鍵、1＝側鍵後、2＝側鍵前）：放開也不送給播放核心
+    static MOUSE_OWN: Cell<u8> = const { Cell::new(0) };
+}
+
+/// 影片畫面上按下左鍵（dbl_msg＝系統說這一下是雙擊的第二下）。只做記錄，永遠回傳 false
+pub fn click_down(x: i32, y: i32, dbl_msg: bool) -> bool {
+    let mut c = CLICK.with(|c| c.get());
+    let now = unsafe { GetTickCount() };
+    if c.pending {
+        // 還在等的時候第二下來了：這是雙擊，第一下的動作不做
+        unsafe {
+            KillTimer(hvideo(), TIMER_CLICK);
+        }
+        c.pending = false;
+        c.armed = false;
+    } else if dbl_msg && c.fired != 0 && now.wrapping_sub(c.fired) < CLICK_UNDO_MS {
+        // 點得比較慢的雙擊：第一下已經暫停（或繼續）了，還原回去
+        c.fired = 0;
+        c.armed = false;
+        CLICK.with(|s| s.set(c));
+        crate::menu::play_pause();
+        return false;
+    } else {
+        c.armed = true;
+        c.t0 = now;
+        c.x0 = x;
+        c.y0 = y;
+    }
+    CLICK.with(|s| s.set(c));
+    false
+}
+
+/// 影片畫面上放開左鍵：沒拖動、沒變成手勢才算點一下，等確定不是雙擊再做動作。
+/// 要在 button() 之前呼叫（button 會把手勢狀態清掉）
+pub fn click_up(x: i32, y: i32) {
+    let mut c = CLICK.with(|c| c.get());
+    if !c.armed {
+        return;
+    }
+    c.armed = false;
+    let g = GEST.with(|g| g.get());
+    let plain = hold_still(if g.active { g.kind } else { 0 }, (x - c.x0, y - c.y0), sc(8, dpi_of(hvideo())));
+    // 光碟選單開著時左鍵是用來點選單的；同時按著 Ctrl／Shift／Alt 的交給按鍵設定
+    if plain && is_action(mouse_action("left")) && mouse_mods().is_empty() && !crate::disc::menu_active() {
+        let held = unsafe { GetTickCount() }.wrapping_sub(c.t0);
+        unsafe {
+            SetTimer(hvideo(), TIMER_CLICK, click_wait(dbl_time(), held), None);
+        }
+        c.pending = true;
+    }
+    CLICK.with(|s| s.set(c));
+}
+
+/// 這一下變成拖曳視窗了：不算點一下
+fn click_cancel() {
+    CLICK.with(|s| {
+        let mut c = s.get();
+        c.armed = false;
+        s.set(c);
+    });
+}
+
+/// 等完了，沒有第二下：執行左鍵點一下的動作
+pub fn click_tick() {
+    unsafe {
+        KillTimer(hvideo(), TIMER_CLICK);
+    }
+    let mut c = CLICK.with(|c| c.get());
+    if !c.pending {
+        return;
+    }
+    c.pending = false;
+    let act = mouse_action("left");
+    // 等的這段時間影片剛好播完回到待機：不做（不然「播放／暫停」會把它重新播一次）
+    let idle = app::is_idle();
+    c.fired = if act == "pause" && !idle { unsafe { GetTickCount() }.max(1) } else { 0 };
+    CLICK.with(|s| s.set(c));
+    if !idle {
+        run_mouse_action(act);
+    }
+}
+
+/// 中鍵、側鍵：偏好設定指定了動作就在這裡處理。回傳 true＝已處理，不要再送給播放核心
+pub fn mouse_button(button: &str, pressed: bool) -> bool {
+    let bit = match button {
+        "mid" => 1u8,
+        "back" => 2,
+        _ => 4,
+    };
+    if !pressed {
+        // 按下是誰處理的，放開就跟著誰（免得核心只收到一半）
+        return MOUSE_OWN.with(|s| {
+            let own = s.get() & bit != 0;
+            s.set(s.get() & !bit);
+            own
+        });
+    }
+    let act = mouse_action(button);
+    // 同時按著 Ctrl／Shift／Alt 的交給按鍵設定（例如 Ctrl+中鍵）
+    let own = act != "conf" && mouse_mods().is_empty();
+    MOUSE_OWN.with(|s| s.set(if own { s.get() | bit } else { s.get() & !bit }));
+    if own {
+        unsafe {
+            SetFocus(hvideo());
+        }
+        run_mouse_action(act);
+    }
+    own
+}
+
 /// 右鍵是不是由琥珀影音的選單接手（啟動時照按鍵設定決定）
 static RIGHT_MENU: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -1054,6 +1263,7 @@ pub fn hold_tick() {
         return;
     }
     GEST.with(|c| c.set(Gest { active: false, x0: 0, y0: 0, kind: 0, base: 0.0, target: 0.0, lx: 0, ly: 0 }));
+    click_cancel();
     unsafe {
         // 游標換成四向箭頭：看得出現在拖的是視窗
         SetCursor(LoadCursorW(std::ptr::null_mut(), IDC_SIZEALL));
@@ -1194,6 +1404,7 @@ pub fn begin_drag() {
     if app::is_fullscreen() || !down(VK_LBUTTON) || gesture_busy() || GEST.with(|g| g.get().active) {
         return;
     }
+    click_cancel();
     unsafe {
         ReleaseCapture();
         // SC_MOVE | HTCAPTION
@@ -1228,5 +1439,47 @@ mod tests {
         assert!(!hold_still(0, (0, -20), 8));
         assert!(!hold_still(1, (0, 0), 8));
         assert!(!hold_still(2, (3, 3), 8));
+    }
+
+    #[test]
+    fn a_single_click_waits_until_a_double_click_is_no_longer_possible() {
+        // 按了 90 毫秒放開：再等 210 毫秒（從按下算起滿 300）加一點餘裕
+        assert_eq!(click_wait(300, 90), 210 + CLICK_MARGIN_MS);
+        // 按得比雙擊時間還久：不用再等
+        assert_eq!(click_wait(300, 300), CLICK_MARGIN_MS);
+        assert_eq!(click_wait(300, 5000), CLICK_MARGIN_MS);
+    }
+
+    #[test]
+    fn mouse_buttons_keep_their_old_behaviour_until_an_action_is_chosen() {
+        // 沒設定、或設定檔裡寫了認不得的值：四顆鍵都照按鍵設定檔，和以前一樣
+        assert_eq!(normalize_mouse_action("conf"), "conf");
+        assert_eq!(normalize_mouse_action(""), "conf");
+        assert_eq!(normalize_mouse_action("whatever"), "conf");
+        assert_eq!(normalize_mouse_action("none"), "none");
+        assert_eq!(normalize_mouse_action("pause"), "pause");
+        assert_eq!(normalize_mouse_action("fullscreen"), "fullscreen");
+        assert!(is_action("pause") && !is_action("conf") && !is_action("none"));
+    }
+
+    #[test]
+    fn a_left_click_action_replaces_what_the_key_file_binds_to_the_left_button() {
+        // 選了動作：設定檔寫給左鍵的指令讓開（不然設定檔的暫停加上這裡的暫停＝暫停又馬上繼續）
+        assert_eq!(left_binding("pause", Some("cycle pause"), false).as_deref(), Some("ignore"));
+        assert_eq!(left_binding("pause", None, true).as_deref(), Some("ignore"));
+        // 選「不動作」：也讓開，點一下什麼都不做
+        assert_eq!(left_binding("none", Some("cycle pause"), true).as_deref(), Some("ignore"));
+        // 照按鍵設定：啟動時不去動它；從別的改回來時，把設定檔寫的綁回去（沒寫就是不動作）
+        assert_eq!(left_binding("conf", Some("cycle pause"), false), None);
+        assert_eq!(left_binding("conf", Some("cycle pause"), true).as_deref(), Some("cycle pause"));
+        assert_eq!(left_binding("conf", None, true).as_deref(), Some("ignore"));
+    }
+
+    #[test]
+    fn every_mouse_action_is_a_known_shortcut_action() {
+        for a in MOUSE_ACTIONS {
+            assert!(crate::keys::action_command(a).is_some(), "{a}");
+        }
+        assert!(crate::keys::action_command("no_such_action").is_none());
     }
 }

@@ -15,6 +15,10 @@ Toggle it in «Right-click › Recent files › Private playback», or press [[F
 | Saved site logins (cookies) | Not used; playback and downloads start from a logged-out state |
 | Saved Bahamut Anime account | Not used; Bahamut Anime plays as a guest (ads first) |
 
+## If you only want the idle screen to stop listing what you watched
+
+If private playback is more than you need, turn off «Preferences › Idle screen › Show the recent list»: the idle screen no longer lists what you watched and has no Resume button. The history itself is kept and still shows in «Right-click › Recent files»; to clear it, use «Right-click › Recent files › Clear recent files».
+
 ## You can still log in while private
 
 As in a private browser window, you can still log in to a site or to your Bahamut Anime account during private playback, and the login works immediately (member videos, high quality, downloads). The difference is that this login is **not saved**: turning private playback off or exiting the program logs you out, and the account you had saved before is not overwritten.

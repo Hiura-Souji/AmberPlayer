@@ -1249,6 +1249,8 @@ fn add_rs_keybinds() {
     // 右鍵是琥珀影音的選單時（使用者沒有另外指定右鍵做別的事），在影片上按右鍵由介面直接開選單：
     // 不用等播放核心轉一手，核心正忙（載入、畫面跟不上）時選單才不會晚一兩秒出現
     crate::input::set_right_menu(NO_UOSC.load(Ordering::Relaxed) || conf::right_is_menu(no_uosc()));
+    // 偏好設定指定了左鍵點一下的動作：設定檔裡寫給左鍵的指令讓開
+    crate::input::apply_left_binding(false);
     for (key, cmd) in [
         ("F5", "script-message rs-settings"),
         ("F6", "script-message rs-playlist"),
@@ -3423,6 +3425,11 @@ fn sync_mpv_child_visibility(idle: bool) {
     }
 }
 
+/// 現在是不是待機畫面（沒有在播放）。用的是已經記下來的狀態，不用問播放核心
+pub fn is_idle() -> bool {
+    STATE.with(|s| s.try_borrow().map(|s| s.idle).unwrap_or(false))
+}
+
 pub fn sync_child() {
     let idle = STATE.with(|s| s.try_borrow().map(|s| s.idle).unwrap_or(false));
     sync_mpv_child_visibility(idle);
@@ -3450,6 +3457,10 @@ unsafe extern "system" fn video_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         // 按住畫面不動一下：改成拖曳視窗
         WM_TIMER if wp == crate::input::TIMER_HOLD => {
             crate::input::hold_tick();
+            0
+        }
+        WM_TIMER if wp == crate::input::TIMER_CLICK => {
+            crate::input::click_tick();
             0
         }
         // 輸入法開始組字（主控台裡打中文）：先把組字框移到輸入列，再照預設處理
@@ -3503,12 +3514,15 @@ unsafe extern "system" fn video_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             0
         }
         WM_LBUTTONUP if crate::music::lbutton_up() => 0,
+        // 左鍵「點一下」的動作（偏好設定）：這裡只記錄按下，不會攔下訊息
+        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK if crate::input::click_down(x, y, msg == WM_LBUTTONDBLCLK) => 0,
         WM_LBUTTONDBLCLK if crate::input::side_double_click(x) => 0,
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
             crate::input::button("MBTN_LEFT", true, x, y);
             0
         }
         WM_LBUTTONUP => {
+            crate::input::click_up(x, y);
             crate::input::button("MBTN_LEFT", false, x, y);
             0
         }
@@ -3520,6 +3534,9 @@ unsafe extern "system" fn video_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             crate::input::button("MBTN_RIGHT", false, x, y);
             0
         }
+        // 中鍵、側鍵：偏好設定裡指定了動作就由那邊處理，沒有才照 input.conf
+        WM_MBUTTONDOWN | WM_MBUTTONDBLCLK if crate::input::mouse_button("mid", true) => 0,
+        WM_MBUTTONUP if crate::input::mouse_button("mid", false) => 0,
         WM_MBUTTONDOWN | WM_MBUTTONDBLCLK => {
             crate::input::button("MBTN_MID", true, x, y);
             0
@@ -3529,8 +3546,11 @@ unsafe extern "system" fn video_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             0
         }
         WM_XBUTTONDOWN | WM_XBUTTONDBLCLK | WM_XBUTTONUP => {
-            let name = if hiword(wp) == 1 { "MBTN_BACK" } else { "MBTN_FORWARD" };
-            crate::input::button(name, msg != WM_XBUTTONUP, x, y);
+            let back = hiword(wp) == 1;
+            let pressed = msg != WM_XBUTTONUP;
+            if !crate::input::mouse_button(if back { "back" } else { "fwd" }, pressed) {
+                crate::input::button(if back { "MBTN_BACK" } else { "MBTN_FORWARD" }, pressed, x, y);
+            }
             1
         }
         WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {

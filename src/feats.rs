@@ -302,6 +302,44 @@ pub fn set_margin(mode: &str) {
     osd(&tr(&format!("ft.margin_{mode}")));
 }
 
+// ───────────── 字幕大小（直接選） ─────────────
+
+/// 可以直接選的字幕大小：mpv 的 sub-font-size（以 720 行高的畫面為基準），隨附設定的預設是 44
+pub const SUB_SIZES: &[i32] = &[28, 36, 44, 52, 60, 72];
+
+/// 每個大小的名稱（語言鍵）
+fn sub_size_name(v: i32) -> &'static str {
+    match v {
+        ..=31 => "ss.tiny",
+        32..=39 => "ss.small",
+        40..=47 => "ss.std",
+        48..=55 => "ss.large",
+        56..=65 => "ss.xlarge",
+        _ => "ss.huge",
+    }
+}
+
+/// 清單上的文字，例如「44（標準）」
+pub fn sub_size_label(v: i32) -> String {
+    trf("ss.item", &[&v.to_string(), &tr(sub_size_name(v))])
+}
+
+/// mpv.conf 裡寫的字幕大小（沒寫＝0）。右鍵選單打勾用：不問播放核心，核心正忙時選單才不會晚出現
+pub fn sub_size() -> i32 {
+    let conf = crate::conf::ConfFile::load(crate::conf::mpv_conf_path()).map();
+    conf.get("sub-font-size").and_then(|v| v.trim().parse::<f64>().ok()).map(|v| v.round() as i32).unwrap_or(0)
+}
+
+/// 換字幕大小：馬上生效，並寫進 mpv.conf（和偏好設定 › 字幕樣式的「字型大小」是同一項）
+pub fn set_sub_size(v: i32) {
+    let s = v.to_string();
+    let _ = mpv().set_prop("options/sub-font-size", &s);
+    let mut c = crate::conf::ConfFile::load(crate::conf::mpv_conf_path());
+    c.set("sub-font-size", &s);
+    let _ = c.save();
+    osd(&trf("ss.osd", &[&sub_size_label(v)]));
+}
+
 // ───────────── 360°／VR ─────────────
 
 /// （名稱鍵, v360 輸入參數）
@@ -713,6 +751,19 @@ pub fn on_sub_text(text: &str) {
 #[cfg(test)]
 mod tr_tests {
     use super::{keeps_facts, polish};
+
+    #[test]
+    fn every_subtitle_size_preset_has_its_own_name() {
+        // 六個大小各有一個名稱，沒有兩個大小叫同一個名字；隨附設定的 44 叫「標準」
+        let names: Vec<&str> = super::SUB_SIZES.iter().map(|v| super::sub_size_name(*v)).collect();
+        let mut uniq = names.clone();
+        uniq.dedup();
+        assert_eq!(uniq.len(), super::SUB_SIZES.len(), "{names:?}");
+        assert_eq!(super::sub_size_name(44), "ss.std");
+        assert!(super::SUB_SIZES.windows(2).all(|w| w[0] < w[1]));
+        // 偏好設定的滑桿是 20～100：每個大小都拉得到
+        assert!(super::SUB_SIZES.iter().all(|v| (20..=100).contains(v)));
+    }
 
     #[test]
     fn facts() {

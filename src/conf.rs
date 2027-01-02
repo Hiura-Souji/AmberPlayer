@@ -85,6 +85,11 @@ fn right_is_menu_in(text: &str, no_uosc: bool) -> bool {
     }
 }
 
+/// 按鍵設定檔裡這個鍵（不加修飾鍵）指定的指令；沒寫＝None
+pub fn bound_command(key: &str) -> Option<String> {
+    command_of(&std::fs::read_to_string(input_conf_path()).unwrap_or_default(), key)
+}
+
 pub fn right_is_menu(no_uosc: bool) -> bool {
     right_is_menu_in(&std::fs::read_to_string(input_conf_path()).unwrap_or_default(), no_uosc)
 }

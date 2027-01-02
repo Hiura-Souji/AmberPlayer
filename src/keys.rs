@@ -72,6 +72,11 @@ const ACTIONS: &[(&str, &str)] = &[
     ("key.quit", "quit"),
 ];
 
+/// 動作名稱（key. 後面那一段，例如 pause）→ mpv 指令；滑鼠按鍵的動作設定和快捷鍵用同一張表
+pub fn action_command(id: &str) -> Option<&'static str> {
+    ACTIONS.iter().find(|(k, _)| k.strip_prefix("key.") == Some(id)).map(|(_, c)| *c)
+}
+
 /// 琥珀影音內建（沒寫在 input.conf 也有效）的按鍵
 const BUILTIN: &[(&str, &str)] = &[
     ("F5", "script-message rs-settings"),

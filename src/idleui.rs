@@ -44,6 +44,7 @@ pub fn value(key: &str) -> String {
         "title_on" => yn(shown("title")),
         "subtitle_on" => yn(shown("subtitle")),
         "hint_on" => yn(shown("hint")),
+        "recent" => yn(idlecfg::get().recent),
         "logo" | "title" | "subtitle" | "hint" => text_of(key),
         // 背景圖：琥珀娘主題有它自己的一格
         "background_image" => text_of(&idlecfg::bg_key()),

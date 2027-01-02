@@ -171,6 +171,7 @@ Amber Player aims for the best of both:
 - **Floating control bar**: in fullscreen or floating mode the bar only appears when the mouse moves to the bottom of the picture, so it never covers the video; seek-bar thumbnails are shown above it.
 - **Skip intro and outro**: chapters named OP / ED / intro / outro are skipped automatically; without chapters you can use "Skip 85 seconds".
 - **Mouse gestures**: drag left / right to seek, drag up / down for volume; double-click the left or right side of the picture for ±10 seconds, and the middle for fullscreen.
+- **Mouse buttons** (Preferences › Controls & keys): give Left click, the middle button and the two side buttons an action each (play / pause, fullscreen, mute, previous, next, screenshot…). By default the buttons follow the key settings (input.conf; the bundled settings bind nothing to a left click). Once Left click has an action, the player waits about 0.3 seconds to make sure it is not a double click, so double-click fullscreen keeps working.
 - **Mini mode** (Ctrl+M): shrinks to a small always-on-top window in a corner of the screen with the control bar hidden.
 - **Single instance**: double-clicking a file hands it to the player that is already open; "Add to Amber Player playlist" in the Explorer right-click menu appends to the end of the list.
 - **Taskbar integration**: the taskbar button shows playback progress, and the thumbnail preview has previous, rewind, stop, play, forward, next and fullscreen buttons.
@@ -341,7 +342,7 @@ Right-click › Scene mode › Hardware info & advice…:
   - Subtitles, file name template, SponsorBlock, speed limit, playlist range, extra arguments and more are in «Preferences › Downloads».
   - FFmpeg is used when merging or converting is needed; if it is missing you are asked the first time and it is downloaded automatically (about 120 MB).
   - Downloading from Bahamut Anime is not offered.
-- **Private playback** (Recent files › Private playback): recent files, opened URLs and resume positions are not recorded, and saved logins (cookies) and the Bahamut Anime account are not used; a login made during private playback lasts only until private playback is turned off and is never saved. The title bar shows "Private".
+- **Private playback** (Recent files › Private playback): recent files, opened URLs and resume positions are not recorded, and saved logins (cookies) and the Bahamut Anime account are not used; a login made during private playback lasts only until private playback is turned off and is never saved. The title bar shows "Private". If you only want the idle screen to stop listing what you watched, turn off Preferences › Idle screen › Show the recent list (the history is kept and still shows in the right-click menu).
 - **DLNA**: browse media servers on your network (NAS, Plex, Jellyfin…).
 - **Cast to TV**: send the local video you are watching to a DLNA TV or Chromecast (including Google TV and TVs with Chromecast built in). Formats the TV cannot play are transcoded automatically, without re-encoding whenever possible; the subtitles being shown are burned into the picture. Transcoding uses FFmpeg, which is downloaded automatically if missing.
 - **IP cameras / surveillance**: open `rtsp://user:password@IP:554/path` directly (rtsps, rtmp, srt and udp are supported too). Low latency by default, automatic reconnection (up to 5 times), and the password never appears in the title or the playlist; when it cannot connect, the reason is explained (wrong credentials, wrong path, transport). The RTSP transport (TCP / UDP) is in Preferences › Network. Internet shortcuts (.url) and file shortcuts (.lnk) can be dropped in and played; "File associations" can hand rtsp://, rtmp:// and similar URLs to Amber Player.
@@ -469,7 +470,7 @@ The program is not code-signed yet. Click "More info › Run anyway".
 Put `mpv.conf`, `input.conf` and `scripts\` into `portable_config\`, or point to an external folder from the "Config files" menu.
 
 **Don't like the default subtitle style?**
-Press F5 for Preferences, or edit `sub-font`, `sub-color` and related settings in `portable_config\mpv.conf`; deleting `mpv.conf` restores the defaults.
+Press F5 for Preferences (the subtitle size can be picked directly under Subtitles › Subtitle style, or in the right-click menu under Subtitles › Subtitle adjustments › Subtitle size), or edit `sub-font`, `sub-color` and related settings in `portable_config\mpv.conf`; deleting `mpv.conf` restores the defaults.
 
 ---
 

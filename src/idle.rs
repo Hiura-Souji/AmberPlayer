@@ -81,6 +81,24 @@ fn page_dpi(rc: &RECT, dpi: u32) -> u32 {
     (dpi as f32 * (k * 10.0).floor() / 10.0) as u32
 }
 
+/// 待機畫面要列出來的最近播放：偏好設定關掉「顯示最近播放」時是空的（紀錄本身還在，右鍵選單看得到）
+fn shown_recent() -> Vec<(String, String)> {
+    if crate::idlecfg::get().recent {
+        crate::recent::list()
+    } else {
+        Vec::new()
+    }
+}
+
+/// 清單是空的時候那一行字：真的沒有紀錄，或是設定成不顯示
+fn no_recent_key() -> &'static str {
+    if crate::idlecfg::get().recent {
+        "idle.no_recent"
+    } else {
+        "idle.recent_hidden"
+    }
+}
+
 fn layout(rc: &RECT, dpi: u32, recent: usize) -> Lay {
     // 控制列懸浮時會蓋住下面一條，項目都排在它上面
     let full = rc.bottom;
@@ -534,8 +552,8 @@ pub fn prewarm() {
     let th = crate::idlecfg::themed();
     let (rc, dpi) = warm_guess();
     let dpi = page_dpi(&rc, dpi);
-    let recent = crate::recent::list();
-    let labels: Vec<String> = ["idle.open", "idle.url", "idle.dlna", "idle.dlna_short", "idle.resume_short", "idle.recent", "idle.clear_recent", "idle.folder", "idle.no_recent"].iter().map(|k| tr(k)).collect();
+    let recent = shown_recent();
+    let labels: Vec<String> = ["idle.open", "idle.url", "idle.dlna", "idle.dlna_short", "idle.resume_short", "idle.recent", "idle.clear_recent", "idle.folder", "idle.no_recent", "idle.recent_hidden"].iter().map(|k| tr(k)).collect();
     let small = vec![crate::idlecfg::hint(&tr("idle.drop_hint")), format!("v{} · mpv 0123456789.-", env!("CARGO_PKG_VERSION"))];
     let sets = warm_sets(theme::font_face(&th), crate::bar::icon_font(), &recent, &labels, &crate::idlecfg::title(), &small);
     // 字多的那兩組各自一條執行緒，其餘的合在一條
@@ -586,7 +604,7 @@ pub unsafe fn paint(dc: HDC, rc: &RECT, dpi: u32) {
     FillRect(dc, rc, b);
     DeleteObject(b as _);
     crate::app::step("idle_recent");
-    let recent = crate::recent::list();
+    let recent = shown_recent();
     crate::app::step("idle_layout");
     let dpi = page_dpi(rc, dpi);
     let l = layout(rc, dpi, recent.len());
@@ -652,7 +670,7 @@ pub unsafe fn paint(dc: HDC, rc: &RECT, dpi: u32) {
             let mut r = l.card;
             r.top = l.card_title.bottom;
             r.bottom -= s(30);
-            text(dc, &tr("idle.no_recent"), &r, th.idle_dim, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+            text(dc, &tr(no_recent_key()), &r, th.idle_dim, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
         }
         SelectObject(dc, f_small as _);
         text(dc, &crate::idlecfg::hint(&tr("idle.drop_hint")), &l.hint, th.idle_dim, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
@@ -773,7 +791,7 @@ unsafe fn draw_clear(dc: HDC, r: &RECT, on: bool, font: HFONT) {
 
 fn hit(x: i32, y: i32) -> Option<Item> {
     let rc = client();
-    let n = crate::recent::list().len();
+    let n = shown_recent().len();
     layout(&rc, page_dpi(&rc, dpi_of(hvideo())), n).items.into_iter().find(|(_, r)| pt_in(r, x, y)).map(|(i, _)| i)
 }
 
@@ -791,7 +809,7 @@ fn update_tip(want: Option<Item>) {
         return;
     }
     let show = want.and_then(|it| {
-        let l = layout(&client(), page_dpi(&client(), dpi_of(hvideo())), crate::recent::list().len());
+        let l = layout(&client(), page_dpi(&client(), dpi_of(hvideo())), shown_recent().len());
         let (_, r) = *l.items.iter().find(|(x, _)| *x == it)?;
         let icon_only = match l.style {
             theme::IDLE_MODERNX | theme::IDLE_ACG => r.right <= l.side.right,
@@ -943,7 +961,7 @@ pub fn lbutton_up(x: i32, y: i32) {
         Item::Folder => crate::extras::open_disc(),
         Item::Resume | Item::Recent(_) => {
             let i = if let Item::Recent(i) = it { i } else { 0 };
-            if let Some((path, _)) = crate::recent::list().get(i) {
+            if let Some((path, _)) = shown_recent().get(i) {
                 app::load_files(std::slice::from_ref(path));
             }
         }
@@ -1084,7 +1102,7 @@ unsafe fn paint_acg(dc: HDC, dpi: u32, l: &Lay, recent: &[(String, String)], g: 
     text(dc, &tr("idle.recent"), &l.card_title, th.idle_text, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
     if recent.is_empty() {
         let r = rect(l.card.left, l.card_title.bottom, l.card.right, l.hint.top);
-        text(dc, &tr("idle.no_recent"), &r, th.idle_dim, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+        text(dc, &tr(no_recent_key()), &r, th.idle_dim, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
     }
     SelectObject(dc, f_small as _);
     text(dc, &crate::idlecfg::hint(&tr("idle.drop_hint")), &l.hint, th.idle_dim, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
@@ -1286,7 +1304,7 @@ unsafe fn paint_style(dc: HDC, rc: &RECT, dpi: u32, l: &Lay, recent: &[(String, 
             SelectObject(dc, f_title as _);
             text(dc, &tr("idle.home"), &l.title, th.idle_text, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
             SelectObject(dc, f_text as _);
-            text(dc, &tr(if recent.is_empty() { "idle.no_recent" } else { "idle.recent_media" }), &l.card_title, th.idle_dim, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+            text(dc, &tr(if recent.is_empty() { no_recent_key() } else { "idle.recent_media" }), &l.card_title, th.idle_dim, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
         }
         theme::IDLE_YT | theme::IDLE_BILI => {
             let bili = l.style == theme::IDLE_BILI;
@@ -1381,7 +1399,7 @@ unsafe fn paint_style(dc: HDC, rc: &RECT, dpi: u32, l: &Lay, recent: &[(String, 
             }
             SelectObject(dc, f_text as _);
             if recent.is_empty() {
-                text(dc, &tr("idle.yt_empty"), &l.hint, th.idle_dim, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+                text(dc, &tr(if crate::idlecfg::get().recent { "idle.yt_empty" } else { "idle.recent_hidden" }), &l.hint, th.idle_dim, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
             } else {
                 SelectObject(dc, f_head as _);
                 text(dc, &tr("idle.yt_history"), &l.card_title, th.idle_text, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
